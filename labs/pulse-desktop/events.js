@@ -70,14 +70,19 @@ function menuFor(target,x,y){
  return true
 }
 document.addEventListener('contextmenu',e=>{if(menuFor(e.target,e.clientX||null,e.clientY||null))e.preventDefault()})
-document.addEventListener('change',e=>{if(e.target.dataset.select)configureBinding(e.target)})
+document.addEventListener('change',e=>{if(e.target.dataset.select)configureBinding(e.target);if(e.target.dataset.hour)adjustHour(e.target.dataset.hour,e.target.value)})
 document.addEventListener('input',e=>{
  const t=e.target
  if(t.id==='query'){
   S.query=t.value;S.hit=0;S.allApps=false;el('lookupNotice').hidden=true
   el('hits').innerHTML=results();el('hits').scrollTop=0;positionPopup()
  }
- if(t.id==='reply')S.answer=t.value
+ if(t.dataset.answer){
+  const next=itemById(t.dataset.answer)
+  if(!activeQuestion(next)||privacy())return
+  selectAnswer(next);S.answer=t.value;S.pin=S.answerKey
+  for(const n of $$('[data-answer]'))if(n!==t&&n.dataset.answer===S.answerKey)n.value=S.answer
+ }
  if(t.id==='prefsQuery'){
   S.prefsSearch=t.value
   el('prefsMatches').innerHTML=preferenceSearch();el('prefsMatches').hidden=!S.prefsSearch
@@ -130,7 +135,7 @@ document.addEventListener('keydown',e=>{
     visitHit(S.hit)
    }else if(S.hits.length)selectHit(S.hit+(k==='ArrowDown'?1:-1))
    else $('#hits button')?.focus()
- }else if(id==='reply'&&k==='Enter')dispatch('send:custom')
+ }else if(e.target.dataset.answer&&k==='Enter')dispatch('send:custom',e.target)
  else if(k==='Tab'&&S.panel&&!S.hover&&e.target.closest('#floater')){
   const focusables=$$('#floater button:not(:disabled),#floater input')
   if(!focusables.length)return

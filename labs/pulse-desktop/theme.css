@@ -665,3 +665,8 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
 .screen-about .setting{flex-wrap:wrap}
 .screen-about .setting .label{min-width:160px}
 @media(max-width:920px){.prefSide>div:not([hidden]){display:flex;flex-wrap:wrap}.slimField{margin:0 6px 0 0}}
+
+.activityCounts{margin:0 0 9px;min-height:23px}
+.setPeriod input{background:var(--soft);border:1px solid var(--stroke);border-radius:8px;padding:4px 7px}
+.eventDetail h2{overflow-wrap:anywhere}
+#floater .activityCounts .chip{font-size:11px}

@@ -5,7 +5,7 @@ const answeredLabel=()=>L('Answered','Есть ответ')
 const allLabel=()=>L('All','Все')
 const replyLabel=()=>L('Reply','Ответить')
 const trialClock=()=>S.stage==='trial'?'00:'+String(S.left??30).padStart(2,'0'):''
-const eventSource=e=>e.src==='agent'?L('Agent','Агент')+(e.id==='ask'?' A':' B'):e.src==='wsl'?'WSL':'Pulse'
+const eventSource=e=>e.ownerLabel|| (e.src==='agent'?L('Agent','Агент')+(e.id==='ask'?' A':' B'):e.src==='wsl'?'WSL':'Pulse')
 function feedFilter(){
  return split('category',[allLabel(),unreadLabel(),L('Agents','Агенты'),L('Later','Позже')],['all','unread','agent','later'].indexOf(S.feed))
 }
@@ -24,11 +24,15 @@ function eventBody(e,compact=false){
   '<h2>'+esc(t)+'</h2><p class="message">'+esc(d)+'</p>'
  let actions=''
  if(privacy())actions=btn('page:privacy',visuals(),'shield')
- else if(id==='ask'){
-   actions=e.answer?pill(answeredLabel(),'green'):
-    '<div class="actions">'+btn('send:yes',L('Yes, run tests','Да, проверить'),'ok','primary')+btn('send:wait',L('Wait','Подождать'),'pause')+'</div>'+
-    '<div class="replyBox"><input id="reply" autocomplete="off" maxlength="280" value="'+esc(S.answer)+'" aria-label="'+replyLabel()+'" placeholder="'+L('Write a reply…','Свой ответ…')+'">'+ib('send:custom','send',replyLabel())+'</div>'+
+ else if(e.later)actions=btn('later:'+id,restoreLabel(),'clock')
+ else if(id==='ask'||e.kind==='question'){
+   selectAnswer(e)
+   actions=e.answer||e.sent?pill(answeredLabel(),'green'):
+    (e.mailId?'':'<div class="actions">'+btn('send:yes',L('Yes, run tests','Да, проверить'),'ok','primary')+btn('send:wait',L('Wait','Подождать'),'pause')+'</div>')+
+    '<div class="replyBox"><input id="'+(compact?'reply':'replyFull')+'" data-answer="'+esc(id)+'" autocomplete="off" maxlength="280" value="'+esc(S.answer)+'" aria-label="'+replyLabel()+'" placeholder="'+L('Write a reply…','Свой ответ…')+'">'+ib('send:custom','send',replyLabel())+'</div>'+
     '<small>'+L('Reply stays in this demo.','Ответ остаётся в макете.')+'</small>'
+ }else if(e.mailId){
+   actions=typeof e.progress==='number'?progress(e.progress,'green')+pill(e.progress+'%','green'):e.sent?pill(answeredLabel(),'green'):''
  }else if(id==='ram'){
    actions='<div class="actions">'+btn('explain',L('Investigate','Разобраться'),'resources','primary')+
      btn('guest:ubuntu','WSL','terminal')+'</div>'
@@ -38,11 +42,11 @@ function eventBody(e,compact=false){
  }else if(id==='rollback')actions=btn('history',L('See comparison','Сравнение'),'clock')
  else if(id==='service')actions=btn('service:nginx',pageName('services'),'services')
  else actions=btn('guest:ubuntu','Ubuntu-24.04','ubuntu')
- return '<div class="eventDetail v '+(compact?'compact':'')+'">'+title+'<div class="eventBody v">'+actions+'</div></div>'
+ return '<div data-record="'+esc(id)+'" class="eventDetail v '+(compact?'compact':'')+'">'+title+'<div class="eventBody v">'+actions+'</div></div>'
 }
 function popupFeed(){
  return popHeading(activityTitle(),btn('page:feed',openLabel(),'right','link'))+
-  eventBody(selectedEvent(),true)+'<hr>'+eventList()+
+  eventBody(selectedEvent(),true)+'<hr>'+activityCounts()+eventList()+
   '<div class="h footActions">'+flag('quick:quiet','moon',switchNames().quiet,cfg().quiet)+
   cmd('readAll',L('Read all','Прочитать все'),'link')+cmd('page:timeline',L('Timeline','Хронология')+I('clock',15),'link push')+'</div>'
 }
@@ -53,9 +57,9 @@ function feedPage(){
  if(tab===1)return top+timeline()
  return top+'<div class="grid feedGrid"><div class="card">'+titleBar(L('Events','События'),'<div class="h">'+
   flag('quick:quiet','moon',switchNames().quiet,cfg().quiet)+cmd('readAll',L('Read all','Прочитать все'),'link')+'</div>')+
-  eventList()+'</div><div class="v"><div class="card">'+eventBody(selectedEvent())+'</div>'+
+  activityCounts()+eventList()+'</div><div class="v"><div class="card">'+eventBody(selectedEvent())+'</div>'+
   '<div class="card">'+titleBar(L('Try incoming events','Новые события в макете'))+'<div class="actions">'+
-  btn('progress',L('Next build stage','Этап сборки'),'braces')+btn('fail',L('WSL failure','Сбой WSL'),'alert')+'</div></div></div></div>'
+  btn('progress',L('Next build stage','Этап сборки'),'braces')+btn('fail',L('WSL failure','Сбой WSL'),'alert')+'</div></div>'+quietHours()+'</div></div>'
 }
 function timeline(){
  return '<div class="card">'+titleBar(L('Load and events','Нагрузка и события'),split('timeRange',['5 '+L('min','мин'),'1 '+L('h','ч'),'24 '+L('h','ч')],S.timeRange||0))+

@@ -64,6 +64,7 @@ const selectedGuest=()=>S.guests.find(x=>x.id===S.dist)||S.guests[0]
 const activityTitle=()=>L('Activity','Активность')
 function eventText(e){
  if(privacy())return [masked(),L('Reveal in privacy settings','Измените режим приватности')]
+ if(e.mailId)return [e.title,e.description]
  const done=S.stage==='restored'
  switch(e.id){
    case 'ask':return [e.answer?L('Answer sent to agent','Ответ передан агенту'):L('Review the build?','Проверить сборку?'),
@@ -78,8 +79,7 @@ function eventText(e){
  }
 }
 const unread=()=>S.events.filter(e=>e.unread&&!e.later).length
-const currentEvent=()=>S.events.find(x=>x.id===S.pinned&&!x.later)||S.events.find(x=>x.id==='service'&&x.unread&&!x.later)||
- S.events.find(x=>x.id==='ask'&&!x.answer&&!x.later)||S.events.find(x=>x.id==='ram'&&x.unread&&!x.later)||itemById('build')
+const currentEvent=()=>ActivityModel.current(S.events,S.pinned)
 const baseDials=()=>[
  ['cpu','CPU',31,'%',L('8 logical cores','8 потоков'),'sky'],['ram',L('Memory','Память'),12.6,' / 16 GB',L('3.4 GB available','Свободно 3,4 ГБ'),'violet'],
  ['disk',L('Disk','Диск'),7.4,' MB/s','NVMe · C','amber'],['net',L('Network','Сеть'),1.8,' MB/s','↓ 1.4  ↑ 0.4','green'],['gpu','GPU',15,'%','3D · 12%','rose']]

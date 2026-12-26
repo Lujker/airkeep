@@ -23,6 +23,7 @@
 !/tests/desktop-lookup.js
 !/tests/desktop-sources.js
 !/tests/desktop-builder.js
+!/tests/desktop-agents.js
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
@@ -30,6 +31,7 @@
 !/labs/pulse-desktop/page.html
 !/labs/pulse-desktop/theme.css
 !/labs/pulse-desktop/panel-plan.js
+!/labs/pulse-desktop/activity-model.js
 !/labs/pulse-desktop/model.js
 !/labs/pulse-desktop/objects.js
 !/labs/pulse-desktop/window-model.js
@@ -41,12 +43,14 @@
 !/labs/pulse-desktop/guest-model.js
 !/labs/pulse-desktop/sources.js
 !/labs/pulse-desktop/workspace.js
+!/labs/pulse-desktop/activity-controls.js
 !/labs/pulse-desktop/activities.js
 !/labs/pulse-desktop/builder.js
 !/labs/pulse-desktop/customize.js
 !/labs/pulse-desktop/choices.js
 !/tools/desktop-lab.js
 !/tests/letterbox.js
+!/tests/mail-fixture.js
 !/tests/windows-notices.js
 !/tests/studio.js
 !/tests/automation.js

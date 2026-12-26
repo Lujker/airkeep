@@ -1,6 +1,6 @@
 let toastId,simulationTimer,installTimer,hoverId,leaveId,tipId,focusTicket=0
 function announce(t){
- if(cfg().quiet||privacy())return
+ if(isQuiet())return
  const n=el('toast')
  n.textContent=t
  n.className='open'
@@ -152,7 +152,7 @@ function procPress(k,ev){
  focusSoon($$('#processTable button').find(x=>x.dataset.act==='proc:'+k))
 }
 function newStatus(k){
- if(!S.events.some(e=>e.id===k))S.events.unshift({id:k,src:k==='service'?'wsl':'pulse',time:'14:33',unread:true,important:3})
+ if(!S.events.some(e=>e.id===k))S.events.unshift({id:k,src:k==='service'?'wsl':'pulse',time:'14:33',kind:k==='service'?'failure':'ok',unread:true,important:3})
  if(k==='service')S.serviceStatus={...S.serviceStatus,nginx:'stopped'}
 }
 // An unrelated update may change badges and the queue but never replace an active reply.
@@ -165,8 +165,11 @@ function incoming(type){
   w.progress=Math.min(100,w.progress+16)
   w.unread=true
  }
+ refreshActivityLabels(active)
+ if(S.panel!=='visits'&&S.screen!=='feed')announce(type==='service'?eventText(itemById('service'))[0]:eventText(itemById('build'))[0])
+}
+function refreshActivityLabels(active){
  const freeze=!!S.floating||S.panel==='visits'||$('#middle')?.matches(':hover')
- const pinned=S.panel==='visits'||S.screen==='feed'
  if(freeze){
   if(active)S.floating=active.id
   S.refreshDock=true
@@ -189,15 +192,16 @@ function incoming(type){
   compact.querySelectorAll('.row').forEach(x=>x.remove())
   compact.insertAdjacentHTML('beforeend',S.events.slice(0,3).map(e=>eventRow(e,'summary')).join(''))
  }
- if(!pinned)announce(type==='service'?eventText(itemById('service'))[0]:eventText(itemById('build'))[0])
+ for(const x of $$('.activityCounts'))x.outerHTML=activityCounts()
  if(S.panel==='visits')positionPopup()
 }
 function sendReply(v){
  const e=selectedEvent()
- if(!e||privacy()||e.id!=='ask'||e.answer||S.revoked?.[0])return
+ if(!activeQuestion(e)||privacy()||e.id!==S.answerKey||e.id==='ask'&&S.revoked?.[0])return
  const t=v==='yes'?L('Yes, run tests','Да, проверить'):v==='wait'?L('Wait','Подождать'):S.answer.trim()
- if(!t){focusSoon(el('reply'));return}
- e.unread=false;e.answer=t;S.answer='';S.pin=e.id
+ if(!t){focusSoon(el('reply')||el('replyFull'));return}
+ if(e.mailId)S.testReply={id:e.id,op:'reply',mailId:e.mailId,text:t}
+ e.unread=false;e.answer=t;S.answer='';S.answerKey=null;if(S.answers)delete S.answers[e.id];S.pin=e.id
  S.floating=S.panel==='visits'?e.id:null
  drawUI()
 }
@@ -432,6 +436,10 @@ function detailCommand(k,v,w,a,c,source){
  else if(k==='why'){
   S.serviceNotice=serviceLock(svcById(v));announce(S.serviceNotice)
  }
+ else if(k==='quietPeriod'){
+  S.quietPeriod={from:1320,to:480,...S.quietPeriod,enabled:!S.quietPeriod?.enabled}
+  if(isQuiet()){el('toast').className='';el('toast').textContent=''}
+ }
  else if(k==='category')S.feed=['all','unread','agent','later'][a]
  else if(k==='feedTab')S.feedTab=a
  else if(k==='timeRange')S.timeRange=a
@@ -441,7 +449,11 @@ function detailCommand(k,v,w,a,c,source){
   if(v==='rollback'||v==='ram')return page('opt')
   S.feedTab=0
  }
- else if(k==='send')return sendReply(v)
+ else if(k==='send'){
+  const target=source?.closest('[data-record]')?.dataset.record
+  if(target&&target!==S.answerKey){S.pin=target;drawUI();return}
+  return sendReply(v)
+ }
  else if(k==='focusEvent'||k==='showEvent'){
   S.pin=v
   if(k==='focusEvent')return page('feed')
@@ -457,7 +469,7 @@ function detailCommand(k,v,w,a,c,source){
   if(revoke){
    S.events=S.events.filter(e=>e.id!==id)
    for(const name of ['pin','pinned','floating'])if(S[name]===id)S[name]=null
-   if(!a)S.answer=''
+   removeMessage(id)
   }else if(!itemById(id))S.events.unshift(eventBase().find(x=>x.id===id))
  }
  else if(k==='progress'){

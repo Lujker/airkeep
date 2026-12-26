@@ -46,6 +46,7 @@ function preferenceMatches(q){
 }
 function preferenceSearch(){
  const value=S.prefsSearch||''
+ if(!value)return ''
  const items=preferenceMatches(value)
  return (items.map(([a,t])=>row(a,I('right',15),t,'','')).join('')||empty(L('No matches','Совпадений нет')))
 }
