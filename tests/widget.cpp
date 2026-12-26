@@ -410,6 +410,7 @@ void adminRoundTrip(){
 #include "diagnostics.cpp"
 #include "lifecycle.cpp"
 #include "catalog.cpp"
+#include "recovery-drill.cpp"
 #include "rescue.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
@@ -512,7 +513,7 @@ int isolatedMigration(bool pipe=false){
                 registerName(name);
                 auto location=LR"(C:\Sandbox\PulseSetupTest)";
                 assert(!RegSetValueExW(fixture,L"BasePath",0,REG_SZ,reinterpret_cast<const BYTE*>(location),DWORD(2*(wcslen(location)+1))));
-                rescueTests(name);
+                rescueTests(name,suffix);
                 auto original=policy.encode();auto projected=desk::library::planOf(policy);
                 assert(desk::library::validPlan(projected)&&projected["plan"].size()==11&&Policy::read(name).encode()==original);
                 const auto originalLayout=desk::studio::layout();
@@ -1454,6 +1455,7 @@ int stopTests(const wstring& distro){
 #include "efficiency.cpp"
 #include "letterbox.cpp"
 int main(int argc,char** argv) {
+    if(argc==5&&std::string(argv[1])=="--recovery-child")return recoveryChild(argv[2],argv[3],argv[4]);
     if(argc==3&&std::string(argv[1])=="--test-mail-hub")return mailFixture(argv[2],true);
     if(argc==3&&std::string(argv[1])=="--test-mail-client")return mailFixture(argv[2],false);
     if(argc==3&&std::string(argv[1])=="--test-optimization-reader"){

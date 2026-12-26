@@ -1,6 +1,6 @@
 // Called only inside isolatedMigration after HKCU has been redirected and the
 // synthetic, manually held guest has a fake registration with a stable id.
-void rescueTests(const std::wstring& name){
+void rescueTests(const std::wstring& name,const std::wstring& suffix){
     using dashboard::J;
     namespace r=desk::rescue;
     namespace v=desk::vault;
@@ -29,6 +29,9 @@ void rescueTests(const std::wstring& name){
     auto policy=runtimes.at(name).config;
     policy.delay=48;policy.services.pop_back();assert(policy.valid());
     next["plans"][host]["policy"]=dashboard::utf(policy.encode());
+    auto originalUI=stored(r::uiKey);
+    interruptionDrill(suffix,before,next);
+    assert(r::capture()==before);
     auto wrong=next;wrong["plans"][host]["id"]="new-install";
     r::Stage session;
     assert(refused([&]{session.review(wrong,true);}));
@@ -54,7 +57,7 @@ void rescueTests(const std::wstring& name){
     assert(info.at("boardChanged")==true&&info.at("profilesChanged")==true&&info.at("startupChanged")==true);
     assert(info.dump().find(host)==std::string::npos);
     auto apply=[&](){session.apply({{"token",session.id}});};
-    auto originalUI=stored(r::uiKey);
+    assert(originalUI==stored(r::uiKey));
     storeText(r::uiKey,L"{}");
     assert(refused(apply));storeText(r::uiKey,originalUI);
     r::failAfter=3;
@@ -73,6 +76,40 @@ void rescueTests(const std::wstring& name){
     assert(r::recovered==-1&&stored(r::uiKey)==L"{\"newer\":true}");
     storeText(r::uiKey,originalUI);r::recover();assert(r::recovered==1&&r::capture()==before);
     assert(desk::busy);
+    // A separate editor changed an unrelated value. Return the queue to the
+    // previous state but require confirmation before dismissing the conflict.
+    interrupt();storeText(r::uiKey,L"{\"laterChange\":true}");
+    desk::flow::steps=next.at("queue");
+    r::recover();
+    assert(r::recovered==-1&&r::state().at("canKeep")==true&&r::conflicts.size()==1&&r::conflicts.contains("ui"));
+    assert(desk::flow::steps==before.at("queue")&&stored(desk::flow::seqKey)==dashboard::dump(before.at("queue")));
+    assert(stored(r::uiKey)==L"{\"laterChange\":true}");
+    assert(refused([&]{r::write(before,next);}));
+    bool kept=false;
+    try{r::keepCurrent();}catch(const desk::Prompt& q){desk::accepted=q.text;kept=true;}
+    assert(kept);
+    const auto originalTransaction=v::get(r::pendingKey);
+    auto changedTransaction=originalTransaction;
+    changedTransaction["extra"]=true;
+    assert(v::put(r::pendingKey,changedTransaction));
+    assert(refused([&]{r::keepCurrent();})&&v::get(r::pendingKey)==changedTransaction);
+    assert(v::put(r::pendingKey,originalTransaction));
+    try{r::keepCurrent();assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+    r::keepCurrent();
+    assert(r::recovered==2&&v::get(r::pendingKey).empty()&&v::get(r::stash)==before);
+    assert(stored(r::uiKey)==L"{\"laterChange\":true}"&&stored(L"Hold/"+name)==L"manual");
+    assert(refused([&]{r::keepCurrent();}));
+    storeText(r::uiKey,originalUI);
+    // Restoring the layout must not consume the first scheduled tick.
+    auto originallyFirst=desk::initial;
+    auto oldTick=desk::nextRule;
+    desk::initial=true;desk::nextRule=911;
+    auto justUI=r::appearance(safe,before);
+    r::write(before,justUI);assert(r::capture()==justUI);
+    r::write(justUI,before);assert(r::capture()==before);
+    assert(desk::initial&&desk::nextRule==911);
+    desk::initial=originallyFirst;desk::nextRule=oldTick;
+    storeText(r::uiKey,originalUI);
     auto confirm=[&](){
         bool wasAsked=false;
         try{apply();}catch(const desk::Prompt& q){desk::accepted=q.text;wasAsked=true;}

@@ -195,9 +195,19 @@ wstring choose(bool writing,bool visual=false){
 // the two approved states. Never overwrite third-party changes on restart.
 constexpr std::array names={uiKey,modes::storage,ruleKey,flow::seqKey,studio::storage,startupKey};
 constexpr std::array sections={"ui","profiles","rules","queue","board","apps"};
-void syncMemory(const J& obj){
-    rules=obj.at("rules");flow::steps=obj.at("queue");startup=obj.at("apps");
+// An appearance-only restore must not reset timers, sign-in or the running
+// queue. On a cold restart a restored sign-in rule still has its first tick.
+void syncMemory(const J& obj,const J& from,bool undo=false){
+    if(obj.at("rules")!=from.at("rules")){
+        rules=obj.at("rules");if(!undo)initial=false;
+        nextRule=0;
+    }
+    if(obj.at("queue")!=from.at("queue")){
+        flow::steps=obj.at("queue");flow::outcome.clear();
+    }
+    if(obj.at("apps")!=from.at("apps"))startup=obj.at("apps");
     for(auto& [k,part]:obj.at("plans").items()){
+        if(part==from.at("plans").at(k))continue;
         auto host=wide(k);
         if(!runtimes.contains(host))continue;
         auto& rt=runtimes.at(host);
@@ -207,44 +217,93 @@ void syncMemory(const J& obj){
         rt.config=p;
         if(disarm&&!rt.paused()){rt.armed=false;rt.lease.reset();rt.state=Run::Idle;}
     }
-    modes::data=obj.at("profiles");modes::rawState=stored(modes::storage);
-    initial=false;nextRule=0;flow::outcome.clear();modes::blockedSince=0;
+    if(obj.at("profiles")!=from.at("profiles")){
+        modes::data=obj.at("profiles");modes::rawState=stored(modes::storage);
+        modes::blockedSince=0;
+    }
 }
+int recovered=0;
+std::set<string> conflicts;
+string receipt;
+string signature(const J& transaction){
+    auto blob=dump(transaction);
+    wstring parts;
+    for(size_t startAt=0;startAt<blob.size();startAt+=512*1024){
+        auto piece=flow::digest(blob.substr(startAt,512*1024));
+        require(piece.size()==64);parts+=piece;
+    }
+    return utf(flow::digest(parts));
+}
+DWORD presence(){
+    DWORD presentMask=0;
+    for(size_t i=0;i<names.size();++i)
+        if(!stored(names[i]).empty())presentMask|=1u<<i;
+    for(size_t i=0;i<fields.size();++i)
+        if(setting(fields[i],0)==setting(fields[i],1))presentMask|=1u<<(i+names.size());
+    return presentMask;
+}
+// Roll back each independent value only if it still contains the proposed
+// change. A later UI edit must not leave the proposed queue armed on boot.
+// The journal stays available until conflicts are resolved or acknowledged.
 bool rewind(const J& transaction){
+    conflicts.clear();receipt.clear();
     try{
         const auto& before=transaction.at("before");const auto& after=transaction.at("after");
         validate(before);validate(after);
         require(before.at("plans").size()==after.at("plans").size());
-        for(auto& [k,part]:before.at("plans").items()){
-            auto& target=after.at("plans").at(k);
-            if(part==target)continue;
-            auto host=wide(k),value=stored(L"Runtime/"+host);
-            require(part.at("id")==target.at("id")&&center::disk(host).at("identity")==part.at("id"));
-            require(value==policyValue(part)||value==policyValue(target));
-        }
+        auto restored=after;
+        const DWORD existed=transaction.value("present",0u);
         for(size_t i=0;i<names.size();i++){
             auto& prev=before.at(sections[i]);auto& next=after.at(sections[i]);
             if(prev==next)continue;
-            auto textValue=stored(names[i]);J recorded=textValue.empty()?prev:J::parse(utf(textValue),nullptr,false);
-            if(recorded!=prev&&recorded!=next)return false;
+            auto textValue=stored(names[i]);
+            if(textValue.empty()){
+                if(existed&(1u<<i))conflicts.insert(sections[i]);
+                continue;
+            }
+            J recorded=J::parse(utf(textValue),nullptr,false);
+            if(recorded==prev)continue;
+            if(recorded!=next){conflicts.insert(sections[i]);continue;}
+            auto oldValue=dump(prev);
+            if(transaction.contains("originalText")&&transaction.at("originalText").contains(sections[i])){
+                const auto& exact=transaction.at("originalText").at(sections[i]).get_ref<const string&>();
+                require(J::parse(exact,nullptr,false)==prev);
+                oldValue=wide(exact);
+            }
+            storeText(names[i],oldValue);require(stored(names[i])==oldValue);
+            restored[sections[i]]=prev;
         }
         for(size_t i=0;i<fields.size();i++){
-            auto x=setting(fields[i],fallbacks[i]);
-            if(before.at("flags")[i]!=after.at("flags")[i]&&before.at("flags")[i]!=x&&after.at("flags")[i]!=x)return false;
+            auto& prev=before.at("flags")[i];auto& next=after.at("flags")[i];
+            if(prev==next)continue;
+            const auto x=setting(fields[i],0);
+            if(x!=setting(fields[i],1)){
+                if(existed&(1u<<(i+names.size())))conflicts.insert("flags");
+                continue;
+            }
+            if(prev==x)continue;
+            if(next!=x){conflicts.insert("flags");continue;}
+            auto n=prev.get<DWORD>();remember(fields[i],n);require(setting(fields[i],n^1)==n);
         }
-        for(size_t i=0;i<names.size();i++){
-            auto& prev=before.at(sections[i]);
-            if(prev==after.at(sections[i]))continue;
-            storeText(names[i],dump(prev));require(stored(names[i])==dump(prev));
-        }
-        for(size_t i=0;i<fields.size();i++)if(before.at("flags")[i]!=after.at("flags")[i]){
-            auto n=before.at("flags")[i].get<DWORD>();remember(fields[i],n);require(setting(fields[i],n^1)==n);
-        }
-        for(auto& [k,part]:before.at("plans").items())if(part!=after.at("plans").at(k)){
-            auto field=L"Runtime/"+wide(k);
+        for(auto& [k,part]:before.at("plans").items()){
+            const auto& target=after.at("plans").at(k);
+            if(part==target)continue;
+            auto host=wide(k),field=L"Runtime/"+host,value=stored(field);
+            if(value==policyValue(part))continue;
+            const auto disk=center::disk(host);
+            if(value!=policyValue(target)||part.at("id")!=target.at("id")||
+               !disk.contains("identity")||disk.at("identity")!=part.at("id")){
+                conflicts.insert("plans");continue;
+            }
             storeText(field,policyValue(part));require(stored(field)==policyValue(part));
+            restored.at("plans")[k]=part;
         }
-        syncMemory(before);
+        syncMemory(restored,after,true);
+        if(!conflicts.empty()){
+            receipt=signature(transaction);
+            require(receipt.size()==64);
+            return false;
+        }
         return vault::put(pendingKey,J::object());
     }
 #ifdef PULSE_TEST
@@ -252,23 +311,55 @@ bool rewind(const J& transaction){
 #endif
     catch(...){return false;}
 }
-int recovered=0;
 void recover(){
     if(IsUserAnAdmin()||!vault::present(pendingKey))return;
-    auto transaction=vault::get(pendingKey);
-    if(transaction.is_object()&&transaction.empty())return;
-    recovered=rewind(transaction)?1:-1;
+    try{
+        agent::Guard lock;
+        auto transaction=vault::get(pendingKey);
+        if(transaction.is_object()&&transaction.empty())return;
+        recovered=rewind(transaction)?1:-1;
+    }catch(...){recovered=-1;}
+}
+void keepCurrent(){
+    require(!IsUserAnAdmin()&&recovered<0&&!conflicts.empty()&&receipt.size()==64);
+    require(approve(tr(
+        L"Keep the newer settings and finish recovery? Only the interrupted import record will be cleared. The private copy from before the import stays available.",
+        L"Оставить более новые настройки и завершить восстановление? Удалится только запись прерванного импорта. Личная копия до импорта сохранится.")));
+    agent::Guard lock;
+    auto pendingCopy=vault::get(pendingKey);
+    require(pendingCopy.is_object()&&signature(pendingCopy)==receipt&&
+        vault::get(stash)==pendingCopy.at("before"));
+    require(vault::put(pendingKey,J::object()));
+    recovered=2;receipt.clear();conflicts.clear();
 }
 #ifdef PULSE_TEST
-int failAfter=-1;
+int failAfter=-1,exitAfter=-1;
+void checkpoint(int index){
+    if(exitAfter==index)ExitProcess(170+index);
+    if(failAfter==index)throw std::runtime_error("test interruption");
+}
 #endif
 void write(const J& original,const J& next){
     validate(next);validate(original);
     auto check=vault::get(pendingKey);
     require(!vault::present(pendingKey)||(check.is_object()&&check.empty()));
-    J transaction={{"before",original},{"after",next}};
+    J transaction={{"before",original},{"after",next},{"present",presence()}};
+    // Keep unusual formatting and key order from older clients. Most values
+    // already use canonical JSON and need no extra space in the journal.
+    for(size_t i=0;i<names.size();++i){
+        const auto& prev=original.at(sections[i]);
+        if(prev==next.at(sections[i]))continue;
+        auto value=stored(names[i]);
+        if(value.empty()||value==dump(prev))continue;
+        auto raw=utf(value);
+        require(J::parse(raw,nullptr,false)==prev);
+        transaction["originalText"][sections[i]]=std::move(raw);
+    }
     require(vault::put(stash,original)&&vault::get(stash)==original);
     require(vault::put(pendingKey,transaction));
+#ifdef PULSE_TEST
+    checkpoint(8);
+#endif
     try{
         for(size_t i=0;i<names.size();i++){
             const auto& part=next.at(sections[i]);
@@ -276,13 +367,16 @@ void write(const J& original,const J& next){
             auto textValue=stored(names[i]);require(textValue.empty()||J::parse(utf(textValue),nullptr,false)==original.at(sections[i]));
             storeText(names[i],dump(part));require(stored(names[i])==dump(part));
 #ifdef PULSE_TEST
-            if(failAfter==int(i))throw std::runtime_error("test interruption");
+            checkpoint(int(i));
 #endif
         }
         for(size_t i=0;i<fields.size();i++)if(next.at("flags")[i]!=original.at("flags")[i]){
             require(original.at("flags")[i]==setting(fields[i],fallbacks[i]));
             auto n=next.at("flags")[i].get<DWORD>();remember(fields[i],n);require(setting(fields[i],n^1)==n);
         }
+#ifdef PULSE_TEST
+        checkpoint(6);
+#endif
         for(auto& [k,part]:next.at("plans").items()){
             auto& prev=original.at("plans").at(k);
             if(prev==part)continue;
@@ -291,12 +385,18 @@ void write(const J& original,const J& next){
             require(stored(field)==policyValue(prev));
             storeText(field,policyValue(part));require(stored(field)==policyValue(part));
         }
+#ifdef PULSE_TEST
+        checkpoint(7);
+#endif
         require(vault::put(pendingKey,J::object()));
+#ifdef PULSE_TEST
+        checkpoint(9);
+#endif
     }catch(...){
-        if(!rewind(transaction))recovered=-1;
+        recovered=rewind(transaction)?1:-1;
         throw;
     }
-    syncMemory(next);
+    syncMemory(next,original);recovered=0;
 }
 struct Stage{
     J proposed,base;
@@ -340,10 +440,16 @@ struct Stage{
     }
 } stage;
 void expire(ULONGLONG now){if(stage.until&&now>=stage.until)stage={};}
-J state(){return {{"result",recovered},{"previous",vault::present(stash)},{"available",!IsUserAnAdmin()}};}
+J state(){
+    return {{"result",recovered},{"previous",vault::present(stash)},{"available",!IsUserAnAdmin()},
+        {"conflicts",conflicts},{"canKeep",recovered<0&&!receipt.empty()&&!conflicts.empty()}};
+}
 void handle(const J& j){
     auto op=j.value("op","");
     require(!IsUserAnAdmin());
+    if(op=="keep"){
+        keepCurrent();stage={};send({{"recovery",state()},{"recoveryKept",true}});return;
+    }
     if(op=="portable"){
         const auto obj=portable(load(uiKey,J::object()));
         auto path=choose(true,true);if(path.empty())return;
@@ -358,6 +464,7 @@ void handle(const J& j){
         require(readFile(selectedPath)==exportData);
         notice(tr(L"Private copy saved and verified",L"Личная копия сохранена и проверена"));return;
     }
+    require(recovered>=0);
     if(op=="apply"){
         bool restoreNative=stage.local;stage.apply(j);
         if(restoreNative){

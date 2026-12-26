@@ -9104,15 +9104,24 @@ const workShell=(()=>{
     return btn('shell:jobs','<i></i><span class="cut"></span>','','hidden id="opCurrent" aria-label="'+esc(opLabel())+'"')
  }
  function section(){
-    const go=(id,label)=>btn('shell:'+id,esc(label),'action',recovery.available?'':'disabled')
     const row=(icon,title,sub,buttons)=>option(icon,title,sub,'<div class="h wrap recoveryBtns">'+buttons+'</div>')
+    const locked=recovery.result<0
+    const go=(id,label)=>btn('shell:'+id,esc(label),'action',recovery.available&&(!locked||['keep','export','portable'].includes(id))?'':'disabled')
+    const keys={flags:T('Taskbar & language','Панель и язык'),ui:T('Appearance','Интерфейс'),board:T('Board','Доска'),rules:tr('Rules'),queue:T('Queue','Очередь'),profiles:tr('Profiles'),apps:T('Startup apps','Автозагрузка'),plans:'WSL'}
+    const skipped=(recovery.conflicts||[]).map(k=>keys[k]).filter(Boolean).join(' · ')
+    const outcome=locked?(recovery.canKeep?
+       row('shield',T('Some settings changed after the interruption','После сбоя часть настроек изменилась'),
+         esc(T('Other changes were rolled back. Kept the newer values in ','Остальные изменения отменены. Сохранены более новые настройки разделов ')+skipped),
+         go('keep',T('Keep current settings','Оставить текущие настройки'))):
+       '<div class="line">'+T('Could not safely finish recovery. Imports are paused. Close Pulse and try reopening it.','Восстановление не завершено. Импорт приостановлен. Закройте Pulse и откройте его снова.')+'</div>'):
+       recovery.result?'<div class="line">'+(recovery.result===1?T('The previous state was recovered after an interruption.','После сбоя восстановлено предыдущее состояние.'):T('Kept the current settings. Imports are available again.','Текущие настройки сохранены. Импорт снова доступен.'))+'</div>':''
     return optionGroup(T('Workspace','Рабочее пространство'),
        optionSwitch('list',T('Compact layout','Компактный вид'),T('Reduce gaps and use shorter rows','Уменьшенные отступы и высота строк'),'compactUI',s.compactUI)+
        optionSwitch('time',T('Resume where I left off','Запоминать место'),T('Tabs, scroll, sorting and expanded groups. Saved on this PC.','Вкладки, прокрутка, сортировка и группы. Сохраняется на этом ПК.'),'rememberPlace',s.rememberPlace)+
        option('tree',T('Navigation order','Порядок вкладок'),T('Drag a tab or focus it and use Alt + ← / →. Ctrl+K opens search.','Перетащите вкладку или выберите её и нажмите Alt + ← / →. Поиск по Ctrl+K.'),btn('shell:reset',T('Reset','Сбросить'),'action')))+
        optionGroup(T('Backup and transfer','Копии и перенос'),
        (recovery.available?'':'<div class="line">'+T('Open Pulse as a regular user to manage personal copies.','Откройте Pulse от обычного пользователя для управления личными копиями.')+'</div>')+
-       (recovery.result?'<div class="line">'+(recovery.result===1?T('The previous state was recovered after an interruption.','После сбоя восстановлено предыдущее состояние.'):T('Conflicting changes found during recovery. Further imports are paused.','При восстановлении обнаружен конфликт. Дальнейший импорт приостановлен.'))+'</div>':'')+
+       outcome+
        row('panel',T('Layout for another PC','Интерфейс для другого ПК'),T('JSON with display preferences only. No paths, devices or commands.','JSON только с настройками вида. Без путей, устройств и команд.'),go('portable',T('Export','Экспорт'))+go('appearance',T('Import','Импорт')))+
        row('shield',T('Private copy','Личная копия'),T('Profiles, board, startup plans and layout. Encrypted for this Windows account. Choose a new .pulse file on a local disk.','Профили, доска, планы запуска и интерфейс. Зашифровано для этой учётной записи Windows. Выберите новый файл .pulse на локальном диске.'),go('export',T('Create','Создать'))+go('import',T('Restore…','Восстановить…')))+
        (recovery.previous?option('back',T('Before last restore','До восстановления'),T('Review the last local snapshot','Просмотр последней локальной копии'),go('previous',T('Review','Посмотреть'))):'')+
@@ -9147,7 +9156,7 @@ const workShell=(()=>{
     if(kind==='go')return command(+value)
     if(kind==='jobs'){dialog(opLabel(),'<div id="opSheet"></div>');watch();return}
     if(kind==='reset'){order=defaults.slice();save();render();return}
-    if(!['export','import','previous','portable','appearance','apply'].includes(kind))return
+    if(!['export','import','previous','portable','appearance','apply','keep'].includes(kind))return
     if(!['export','portable'].includes(kind)&&(studio?.dirty()||studio?.pending()||homeDraft||drafts.size||seqDirty)){
        return toast(T('Finish or discard pending edits first.','Сначала сохраните или отмените незавершённые правки.'))
     }
@@ -9158,8 +9167,14 @@ const workShell=(()=>{
  }
  function message(j){
     if(j.recovery)recovery=j.recovery
+    if(j.recoveryKept){
+       review=null
+       if(s.page===4)render()
+       toast(T('Recovery finished','Восстановление завершено'));return true
+    }
     if(j.recoveryReview){reviewDialog(j.recoveryReview);return true}
     if(j.recoveryError){
+       if(s.page===4&&recovery.result<0)render()
        if(!awaiting)dialog(T('Copy unavailable','Копия недоступна'),'<p>'+T('Choose a new local file when saving. To restore, use an intact file for this account, finish pending operations, and check that all original distributions are still registered.','Для сохранения выберите новое имя на локальном диске. Для восстановления нужен целый файл для этой учётной записи. Завершите текущие операции и проверьте, что исходные дистрибутивы зарегистрированы.')+'</p>')
        return true
     }
