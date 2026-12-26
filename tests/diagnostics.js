@@ -50,6 +50,9 @@ async function setup(b,lang,scale,width,height){
       const ram=Math.round(65+Math.sin(i/17)*5+Math.sin(i/4)*1.6+(i>202?26:0)),cpu=Math.round(20+Math.sin(i/25)*10+Math.sin(i/3)*8+Math.pow(Math.cos(i/6),18)*28)
       return [(300-i)*3000,ram,cpu,Math.round((1-ram/100)*16384),Math.round(3010+140*Math.sin(i/15)+i*2),Math.round(302+12*Math.sin(i/17)+i*.09),71,23+Math.round(11*Math.cos(i/17)),1550+Math.round(270*Math.cos(i/10)+190*Math.sin(i/6))]
     }).filter((_,i)=>i<75||i>102),
+    findings:{ram:{state:'growth',personal:true,baseline:{n:38,lo:65,hi:72},enough:true,delta:8,minutes:5,peaks:1,threshold:85},
+      cpu:{state:'repeated',baseline:{n:0},peaks:3,threshold:85},vm:{state:'short',baseline:{n:11}},pulse:{state:'normal',baseline:{n:96,lo:220,hi:430},enough:true},
+      system:{disk:{free:6037,total:150000},login:{wait:6800,post:3900,before:{hi:3500,n:8}}}},
     analysis:{memory:{points:273,covered:816,gaps:1,ongoing:true,sufficient:true,current:150},cpu:{ongoing:false,current:0},selfAvg:.21,selfPeak:1.75,readUs:1700,peakUs:4900,samples:273},
     details:{parts:[{count:1,ws:43,private:72,cpu:.03},{count:1,ws:26,private:41,cpu:.01},{count:6,ws:265,private:210,cpu:.19}],pulse:323,appCpu:23,commit:71,ageMs:630,service:true,installed:true,webAvailable:true,ready:true,runningKnown:true},
     top:[{name:'browser.exe',count:12,cpu:4.7,ram:3680},{name:'Editor.exe',cpu:5.7,ram:1996,count:4},{name:'Teams.exe',cpu:.3,ram:811,count:5},{name:'Explorer.exe',cpu:1.4,ram:332,count:1}],
@@ -90,6 +93,9 @@ async function run(b,lang,scale,width,height,full){
  try{
   await verifyLayout(p);await shot('pc')
   assert.equal(await el('#dxScopes button').count(),3)
+  assert.match(await el('#dxFindings').innerText(),/65–72%/)
+  assert.match(await el('#dxFindings').innerText(),/Sustained rise|Устойчивый рост/)
+  assert.match(await el('#dxFindings').innerText(),/Longer sign-in|Вход занял/)
   assert.equal(await el('#dxTable .dxRow:not(.dxCol)').count(),4)
   assert.match(await el('#dxPath path').nth(3).getAttribute('d'),/^M.+M/)
   await el('#dxGraph').focus()
@@ -207,6 +213,7 @@ async function run(b,lang,scale,width,height,full){
   await verifyLayout(p);await shot('trial')
   await click('pause')
   const memory=await el('[data-a="dxScope:0"] strong').innerText()
+  await click('dxKeep');assert.equal((await last()).op,'keepTrial')
   await click('dxUndo')
   assert.equal((await last()).serial,9)
   assert.equal((await last()).op,'undoTrial')

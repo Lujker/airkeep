@@ -115,7 +115,7 @@ J readGuest(const wstring& name,GuestQuery type,int tab,int guestPanel,bool info
             return row;
         }
         case GuestQuery::summary:{
-            auto row=guestSummary(name,tab==0&&info,tab==0&&leaders);
+            auto row=guestSummary(name,tab==0&&info,tab==0&&leaders,tab==9||(tab==2&&guestPanel==0));
             if(tab==2&&info){
                 if(guestPanel==1||guestPanel==5)guestServices(row,name);
                 else if(guestPanel==0)row.update(startupUnits(name));
@@ -454,6 +454,7 @@ bool deferStep(ULONGLONG,const J&);
 namespace updates {std::array<int,3> version(const string&);}
 #include "first_run.hpp"
 #include "library.hpp"
+namespace inspector {bool finishPriority(bool keep);bool priorityLive();}
 #include "diagnostics.hpp"
 #include "modes.hpp"
 J canvasState(){
@@ -472,6 +473,7 @@ J canvasState(){
 }
 #include "agent.hpp"
 #include "timeline.hpp"
+#include "findings.hpp"
 #include "updates.hpp"
 #include "awake.hpp"
 #include "admin.hpp"
@@ -744,7 +746,7 @@ void poll(){
                 msg==L"WSL offline"||(jobName==L"Windows"&&!msg.ends_with(L" · Request accepted")&&!msg.ends_with(L" · Запрос принят"))||msg.starts_with(L"Backup ")))queue.pop_front();
             record(jobName,msg);sync();
         }
-        modes::pollModes(now);
+        diagnosis::checkMachine(now);modes::pollModes(now);
         if(!center::task.valid()){runStartup(now);flow::tick(now);if(!flow::work.valid())schedule(now);}
         if(done(infoJob))primary.send({{"detail",infoJob.get()}});
         if(done(startupJob))send({{"sources",startupJob.get()}});
@@ -1447,5 +1449,5 @@ void requestControl(int id){
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){if(diagnosis::trial.priority)inspector::finishPriority(false);chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

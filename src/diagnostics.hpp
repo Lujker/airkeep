@@ -147,7 +147,7 @@ struct Comparison {
 struct Trial {
     ULONGLONG until{},serial{};
     int seconds{},index=-1;
-    bool requested{};
+    bool requested{},priority{};
     bool active()const{return until!=0;}
     bool begin(ULONGLONG now,int minutes,int pace,int selection=-1){
         if(active()||(minutes!=5&&minutes!=15&&minutes!=30&&minutes!=60))return false;
@@ -155,19 +155,26 @@ struct Trial {
         until=now+uint64_t(minutes)*60000;seconds=pace;index=selection;++serial;
         return true;
     }
+    bool beginPriority(ULONGLONG now,int minutes){
+        if(!begin(now,minutes,5))return false;
+        seconds=0;priority=true;
+        return true;
+    }
     bool clear(){
         if(!active())return false;
+        priority=false;
         until=0;seconds=0;index=-1;requested=false;++serial;return true;
     }
     int delay(int normal,ULONGLONG now)const{
         return active()&&now<until?std::max(normal,seconds):normal;
     }
     J state(ULONGLONG now)const{
-        return {{"active",active()},{"serial",serial},{"seconds",seconds},{"profile",index},
+        return {{"active",active()},{"serial",serial},{"seconds",seconds},{"profile",index},{"priority",priority},
             {"left",now<until?(until-now+999)/1000:0}};
     }
 } trial;
 J detailReport(ULONGLONG now);
+J findings();
 void measure(ULONGLONG now){
     if(trace.rows.empty()||now-trace.rows.back().t>gap||trace.rows.back().free<0){
         comparison.open=false;return;

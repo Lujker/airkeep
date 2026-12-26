@@ -145,6 +145,35 @@ bool revert(const Identity& t){
         item.applied.mask!=now.mask||!apply(t,now,item.original))return false;
     undo.erase(t.id);return true;
 }
+// A trial never follows a PID to the next process. Keep a separate baseline
+// so reverting a trial cannot consume an older manual undo point.
+std::optional<Restore> priorityTrial;
+string trialInstance;
+bool priorityLive(){
+    return priorityTrial&&Identity(priorityTrial->pid,trialInstance).live();
+}
+bool finishPriority(bool keep){
+    if(!priorityTrial)return false;
+    auto baseline=*priorityTrial;
+    Identity target(baseline.pid,trialInstance,true);
+    priorityTrial.reset();trialInstance.clear();
+    if(!target.live())return !keep;
+    auto active=Tuning::current(target);
+    if(active.priority!=baseline.applied.priority||baseline.path!=target.path)return false;
+    if(keep)return true;
+    // The test changes priority alone. Respect concurrent changes to the CPU mask.
+    return SetPriorityClass(target.process.value,baseline.original.priority)!=FALSE;
+}
+bool beginPriority(const Identity& t,int priority,int minutes,ULONGLONG now){
+    auto& timer=diagnosis::trial;
+    auto original=Tuning::current(t);
+    if(!t.live()||original.level()<0||priority<0||priority>3||priority==original.level()||priorityTrial||
+        !timer.beginPriority(now,minutes))return false;
+    Tuning next{priorities[priority],original.mask,original.system};
+    if(!apply(t,original,next)){timer.clear();return false;}
+    trialInstance=t.id;priorityTrial=Restore{t.pid,t.path,original,next};
+    return true;
+}
 J inspectWindows(DWORD pid,const string& id,bool locks){
     Identity target(pid,id);
     if(!target.live())return {{"error","gone"}};
@@ -296,6 +325,25 @@ void dispatch(const J& j){
     if(!t.live())return notice(tr(L"Process unavailable or protected",L"Процесс недоступен или защищён"));
     auto path=utf(t.path);
     auto description=t.path+L"\nPID "+to_wstring(pid);
+    if(op=="trial"){
+        int minutes=j.at("minutes"),priority=j.at("priority");
+        auto old=Tuning::current(t);
+        if(undo.contains(id)||priority<0||priority>3||old.level()<0||old.level()==priority||
+           diagnosis::trial.active()||j.at("serial")!=diagnosis::trial.serial||modes::blocked()||
+           (minutes!=5&&minutes!=15&&minutes!=30&&minutes!=60))
+            return notice(tr(L"Check the selected priority and any pending undo.",L"Проверьте приоритет и наличие предыдущего изменения."));
+        auto detail=description+L"\n"+tr(L"Priority · ",L"Приоритет · ")+
+            std::array<wstring,4>{tr(L"Idle",L"Низкий"),tr(L"Below normal",L"Ниже обычного"),tr(L"Normal",L"Обычный"),tr(L"Above normal",L"Выше обычного")}[priority]+
+            L" · "+to_wstring(minutes)+tr(L" min",L" мин");
+        if(!approve(detail+tr(L"\nTest this instance only? Pulse restores priority at the end or on normal exit. Other CPU settings stay unchanged.",
+                              L"\nПроверить этот экземпляр? Pulse вернёт приоритет по таймеру или при штатном выходе. Настройки ядер останутся прежними.")))return;
+        auto at=GetTickCount64();
+        if(!beginPriority(t,priority,minutes,at))return notice(tr(L"Process unavailable",L"Процесс недоступен"));
+        diagnosis::measure(at);
+        recordEvent(L"Pulse",tr(L"Priority trial started",L"Начата проверка приоритета"));
+        modes::status();send({{"priorityTrial",true}});return;
+    }
+    if(id==trialInstance)return notice(tr(L"End the trial in Diagnostics first",L"Сначала завершите проверку в диагностике"));
     if(op=="undo"){
         if(!approve(tr(L"Restore previous CPU settings?\n",L"Вернуть прежние параметры CPU?\n")+description))return;
         notice(revert(t)?tr(L"Restored",L"Восстановлено"):tr(L"Settings changed elsewhere. Nothing restored.",L"Параметры изменились извне. Возврат отменён."));

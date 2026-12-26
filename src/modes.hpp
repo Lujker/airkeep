@@ -192,6 +192,7 @@ void status(){
         }
         s["details"]=diagnosis::detailReport(now);
         s["analysis"]=diagnosis::trace.report(signal());
+        s["findings"]=diagnosis::findings();
         s["series"]=diagnosis::trace.plot();
         s["comparison"]=diagnosis::comparison.state(now);
         s["snooze"]=snooze>now?(snooze-now+999)/1000:0;
@@ -279,6 +280,7 @@ void startTrial(const J& j,bool confirmed=false){
 void endTrial(bool automatic){
     using diagnosis::trial;
     if(!trial.active())return;
+    if(trial.priority&&!inspector::finishPriority(false))notice(tr(L"Priority changed elsewhere. Check Process tools.",L"Приоритет изменился извне. Проверьте инструменты процессов."));
     if(trial.index>=0&&temporary==trial.index&&returnTo>=0){
         if(blocked()){
             trial.until=GetTickCount64();status();return;
@@ -297,6 +299,28 @@ void handle(const J& j){
     if(op=="later"){alarm=false;snooze=GetTickCount64()+1000ull*signal().cooldown;status();return;}
     if(op=="compare"){diagnosis::measure(GetTickCount64());status();return;}
     if(op=="clearComparison"){diagnosis::comparison.open=false;status();return;}
+    if(op=="keepTrial"){
+        auto& pendingTrial=diagnosis::trial;
+        require(j.at("serial")==pendingTrial.serial&&pendingTrial.active()&&GetTickCount64()<pendingTrial.until&&!blocked());
+        if(pendingTrial.priority){
+            require(inspector::priorityLive()&&approve(tr(L"Keep this priority for this process instance?",L"Оставить приоритет для этого экземпляра процесса?")));
+            require(inspector::finishPriority(true));pendingTrial.clear();
+        }else if(pendingTrial.index>=0){
+            require(temporary==pendingTrial.index&&approve(tr(L"Keep this profile as the active profile?",L"Оставить этот профиль активным?")));
+            change(pendingTrial.index);
+        }else{
+            int rate=pendingTrial.seconds;
+            require((rate==5||rate==10)&&selectedMode().at("refresh")==0&&approve(tr(L"Use this fixed refresh interval after restarting Pulse?",L"Сохранить этот фиксированный интервал после перезапуска Pulse?")));
+            auto saved=load(L"Desktop.v1",J::object());
+            saved["pace"]=0;saved["interval"]=rate;
+            auto prefsText=dump(saved);require(prefsText.size()<24000);
+            storeText(L"Desktop.v1",prefsText);require(stored(L"Desktop.v1")==prefsText);
+            pendingTrial.clear();cadence.select(0,GetTickCount64());interval=rate;
+            send({{"fixedPace",rate}});
+        }
+        recordEvent(L"Pulse",tr(L"Trial setting kept",L"Настройка сохранена после проверки"));
+        status();return;
+    }
     if(op=="undoTrial"){
         require(j.at("serial")==diagnosis::trial.serial&&diagnosis::trial.active());
         endTrial(false);return;
@@ -348,7 +372,8 @@ std::set<string> matchingApps(const J& profiles){
 void pollModes(ULONGLONG now){
     if(now<nextCheck||IsUserAnAdmin())return;
     nextCheck=now+3000;
-    if(diagnosis::trial.active()&&now>=diagnosis::trial.until&&(diagnosis::trial.seconds||!blocked()))endTrial(true);
+    if(diagnosis::trial.active()&&((now>=diagnosis::trial.until&&(diagnosis::trial.priority||diagnosis::trial.seconds||!blocked()))||
+        (diagnosis::trial.priority&&!inspector::priorityLive())))endTrial(true);
     diagnosis::capture(now);
     if(cadence.reporting&&primary.visible()&&!primary.freeze)send({{"cadenceCosts",cadence.costs()}});
     auto policy=signal();

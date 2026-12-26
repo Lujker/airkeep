@@ -352,16 +352,31 @@ inline void parseCounters(J& out,const std::vector<wstring>& lines){
 // Overview and Diagnostics need only totals. One read-only guest call
 // replaces the PID/cgroup, ps and counter scans. Keep process identities
 // and usernames out of these frames; actions always use the detailed path.
+inline void guestMemory(J& out,const std::vector<wstring>& lines){
+    J stats=J::object();
+    for(auto& line:lines){
+        std::wistringstream in(line);wstring field,unit;double amount{};
+        if(!(in>>field>>amount>>unit)||unit!=L"kB"||!std::isfinite(amount)||amount<0||amount>1.e13)continue;
+        if(field==L"MemTotal:"||field==L"MemAvailable:"||field==L"Cached:"||field==L"Buffers:"||
+           field==L"SReclaimable:"||field==L"Shmem:"||field==L"SwapTotal:"||field==L"SwapFree:")
+            stats[utf(field.substr(0,field.size()-1))]=amount/1024.;
+    }
+    if(stats.contains("MemAvailable")&&stats.contains("MemTotal"))out["guestMemory"]=stats;
+}
 inline J summarizeGuest(const Output& reading,bool includeLeader){
     J result={{"brief",true}};
     if(!reading){result["processScanFailed"]=true;return result;}
-    std::vector<wstring> counters;
-    bool kernel=false,system=false;
+    std::vector<wstring> counters,memoryLines,usageLines;
+    bool kernel=false,system=false,readingMem=false,readingDisk=false;
     int count=0;
     double sum=0,cpu=0,peak=-1;
     wstring leader;
     for(auto& line:*reading){
         if(line==L"::system::"){system=true;continue;}
+        if(system&&line==L"::memory::"){readingMem=true;continue;}
+        if(system&&line==L"::disk::"){readingDisk=true;continue;}
+        if(readingDisk){usageLines.push_back(line);continue;}
+        if(readingMem){memoryLines.push_back(line);continue;}
         if(system){counters.push_back(line);continue;}
         if(line==L"::pages::"){kernel=true;count=0;sum=cpu=0;peak=-1;leader.clear();continue;}
         std::wistringstream in(line);
@@ -380,16 +395,19 @@ inline J summarizeGuest(const Output& reading,bool includeLeader){
     J brief={{"count",count},{"mem",sum},{"cpu",kernel?J(nullptr):J(cpu)}};
     if(includeLeader&&!leader.empty())brief["leader"]={{"exe",utf(leader)},{"mem",peak}};
     result["totals"]=std::move(brief);
+    if(!memoryLines.empty())guestMemory(result,memoryLines);
+    if(!usageLines.empty())setDiskUsage(result,usageLines);
     return result;
 }
 inline constexpr wchar_t summaryProbe[]=
     L"export LC_ALL=C; /usr/bin/ps -eo rss=,pcpu=,comm= 2>/dev/null || { echo ::pages::; "
     L"for f in /proc/[0-9]*/stat; do read -r x < $f || continue; x=${x##*) }; set -- $x; echo ${22}; done; }; "
     L"echo ::system::; cat /proc/net/dev /proc/uptime 2>/dev/null || :";
-inline J guestSummary(const wstring& name,bool wantUnits,bool wantLeader){
+inline J guestSummary(const wstring& name,bool wantUnits,bool wantLeader,bool resources=false){
     J out={{"machine",utf(name)},{"brief",true}};
     if(!mayReadGuest(name)){out["processScanFailed"]=true;return out;}
-    auto cmd=L"wsl.exe -d "+name+L" --exec /bin/sh -c \""+summaryProbe+L"\"";
+    const auto extra=resources?L"; echo ::memory::; cat /proc/meminfo 2>/dev/null; echo ::disk::; df -Pk / 2>/dev/null || :":L"";
+    auto cmd=L"wsl.exe -d "+name+L" --exec /bin/sh -c \""+summaryProbe+extra+L"\"";
     out.update(summarizeGuest(capture(systemFile(L"wsl.exe"),cmd,true,true,5500),wantLeader));
     if(wantUnits&&out.contains("totals")&&!guestBlocked(name))out.update(startupUnits(name));
     return out;

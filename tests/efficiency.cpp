@@ -1,7 +1,8 @@
 // Deterministic fixtures plus one read-only cross-check on this test process.
 #include "chronicle.cpp"
+#include "findings.cpp"
 int efficiencyTests(){
-    chronicleTests();
+    chronicleTests();findingTests();
     {
         desk::DashboardCadence policy;
         assert(policy.period(10,100)==10);
@@ -44,6 +45,13 @@ int efficiencyTests(){
         assert(revert(target)&&undo.empty());
         auto restored=Tuning::current(target);
         assert(original.priority==restored.priority&&original.mask==restored.mask);
+        auto time=GetTickCount64();
+        int trialLevel=original.level()==1?2:1;
+        assert(beginPriority(target,trialLevel,5,time)&&priorityLive());
+        assert(Tuning::current(target).level()==trialLevel);
+        assert(!beginPriority(target,trialLevel,15,time)&&finishPriority(false));
+        assert(Tuning::current(target).priority==original.priority&&!priorityLive());
+        assert(desk::diagnosis::trial.clear());
         auto diagnostic=inspectWindows(pi.dwProcessId,id,true);
         assert(diagnostic["locks"].is_array()||diagnostic["locks"].is_null());
         assert(diagnostic["count"]>=1&&!diagnostic["owner"].get<std::string>().empty());

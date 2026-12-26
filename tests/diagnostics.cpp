@@ -92,6 +92,16 @@ void checkOptimization(){
     assert(!env::canStartTrial(slow)&&bad([]{env::handle({{"op","undoTrial"},{"serial",0}});}));
     env::handle({{"op","undoTrial"},{"serial",opt::trial.serial}});
     assert(!opt::trial.active()&&env::refresh(2)==2&&!env::canStartTrial(slow));
+    env::startTrial(trialArgs(-1,5),true);
+    J retain={{"op","keepTrial"},{"serial",opt::trial.serial}};
+    try{env::handle(retain);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+    assert(stored(L"Desktop.v1")==savedPrefs&&opt::trial.active());
+    env::handle(retain);
+    assert(!opt::trial.active()&&desk::interval==5);
+    assert(dashboard::load(L"Desktop.v1",J::object()).at("interval")==5);
+    assert(bad([&]{env::handle(retain);}));
+    storeText(L"Desktop.v1",savedPrefs);desk::interval=2;
+    desk::cadence.select(0,GetTickCount64());
     assert(!env::canStartTrial(trialArgs(30,0))&&!env::canStartTrial(trialArgs(0,0)));
     env::startTrial(trialArgs(4,0),true);assert(env::active()==4&&stored(env::storage)==old);
     env::nextCheck=0;env::pollModes(GetTickCount64());

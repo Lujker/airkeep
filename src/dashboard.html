@@ -1318,6 +1318,18 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse #chLog .chEvent{display:grid;align-items:center;text-align:left;width:100%;grid-template-columns:144px minmax(0,1fr) 16px;padding:7px;gap:8px}
 #wpulse .chEvent time{color:var(--sub);font-variant-numeric:tabular-nums}
 @media(max-width:720px){#wpulse #chBoard{--ch-w:64px;--ch-col:62px;padding:10px 6px}}
+#wpulse #dxFindings:empty{display:none}
+#wpulse .dxFinding{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:11px 14px;gap:12px;border-top:1px solid var(--line);font-size:12px}
+#wpulse .dxFinding b{margin-left:5px;font-weight:600;overflow-wrap:anywhere}
+#wpulse .dxFinding small{display:block;color:var(--sub);margin-top:5px;font-size:11.5px;line-height:1.55}
+#wpulse .dxColumns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:12px 16px}
+#wpulse .dxColumns div{display:grid;grid-template-columns:auto 1fr;gap:6px;min-width:0;font-variant-numeric:tabular-nums;font-size:11.5px}
+#wpulse .dxColumns i{display:block;grid-column:span 2;grid-row:2;height:6px;border-radius:4px;background:linear-gradient(to right,var(--dx) var(--v),#ffffff12 var(--v))}
+#wpulse .dxColumns b{text-align:right;font-weight:600}
+#wpulse .dxColumns span{color:var(--sub)}
+#wpulse .dxTrialMsg{line-height:1.45;color:var(--sub);font-size:12px}
+#wpulse .chDetail summary{cursor:pointer;padding:12px}
+@media(max-width:740px){#wpulse .dxFinding{grid-template-columns:1fr}#wpulse .dxColumns div{grid-template-columns:1fr}#wpulse .dxColumns b{text-align:left}#wpulse .dxColumns i{grid-column:1}}
 .paceCosts{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px}
 .paceCosts small{display:block;color:var(--muted);margin:4px 0 8px;line-height:1.5}
 .paceGrid{display:grid;grid-template-columns:minmax(88px,.75fr) repeat(2,minmax(0,1.25fr));gap:5px 10px;font-variant-numeric:tabular-nums;font-size:11px;overflow-wrap:anywhere}
@@ -1981,7 +1993,8 @@ const px=(()=>{
       (data.cpus?.length?'<details><summary>CPU · '+data.cpus.join(', ')+'</summary><div class="cpuPick">'+Array.from({length:Math.min(64,stopPrefs.logical)},(_,n)=>'<label><input type="checkbox" data-pxcpu="'+n+'" '+(data.cpus.includes(n)?'checked':'')+'> CPU '+n+'</label>').join('')+'</div></details>':'')+
       '<div class="h wrap">'+action('apply',tr('Apply'),'tick')+action('save',T('Save preset','Сохранить набор'),'plus')+
       (tuning.presets.some(x=>x.path===data.path)?action('reuse',T('Use saved','Применить набор'),'play'):'')+
-      (data.undo?action('restore',T('Undo','Отменить изменение'),'back'):'')+'</div>':''
+      (data.undo?action('restore',T('Undo','Отменить изменение'),'back'):'')+'</div>'+
+      (data.undo||modeStatus.trial?.active?'':'<div class="h wrap"><span class="dxTrialMsg grow">'+T('Priority trial only · a lower priority may slow this work. Auto-restore needs Pulse running.','Проба приоритета · снижение может замедлить задачу. Для автовозврата нужен работающий Pulse.')+'</span>'+select('pxDuration',[5,15,30,60].map(n=>n+T(' min',' мин')),0,T('Duration','Длительность'))+action('trial',T('Test','Проверить'),'time')+'</div>'):''
     dialog(T('Inspect','Исследовать')+' · PID '+picked.pid,'<div class="pxBox" id="pxInspect"><b>'+picked.exe+' · '+esc(picked.machine||'Windows')+'</b><div class="twins">'+timings+'</div>'+
       (loading?'<p>'+loading+'</p>':fact(tr('Path'),data.path)+fact(T('File owner','Владелец файла'),data.owner)+fact(T('Parent PID','Родительский PID'),String(r?.ppid||'—'))+
        '<small>'+T('Snapshot · up to 64 per list. A dash indicates missing data.','Снимок · до 64 в каждом списке. Прочерк означает отсутствие данных.')+'</small>'+cells+cpu)+'</div>',
@@ -1997,7 +2010,7 @@ const px=(()=>{
   if(!value.request){
     waiting=false;docker=source()?.running?value:null
     if($('#pxDocker'))containerView()
-    syncStrip();return
+    syncStrip();if(s.page===9&&optimizerTab===0)dx.refresh();return
   }
   if(value.request!==request||!picked||!$('#pxInspect'))return
   info=value;ticket(find(picked.id))
@@ -2059,6 +2072,11 @@ const px=(()=>{
     if(!real(r)||r.pid!==picked.pid||procHost(r)!==picked.machine){close();return toast(T('Process ended','Процесс завершён'))}
     if(k==='read'||k==='locks')return inspect(r,k==='locks')
     if(k==='command'){close();return post('processCommand',picked)}
+    if(k==='trial'){
+       const priority=+$('[data-field=pxPriority]').value,minutes=[5,15,30,60][+$('[data-field=pxDuration]').value]
+       if(priority===info?.level||priority>3)return toast(T('Choose a different priority below High.','Выберите другой приоритет ниже высокого.'))
+       close();post('inspector',{...picked,op:'trial',priority,minutes,serial:modeStatus.trial?.serial??0});return
+    }
     if(['apply','save','reuse','restore'].includes(k)){
        const cpus=all('[data-pxcpu]:checked').map(x=>+x.dataset.pxcpu)
        if((k==='apply'||k==='save')&&!cpus.length&&info?.cpus?.length)return toast(T('Choose a CPU','Выберите процессор'))
@@ -2070,7 +2088,7 @@ const px=(()=>{
     if(cfg.columns===31)return ''
     return ' pxCustom'+[0,1,2,3,4].filter(i=>!(cfg.columns&(1<<i))).map(i=>' pxOff'+i).join('')+'" style="--px-cols:'+['54px','65px','78px','76px','72px'].filter((_,i)=>cfg.columns&(1<<i)).join(' ')
  }
- return {cfg:()=>cfg,restore,mode,branch,hierarchy,star,only:()=>onlyStars,refreshDocker,banner,syncStrip,handleCommand,receive,mask,real,
+ return {cfg:()=>cfg,dockerStatus:()=>({busy:waiting,count:docker?.containers&&Date.now()-dockerAt<120000?docker.containers.filter(x=>['running','paused','restarting'].includes(x.State)).length:-1}),restore,mode,branch,hierarchy,star,only:()=>onlyStars,refreshDocker,banner,syncStrip,handleCommand,receive,mask,real,
    reset(){cfg.lineage=false;onlyStars=false},
    hide(){if(!source()?.running){docker=null;containers=[];dockerAt=0}}}
 })()
@@ -7770,6 +7788,72 @@ const dx=(()=>{
    }
    return '<div class="h">'+dot(tone)+'<b>'+title+'</b></div><p>'+body+'</p><div class="h wrap dxActions">'+commands+'</div>'
  }
+ function patterns(){
+   const analysis=modeStatus.findings
+   if(!analysis)return ''
+   const group=(title,body,controls='',warn=false)=>'<div class="dxFinding"><div>'+dot(warn?'var(--warn)':'var(--dx)')+' <b>'+esc(title)+'</b><small>'+esc(body)+'</small></div><div class="h wrap">'+controls+'</div></div>'
+   const state={short:T('Building a reference','Собираем ориентир'),missing:T('Unavailable','Нет замера'),spike:T('One or two peaks','Один или два пика'),repeated:T('Repeated peaks','Повторяющиеся пики'),high:T('High now','Высокая нагрузка'),growth:T('Sustained rise','Устойчивый рост'),above:T('Above usual','Выше обычного'),normal:T('Within range','В пределах нормы')}
+   const story=(name,item,unit,command)=>{
+      if(!item)return ''
+      const ref=item.baseline||{}
+      const recent=item.personal?T('prior minutes','предыдущих минут'):T('earlier samples in this session','предыдущих замеров сеанса')
+      const common=item.enough?T('Usual range ','Обычный диапазон ')+ref.lo+'–'+ref.hi+unit+' · P10–P90 · '+ref.n+' '+recent:
+        T('Need 30 earlier readings. Available ','Нужно 30 предыдущих замеров. Сейчас ')+(ref.n||0)
+      const details=[]
+      if(item.state==='growth')details.push('+'+item.delta+unit+' · '+item.minutes+T(' min. Sustained growth alone cannot confirm a leak.',' мин. Рост сам по себе не доказывает утечку.'))
+      if(item.peaks)details.push(T('Peaks ≥ ','Пиков ≥ ')+item.threshold+'% · '+item.peaks)
+      const estimate=item.enough?(item.personal?T('Local history','Локальная история'):T('Session estimate','Оценка сеанса')):T('Low confidence','Мало данных')
+      return group(name+' · '+(state[item.state]||'—'),[...details,common,estimate].join(' · '),command,['high','growth','above','repeated'].includes(item.state))
+   }
+   const history=action('dxStory',tr('History'),'time')
+   let html=''
+   if(scope===0){
+      html+=story(tr('Memory'),analysis.ram,'%',history)+story('CPU',analysis.cpu,'%',action('dxBuild',T('Check priority','Проверить приоритет'),'chip'))
+      const d=analysis.system?.disk,boot=analysis.system?.login,baseline=boot?.before
+      if(d?.total>0){
+         const low=d.free/d.total<.1
+         html+=group(T('System drive','Системный диск')+' · '+percent((1-d.free/d.total)*100),size(d.free)+T(' free of ',' свободно из ')+size(d.total)+(low?T(' · under 10% free. Check data and backups before cleanup.',' · свободно менее 10%. Перед очисткой проверьте данные и копии.'):''),
+            action('dxScope:1',T('Check WSL','Проверить WSL'),'wsl'),low)
+      }
+      const logged=boot?.wait>=0,slow=logged&&baseline?.n>=5&&boot.wait>Math.max(5000,baseline.hi*1.35)
+      const seconds=x=>valid(x)?(x/1000).toFixed(1)+T(' s',' с'):'—'
+      html+=group(slow?T('Longer sign-in wait','Вход занял больше обычного'):T('Windows sign-in','Вход в Windows'),
+        logged?T('Event 100 · wait ','Событие 100 · ожидание ')+seconds(boot.wait)+T(' · after boot ',' · после загрузки ')+seconds(boot.post)+
+           (baseline?.n>=5?T(' · previous P90 ',' · ранее P90 ')+seconds(baseline.hi):T(' · fewer than 5 previous starts',' · менее 5 прошлых запусков'))+
+           T('. User input can affect this value.','. На время влияет ввод пользователя.'):
+           T('Windows did not report sign-in timings. No permissions are changed.','Windows не передала длительность входа. Права не меняются.'),action('optReview:6',tr('Startup'),'startup'),slow)
+   }else if(scope===1){
+      html+=story('WSL 2',analysis.vm,' MiB',history)
+      const d=machines.find(x=>x.name.toLowerCase()==='docker-desktop')
+      if(d?.running){
+         const data=px.dockerStatus()
+         const idle=data.count===0
+         html+=group(idle?T('Docker · no running containers','Docker · нет запущенных контейнеров'):'Docker Desktop',
+            data.busy?T('Reading container states…','Проверяем состояния контейнеров…'):data.count<0?T('Check the local engine without starting it.','Проверьте локальный движок без запуска.'):
+            T('Running or paused · ','Работают или на паузе · ')+data.count+T('. A build may be running without a container.','. Сборка может идти без контейнера.'),
+            action('dxDocker',T('Check','Проверить'),'refresh'),idle)
+      }
+      const g=machines.map((m,i)=>({m,i,data:info(i)})).filter(({m,data})=>m.running&&!m.blocked&&!data.processScanFailed&&data.totalMB>0&&valid(data.usedMB))
+      const memoryReading=g.find(x=>x.data.guestMemory?.Cached>=0)
+      if(memoryReading){
+         const mem=memoryReading.data.guestMemory
+         html+=group(T('Linux cache · shared VM','Кэш Linux · общая ВМ'),size(mem.Cached)+T(' cached. Reclaim depends on WSL, free pages and idle time. No guaranteed saving.',' в кэше. Возврат зависит от WSL, свободных страниц и простоя. Точный объём неизвестен.'),
+           action('dxCache:'+memoryReading.i,T('Reclaim settings','Возврат памяти'),'wsl'))
+      }
+      for(const {m,i,data} of g){
+         const full=100*data.usedMB/data.totalMB,vhd=m.disk?.vhdMB
+         const part=valid(vhd)?T(' · VHDX ',' · VHDX ')+size(vhd)+T(' · difference ',' · разница ')+(vhd<data.usedMB?'−':'')+size(Math.abs(vhd-data.usedMB))+T('. Includes overhead, not a savings estimate.','. Включает служебные данные. Экономия может отличаться.'):''
+         html+=group(m.name+' · '+percent(full),size(data.usedMB)+' / '+size(data.totalMB)+part,action('jumpWSL:4:'+i,T('Storage','Хранилище'),'drive'),full>=90)
+      }
+   }else html+=story('Pulse',analysis.pulse,' MiB',history)+group(T('Reduce dashboard work','Снизить нагрузку окна'),T('Compare a slower refresh with current CPU and memory. Automation timers remain unchanged.','Сопоставьте более редкое обновление с текущей нагрузкой и памятью. Таймеры сценариев не меняются.'),action('dxTryPace',T('Try','Проверить'),'time'))
+   return '<div class="dxTitle">'+I('resources',16)+'<b>'+T('Patterns and checks','Отклонения и проверки')+'</b><small class="push">'+T('Up to 15 min','До 15 мин')+'</small></div>'+html
+ }
+ function compareBars(c){
+    const row=scope===1?'vm':scope===2?'appCpu':'free'
+    const values=[c.start,...c.checks.map(x=>x.point)].map(p=>p?.[row])
+    const max=Math.max(1,...values.filter(valid)),labels=[T('Before','До'),'+30 '+T('s','с'),'+120 '+T('s','с')]
+    return '<div class="dxColumns">'+values.map((v,i)=>'<div><span>'+labels[i]+'</span><i style="--v:'+(valid(v)?v/max*100:0)+'%"></i><b>'+(!valid(v)?'—':row==='appCpu'?load(v/100):size(v,true))+'</b></div>').join('')+'</div>'
+ }
  function timingTable(){
    const data=uiTiming.report()
    if(!data.length)return ''
@@ -7837,14 +7921,14 @@ const dx=(()=>{
       return (v>0?'+':v<0?'−':'')+Math.abs(v)+(cpu||k==='appCpu'?T(' pp',' п. п.'):' MiB')
    }
    const pending=t.active?(t.left?duration(t.left):T('Finishing current work…','Завершаем текущую задачу…')):''
-   const active=t.active?(t.seconds?T('Refresh · ','Обновление · ')+duration(t.seconds):
+   const active=t.active?(t.priority?T('Process priority','Приоритет процесса'):t.seconds?T('Refresh · ','Обновление · ')+duration(t.seconds):
     T('Profile · ','Профиль · ')+esc(m.title)):T('Before and after','До и после')
    let content=''
    if(c?.checks){
       const label=slot=>slot.point?'+'+duration(slot.actual??slot.seconds):slot.missed?T('Missed','Пропуск'):c.elapsed>=slot.seconds?T('Sampling…','Замер…'):T('In ','Через ')+duration(slot.seconds-c.elapsed)
       const row=(name,start,vals,style='')=>'<div class="dxRow '+style+'"><span>'+name+'</span><span>'+start+'</span>'+vals.map(v=>'<span>'+v+'</span>').join('')+'</div>'
       const currentScope=[['free',T('Available RAM','Доступно ОЗУ')],['vm','WSL'],['pulse',T('Pulse · private','Pulse · частная')],['cpu',T('CPU · PC','CPU · ПК')],['appCpu','CPU · Pulse']]
-      content='<div class="dxTable">'+row(T('Change','Изменение'),T('Before','До'),c.checks.map(slot=>label(slot)),'dxCol')+currentScope.map(([k,label])=>
+      content=compareBars(c)+'<div class="dxTable">'+row(T('Change','Изменение'),T('Before','До'),c.checks.map(slot=>label(slot)),'dxCol')+currentScope.map(([k,label])=>
         row(label,k==='cpu'?percent(c.start.cpu):k==='appCpu'?load(c.start.appCpu/100):size(c.start[k],true),c.checks.map(x=>delta(x.point,c.start,k,k==='cpu')))).join('')+'</div>'+
         '<div class="dxNote">'+T('Differences at +30 s and +120 s include other system activity. A missed check stays blank.',
           'Разница через 30 и 120 секунд учитывает другую активность ПК. Пропущенный замер остаётся пустым.')+'</div>'
@@ -7852,6 +7936,7 @@ const dx=(()=>{
    const before=old?T('Free RAM · ','Свободно · ')+delta(m,old,'free'):m.measured?T('Available after 30 s · ','Изменение за 30 с · ')+(m.delta>0?'+':'')+m.delta+' MiB':null
    const sub=t.active?T('Automatic return · ','Автовозврат · ')+pending:(c?T('Compared with the first reading','Относительно первого замера'):before||T('Record a baseline, then check again at 30 and 120 s.','Снимок сейчас и повторный замер через 30 и 120 секунд.'))
    return '<div class="dxAction">'+I('time',17)+'<div class="grow"><b>'+active+'</b><small>'+sub+'</small></div>'+
+     (t.active&&(t.priority||!t.seconds||!m.refresh)?btn('dxKeep',I('tick',14)+T('Keep','Оставить'),'action accent'):'')+
      (t.active?btn('dxUndo',I('back',15)+T('End early','Завершить досрочно'),'action'):'')+
      btn('baseline',c?T('Measure again','Измерить заново'):old?T('End comparison','Завершить сравнение'):T('Set baseline','Запомнить замер'),'action',present(m)?'':'disabled')+
      (t.active?'':btn('dxPlan',T('Trial settings','Пробный режим')+I(planOpen?'up':'down',13),'action accent','aria-expanded="'+planOpen+'" aria-controls="dxPlan"'))+(c?ib('dxClear','close',T('Clear comparison','Убрать сравнение')):'')+'</div>'+content
@@ -7919,6 +8004,7 @@ const dx=(()=>{
      '<div class="dxAxis" id="dxAxis">'+g.axis+'</div></div>'+
      '<div class="dxAdvice" id="dxAdvice">'+advice()+'</div></div>'+
      '<div id="dxFacts" class="dxStat">'+factsPanel()+'</div></section>'+
+     '<section class="dxFrame" id="dxFindings">'+patterns()+'</section>'+
      '<section class="dxFrame dxTable" id="dxTable">'+table()+'</section>'+
      '<section class="dxFrame dxTest"><div id="dxCompare">'+comparison()+'</div><div id="dxPlan" '+(planOpen&&!trial?'':'hidden')+'>'+plans()+'</div></section>'+
      open(section('dxPolicy',T('Memory pressure rule','Условие нагрузки на память'),'bell',ruleEditor(),
@@ -7938,7 +8024,7 @@ const dx=(()=>{
    box.style.setProperty('--dx',colors[scope])
    update('dxScopes',scopes());update('dxLegend',g.legend)
    update('dxPath',g.graph);update('dxAxis',g.axis)
-   update('dxFacts',factsPanel());update('dxAdvice',advice())
+   update('dxFacts',factsPanel());update('dxAdvice',advice());update('dxFindings',patterns())
    // Keep the intended click target still when ranks change. Continue
    // updating values on a stationary row or inside the timing disclosure.
    const stay=held&&$('#dxTable button.dxRow:is(:hover,:focus-within)')
@@ -7981,6 +8067,17 @@ const dx=(()=>{
    return false
  }
  function handleDx(k,i,e){
+   if(k==='dxKeep'){modeRequest('keepTrial',{serial:modeStatus.trial?.serial});return}
+   if(k==='dxDocker'){px.refreshDocker(true);refresh();return}
+   if(k==='dxStory')return chron.seek(Date.now())
+   if(k==='dxBuild'){
+      const active=modeStatus.cpuTop?.find(x=>x.cpu>0&&x.name)
+      s.page=1;s.tree=false;px.reset();s.filters={};query=active?.name||'';s.panel=true;render()
+      toast(T('Choose a process → Inspect → change priority → Test.','Выберите процесс → Исследовать → измените приоритет → Проверить.'))
+      return
+   }
+   if(k==='dxCache'){s.d=i;s.page=2;s.sub=10;storePage=setupOpen=false;labPrefs().tab=1;render();return}
+   if(k==='dxTryPace'){planOpen=true;trialChoice='';refresh();$('#dxPlan')?.scrollIntoView({block:'center'});return}
    if(k==='dxRules'){
       $('#dxPolicy').open=true;$('#dxPolicy').scrollIntoView({block:'start'});$('#threshold').focus({preventScroll:true});return
    }
@@ -8592,6 +8689,8 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  finally{uiTiming.note(page,performance.now()-start)}
 })
 function applyUpdate(j){
+ if(j.fixedPace){selectPace(0);s.interval=j.fixedPace;render();return}
+ if(j.priorityTrial){s.page=9;optimizerTab=0;render();$('#dxCompare')?.scrollIntoView({block:'center'});return}
  if(j.inspection||j.tuning){px.receive(j);return}
  if(j.cadenceSeconds){
     actualPace=j.cadenceSeconds
