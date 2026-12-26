@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="color-scheme" content="dark light">
+<title>WSL Pulse · Desktop lab</title>
+<style>/* INCLUDE theme.css */</style>
+</head>
+<body>
+<div id="sky" aria-hidden="true"></div>
+<header id="lab"></header>
+<main id="window" class="window glass" tabindex="-1">
+ <header id="title"></header>
+ <nav id="nav"></nav>
+ <div id="view"></div>
+ <footer id="status"></footer>
+</main>
+<section id="other" hidden></section>
+<div id="desktop"></div>
+<section id="floater" class="glass" hidden tabindex="-1"></section>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" role="tooltip" hidden></div>
+<script>
+'use strict'
+// INCLUDE model.js
+// INCLUDE view.js
+// INCLUDE surfaces.js
+// INCLUDE workspace.js
+// INCLUDE activities.js
+// INCLUDE customize.js
+// INCLUDE choices.js
+// INCLUDE events.js
+</script>
+</body></html>

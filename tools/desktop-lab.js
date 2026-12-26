@@ -1,0 +1,18 @@
+// Bundle a self-contained, local simulator. No dependencies or network calls.
+const fs=require('node:fs'),path=require('node:path')
+const root=path.resolve(__dirname,'..'),from=path.join(root,'labs/pulse-desktop'),out=path.join(root,'build/desktop-lab')
+fs.mkdirSync(out,{recursive:true})
+const read=file=>fs.readFileSync(path.join(from,file),'utf8')
+let source=read('page.html')
+for(const module of ['theme.css','model.js','view.js','surfaces.js','workspace.js','activities.js','customize.js','choices.js','events.js']){
+ const content=read(module)
+ if(/<\/(script|style)>/i.test(content))throw new Error('Unexpected raw closing tag')
+ source=source.replace(module.endsWith('.css')?'/* INCLUDE '+module+' */':'// INCLUDE '+module,()=>content)
+}
+for(const lang of ['en','ru']){
+ const name='Pulse-Desktop'+(lang==='en'?'':'-RU')+'.html'
+ const html=source.replace('lang="en" data-lang="en"','lang="'+lang+'" data-lang="'+lang+'"')
+ if(html.includes('INCLUDE ')||/https?:\/\//i.test(html))throw new Error('Bundle should be local')
+ fs.writeFileSync(path.join(out,name),html)
+ console.log(name,Buffer.byteLength(html),'bytes')
+}

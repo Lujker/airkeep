@@ -1,0 +1,474 @@
+let toastId,simulationTimer,installTimer,hoverId,leaveId,tipId,focusTicket=0
+function announce(t){
+ if(cfg().quiet||privacy())return
+ const n=el('toast')
+ n.textContent=t
+ n.className='open'
+ clearTimeout(toastId)
+ toastId=setTimeout(()=>{n.className=''},2800)
+}
+function focusSoon(n){
+ const ticket=++focusTicket
+ queueMicrotask(()=>{if(ticket===focusTicket&&n?.isConnected&&!n.hidden)n.focus({preventScroll:true})})
+}
+function hush(){
+ clearTimeout(tipId)
+ el('tip').hidden=true
+ el('tip').textContent=''
+}
+function clearHover(){
+ clearTimeout(hoverId)
+ clearTimeout(leaveId)
+ hush()
+}
+function dismiss(restore=false){
+ if(!S.panel)return
+ const origin=resolveAnchor()
+ clearHover()
+ const popup=el('floater')
+ popup.hidden=true;popup.innerHTML=''
+ S.panel='';S.hover=false;S.context=null;S.source=null;S.floating=null;S.anchor=''
+ if(restore)focusSoon(origin)
+ for(const x of $$('#desktop .on'))x.classList.remove('on')
+ for(const x of $$('#desktop [aria-expanded]'))x.setAttribute('aria-expanded','false')
+ if(S.refreshDock){S.refreshDock=false;drawDock()}
+}
+function popup(name,origin=null,hover=false){
+ if(S.panel===name&&!S.hover&&!hover&&name!=='context'&&S.source===origin){dismiss(true);return}
+ clearHover()
+ if(name==='launch'){S.query='';S.allApps=false;S.hit=0}
+ if(name==='visits'&&S.panel!=='visits'){
+  S.pin=(itemById(S.floating)||currentEvent())?.id
+  S.floating=S.pin
+ }
+ if(!origin?.closest('#floater')){
+  S.source=origin;S.anchor=origin?.dataset.act||''
+ }
+ S.panel=name;S.hover=hover
+ fillPopup(true)
+ for(const x of $$('#desktop [aria-expanded]'))x.setAttribute('aria-expanded','false')
+ if(origin?.closest('#desktop'))origin.setAttribute('aria-expanded','true')
+ if(!hover)focusSoon(name==='launch'?el('query'):name==='context'?$('#floater button'):el('floater'))
+}
+function picture(){
+ const prev={screen:S.screen,dist:S.dist,sub:S.sub,feedTab:S.feedTab,filter:S.filter,selected:S.selected,
+  procScroll:S.procScroll,prefsTab:S.prefsTab,mark:el('view').scrollTop}
+ return prev
+}
+function page(key,previous=null){
+ const related={permissions:['settings','access'],privacy:['settings','visual'],agents:['feed',2],timeline:['feed',1]}
+ const to=related[key]?.[0]||key
+ if(!ids.includes(to))return
+ const before=previous||picture()
+ dismiss()
+ if(to==='feed')S.feedTab=related[key]?.[1]||0
+ if(to==='settings'&&related[key])S.prefsTab=related[key][1]
+ if(to==='wsl'&&S.screen!=='wsl')S.localScroll=0
+ if((before.screen!==to||previous||related[key])&&before.screen)S.previous=before
+ S.min=false;S.active='pulse';S.screen=to
+ drawUI(true)
+ focusSoon(el('window'))
+}
+function previousPage(){
+ if(!S.previous)return
+ dismiss()
+ const {mark,...p}=S.previous
+ Object.assign(S,p,{previous:null,min:false,active:'pulse'})
+ drawUI(true);el('view').scrollTop=mark
+}
+function openGuest(id,tab){
+ const g=S.guests.find(x=>x.id===id)
+ if(!g)return announce(L('Distribution is unavailable','Дистрибутив недоступен'))
+ const prev=picture()
+ S.localTabs??={}
+ if(S.dist&&S.sub!=='catalog')S.localTabs[S.dist]=S.sub
+ S.dist=id;S.sub=tab||S.localTabs[id]||'summary'
+ S.deleting=null
+ page('wsl',prev)
+}
+function goProcess(id){
+ const w=S.windows.find(x=>x.id===id)||S.extras?.find(x=>x.id===id)
+ if(!w)return announce(L('Process is no longer available','Процесс больше недоступен'))
+ const prev=picture()
+ S.selected=(S.windows.find(x=>x.pid===w.pid)||w).id;S.held=[S.selected];S.extended=false
+ S.metric=null;S.empty=false
+ if(!filterRows().some(x=>x.pid===w.pid))S.filter=''
+ S.procScroll=Math.max(0,filterRows().findIndex(x=>x.pid===w.pid)*35-70)
+ page('resources',prev)
+}
+function activate(id){
+ const w=S.windows.find(x=>x.id===id)
+ dismiss()
+ if(!w)return announce(L('Window has closed','Окно закрыто'))
+ S.active=id
+ if(id==='pulse'){
+  S.min=false;el('window').hidden=false
+  if(S.screen==='resources')drawProcessRows()
+  focusSoon(el('window'))
+ }
+ drawOther();drawDock()
+}
+function launch(app,source,immediate=false){
+ const list=S.windows.filter(x=>x.app===app)
+ if(app==='settings')return page('settings')
+ if(!apps()[app])return
+ if(!immediate&&list.length>1){S.group=app;return popup('windows',source)}
+ S.recent=[app,...S.recent.filter(x=>x!==app)].slice(0,3)
+ if(!list.length){
+  const born=++S.clock+296342,id='demo'+born
+  S.windows.push({id,app,title:appNames(app),pid:born-280000,born,mem:134,cpu:1.9,desktop:0,monitor:0})
+  if(!S.apps.includes(app))S.apps.push(app)
+  return activate(id)
+ }
+ if(!immediate&&list[0].id===S.active){
+  if(app==='pulse')return dispatch('min')
+  return dispatch('desktop')
+ }
+ activate(list[0].id)
+}
+function closeWin(id){
+ if(id==='pulse')return dispatch('min')
+ const group=S.group
+ S.windows=S.windows.filter(x=>x.id!==id)
+ if(S.active===id)S.active=S.min?'':'pulse'
+ if(S.selected===id){S.selected=null;S.held=[]}
+ if(S.panel!=='windows'||!S.windows.some(x=>x.app===group))dismiss()
+ drawUI()
+}
+function procPress(k,ev){
+ const group=filterRows(),p=group.findIndex(x=>x.id===k),sel=group.findIndex(x=>x.id===S.selected)
+ if(p===-1)return
+ if(ev?.shiftKey&&sel>=0)S.held=group.slice(Math.min(p,sel),Math.max(p,sel)+1).map(x=>x.id)
+ else if(ev?.ctrlKey||ev?.metaKey){
+  const held=new Set(S.held.length?S.held:S.selected?[S.selected]:[])
+  if(held.has(k))held.delete(k);else held.add(k)
+  S.held=[...held]
+ }else S.held=[k]
+ S.selected=S.held.includes(k)?k:S.held.at(-1)||null
+ drawProcessRows()
+ if($('.procInfo'))$('.procInfo').innerHTML=processInfo()
+ focusSoon($$('#processTable button').find(x=>x.dataset.act==='proc:'+k))
+}
+function newStatus(k){
+ if(!S.events.some(e=>e.id===k))S.events.unshift({id:k,src:k==='service'?'wsl':'pulse',time:'14:33',unread:true,important:3})
+ if(k==='service')S.serviceStatus={...S.serviceStatus,nginx:'stopped'}
+}
+// An unrelated update may change badges and the queue but never replace an active reply.
+function incoming(type){
+ const active=selectedEvent()
+ if(type==='service')newStatus(type)
+ else{
+  const w=itemById('build')
+  if(!w)return
+  w.progress=Math.min(100,w.progress+16)
+  w.unread=true
+ }
+ const freeze=!!S.floating||S.panel==='visits'||$('#middle')?.matches(':hover')
+ const pinned=S.panel==='visits'||S.screen==='feed'
+ if(freeze){
+  if(active)S.floating=active.id
+  S.refreshDock=true
+  const bell=$('#desktop .bell')
+  if(bell)bell.innerHTML=I(cfg().quiet?'moon':'bell',17)+countBadge()
+ }else drawDock()
+ const nav=$('#nav .feedBtn')
+ if(nav)nav.innerHTML=I('bell',17)+'<span>'+activityTitle()+'</span>'+countBadge()
+ const feed=$$('#window .feedList,#floater .feedList')
+ for(const list of feed){
+  if(list.contains(document.activeElement)||list.matches(':hover'))continue
+  const t=document.createElement('template')
+  t.innerHTML=eventList()
+  const y=list.scrollTop
+  list.innerHTML=t.content.querySelector('.feedList').innerHTML
+  list.scrollTop=y
+ }
+ const compact=$('#window .activityPeek')
+ if(compact&&!compact.matches(':hover')&&!compact.contains(document.activeElement)){
+  compact.querySelectorAll('.row').forEach(x=>x.remove())
+  compact.insertAdjacentHTML('beforeend',S.events.slice(0,3).map(e=>eventRow(e,'summary')).join(''))
+ }
+ if(!pinned)announce(type==='service'?eventText(itemById('service'))[0]:eventText(itemById('build'))[0])
+ if(S.panel==='visits')positionPopup()
+}
+function sendReply(v){
+ const e=selectedEvent()
+ if(!e||privacy()||e.id!=='ask'||e.answer||S.revoked?.[0])return
+ const t=v==='yes'?L('Yes, run tests','Да, проверить'):v==='wait'?L('Wait','Подождать'):S.answer.trim()
+ if(!t){focusSoon(el('reply'));return}
+ e.unread=false;e.answer=t;S.answer='';S.pin=e.id
+ S.floating=S.panel==='visits'?e.id:null
+ drawUI()
+}
+function stopTrial(){
+ clearInterval(simulationTimer)
+ S.stage='restored';S.left=0
+ const warning=itemById('ram')
+ if(warning)warning.unread=false
+ newStatus('rollback')
+ drawUI()
+}
+function beginTrial(){
+ clearInterval(simulationTimer)
+ S.stage='trial';S.left=30
+ simulationTimer=setInterval(()=>{
+   S.left--
+   if(S.left<=0)return stopTrial()
+   const n=el('trialTime')
+   if(n)n.textContent=trialClock()
+ },1000)
+ drawWindow();drawChrome()
+}
+function beginInstall(){
+ if(S.installing)return
+ S.installing=1;S.installError=false
+ drawWindow()
+ installTimer=setInterval(()=>{
+  S.installing=Math.min(100,S.installing+5)
+  if(S.installing>=100){
+   clearInterval(installTimer);S.installing=0
+   if(!S.guests.find(x=>x.id==='suse'))S.guests.push({id:'suse',name:'openSUSE-Tumbleweed',color:'green',icon:'cube',on:false,used:1.2,cpu:0,mem:0,units:0})
+   drawUI()
+  }else if(S.screen==='wsl'&&S.sub==='catalog'){
+   const bar=$('#view .progress')
+   if(bar){bar.setAttribute('aria-valuenow',S.installing);bar.firstElementChild.style.width=S.installing+'%'}
+  }
+ },320)
+}
+function draftPanel(){
+ if(!S.workDraft)S.workDraft=structuredClone(S.cfg)
+ return S.workDraft
+}
+function layoutChange(){
+ if(S.screen==='settings'&&S.prefsTab==='layout'&&!S.workDraft&&!S.min)draftPanel()
+ return cfg()
+}
+function toggleForm(k){
+ if(!Object.hasOwn(switchNames(),k))return
+ const c=layoutChange()
+ c[k]=!c[k]
+ if(k==='privacy'&&c.profile===3&&!c[k])c.profile=0
+}
+function moved(arr,from,to){
+ if(from<0||to<0||to>=arr.length||to===from)return arr
+ const a=arr.slice()
+ a.splice(to,0,a.splice(from,1)[0])
+ return a
+}
+function modMove(k,by=0,target=''){
+ const arr=draftPanel().modules
+ const allowed=['start','apps','wsl'].includes(k)?['start','apps','wsl']:['metrics','tray']
+ const room=arr.filter(x=>allowed.includes(x))
+ const other=target||room[room.indexOf(k)+by]
+ if(room.includes(k)&&room.includes(other))S.workDraft.modules=moved(arr,arr.indexOf(k),arr.indexOf(other))
+}
+function setProfile(i){
+ const c=layoutChange()
+ const base=S.manual||{layout:c.layout,crowd:c.crowd,quiet:c.quiet,privacy:c.privacy}
+ S.manual=i?base:null
+ Object.assign(c,base,{profile:i})
+ if(i===1)c.crowd=true
+ if(i===2){c.layout='Minimal';c.quiet=true}
+ if(i===3){c.privacy=true;c.quiet=true}
+ if(i===4)c.layout='Minimal'
+}
+function prepareRedraw(){
+ clearHover()
+ if(privacy()){el('toast').className='';el('toast').textContent=''}
+}
+function dispatch(act,source=null,ev=null){
+ if(!act)return
+ const [k,v,w]=act.split(':'),a=+v
+ const c=cfg()
+ const wasMenu=S.panel==='context'
+ if(wasMenu)dismiss()
+ if(k==='incoming')return incoming(v)
+ if(k==='pop')return popup(v,source)
+ if(k==='dismiss')return dismiss(true)
+ if(k==='page')return page(v)
+ if(k==='return')return previousPage()
+ if(k==='mimic'&&v!=='data')return announce(L('Preview only · no changes','Только пример · без изменений'))
+ if(k==='reset'){
+  dismiss();clearInterval(simulationTimer);clearInterval(installTimer);clearTimeout(toastId)
+  el('toast').className='';S=blank();prepareRedraw();return drawUI(true)
+ }
+ if(k==='origin'){dismiss();S.original=!S.original;S.active='pulse'}
+ else if(k==='theme')layoutChange().theme=nightly()?'light':'dark'
+ else if(k==='tone')c.theme=['dark','light','auto'][a]
+ else if(k==='wall')layoutChange().wall=(c.wall+1)%3
+ else if(k==='layout'){layoutChange().layout=layouts[a];S.original=false}
+ else if(k==='flip'||k==='quick')toggleForm(v)
+ else if(k==='lang')document.documentElement.dataset.lang=langRu()?'en':'ru'
+ else if(k==='emergency')return popup('urgent',source)
+ else if(k==='allOff'){S.guests.forEach(g=>{g.on=false;g.held=true});dismiss()}
+ else if(k==='size')S.max=!S.max
+ else if(k==='min'){dismiss();S.min=true;S.active='';el('window').hidden=true;drawOther();return drawDock()}
+ else if(k==='desktop'){dismiss();S.active=S.min?'':'pulse';drawOther();return drawDock()}
+ else if(k==='always')S.top=!S.top
+ else if(k==='hold')S.stopped=!S.stopped
+ else if(k==='allApps')S.allApps=true
+ else if(k==='clearQuery'){S.query='';S.hit=0;S.allApps=false}
+ else if(k==='devices'){S.device=v;return popup('devices',source)}
+ else if(k==='device'){S.deviceState={...S.deviceState,[S.device]:a};return popup('settings',source)}
+ else if(k==='keys')c.keys=c.keys==='ENG'?'РУС':'ENG'
+ else if(k==='profile'){setProfile(a);dismiss()}
+ else if(k==='pref'){S.prefsTab=v;el('view').scrollTop=0}
+ else if(k==='editLayout')draftPanel()
+ else if(k==='saveLayout'){if(S.workDraft)S.cfg=structuredClone(S.workDraft);S.workDraft=null}
+ else if(k==='revertLayout')S.workDraft=null
+ else if(k==='resetLayout'){
+  const d=draftPanel(),t=initPanel()
+  for(const name of ['modules','widgets','layout','top','radius','crowd'])d[name]=t[name]
+ }
+ else if(k==='module'){
+  const d=draftPanel()
+  if(d.modules.includes(v))d.modules=d.modules.filter(q=>q!==v)
+  else d.modules.splice(v==='clock'?d.modules.length:d.modules.includes('center')&&v!=='metrics'?d.modules.indexOf('center'):d.modules.indexOf('tray'),0,v)
+ }
+ else if(k==='modMove')modMove(v,+w)
+ else if(k==='organize')S.organize=!S.organize
+ else if(k==='widget')S.order=moved(S.order||homePieces,a,a+(+w))
+ else if(k==='mimic')S.empty=!S.empty
+ else if(k==='route'){
+  dismiss();S.original=false
+  if(v==='agent'){S.pin='ask';S.floating='ask';if(itemById('ask'))return popup('visits',$('#middle button'));return page('agents')}
+  if(v==='memory'){S.pin='ram';S.floating='ram';return popup('visits',$('#middle button'))}
+  if(v==='search'){popup('launch',$('.startBtn'));S.query='@ Debian';el('query').value=S.query;el('hits').innerHTML=results();positionPopup();return}
+  return goProcess('project')
+ }
+ else if(k==='app'||k==='launch')return launch(v,source,k==='launch')
+ else if(k==='win')return activate(v)
+ else if(k==='windows'){S.group=v;return popup('windows',source)}
+ else if(k==='closeWin')return closeWin(v)
+ else if(k==='pinApp'){
+  if(S.apps.includes(v))S.apps=S.apps.filter(x=>x!==v)
+  else S.apps.push(v)
+ }
+ else if(k==='moveApp')S.apps=moved(S.apps,S.apps.indexOf(v),S.apps.indexOf(v)+(+w))
+ else if(k==='metric'){S.metric=v;return page('resources')}
+ else if(k==='noMetric')S.metric=null
+ else if(k==='sort'){S.reverse=S.sort===v?!S.reverse:['cpu','mem'].includes(v);S.sort=v;S.procScroll=0}
+ else if(k==='logToggle')S.extended=!S.extended
+ else if(k==='proc')return procPress(v,ev)
+ else if(k==='process')return goProcess(v)
+ else if(k==='processApp')return goProcess(S.windows.find(x=>x.app===v)?.id)
+ else if(k==='favorite'){
+  const p=processRows().find(x=>x.id===v)
+  if(p){S.favorites??=[];S.favorites=S.favorites.includes(p.pid)?S.favorites.filter(i=>i!==p.pid):S.favorites.concat(p.pid)}
+ }
+ else if(k==='endAsk'){
+  const rows=processRows().filter(x=>S.held.includes(v)?S.held.includes(x.id):x.id===v)
+  if(rows.some(x=>x.id==='pulse'||x.id.startsWith('extra')))return announce(L('This example is read-only','Этот пример только для чтения'))
+  S.ending=rows
+  return popup('end',source)
+ }
+ else if(k==='finishEnd'){
+  dismiss()
+  S.windows=S.windows.filter(x=>!S.ending.some(w=>w.pid===x.pid&&w.born===x.born))
+  S.held=[];S.selected=null;S.ending=null
+ }
+ else if(!detailCommand(k,v,w,a,c,source))return
+ prepareRedraw();drawUI()
+ if(k==='allApps'||k==='clearQuery')focusSoon(el('query'))
+}
+
+function detailCommand(k,v,w,a,c,source){
+ if(k==='guest')return openGuest(v)
+ if(k==='guestTab')return v==='catalog'&&!selectedGuest()?(S.sub='catalog',page('wsl')):openGuest(S.dist,v)
+ if(k==='inspectGuest')return openGuest(v,'manage')
+ if(k==='guestFiles')return openGuest(v,'files')
+ if(k==='guestRun'){
+  const g=S.guests.find(x=>x.id===v)
+  if(g){g.on=!g.on;g.held=!g.on;g.mem??=256;g.cpu??=.3}
+ }
+ else if(k==='folder'){S.dir={...S.dir,[S.dist]:v==='home'?'/home/demo':'/home/demo/'+v}}
+ else if(k==='askRemove')S.deleting=v
+ else if(k==='deleteCancel')S.deleting=null
+ else if(k==='remove'){
+  if(!el('confirmName')||S.deleting!==v||selectedGuest()?.name!==el('confirmName').value)return
+  S.guests=S.guests.filter(x=>x.id!==v);S.dist=S.guests[0]?.id||'';S.sub=S.dist?'summary':'catalog';S.deleting=null
+ }
+ else if(k==='install')return beginInstall()
+ else if(k==='cancelInstall'||k==='interrupt'){clearInterval(installTimer);S.installing=0;S.installError=k==='interrupt'}
+ else if(k==='port')return openGuest('ubuntu','net')
+ else if(k==='service'||k==='auto'){
+  const host=serviceData.find(x=>x[0]===v)?.[1]
+  if(host)S.branch[host]=true
+  if(k==='service'){S.serviceId=v;return page('services')}
+  S.autoTarget=v;return page('startup')
+ }
+ else if(k==='branch'){const os=osGroups()[a];S.branch[os]=!(S.branch[os]??(a<=1))}
+ else if(k==='toggleSvc'||k==='autoSwitch'){
+  const svc=serviceData.find(x=>x[0]===v)
+  if(!svc||svc[1]!=='Windows'&&!S.guests.find(g=>g.name===svc[1])?.on)return announce(L('Unavailable for a stopped guest','Дистрибутив остановлен'))
+  if(k==='toggleSvc')S.serviceStatus={...S.serviceStatus,[v]:(S.serviceStatus?.[v]||svc[3])==='running'?'stopped':'running'}
+  else S.startup={...S.startup,[v]:!(S.startup?.[v]??['Enabled','Automatic'].includes(svc[4]))}
+ }
+ else if(k==='category')S.feed=['all','unread','agent','later'][a]
+ else if(k==='feedTab')S.feedTab=a
+ else if(k==='timeRange')S.timeRange=a
+ else if(k==='time'){
+  S.timeCursor=clamp(90-17*S.events.findIndex(x=>x.id===v),4,94)
+  S.timeId=v;S.pin=v
+  if(v==='rollback'||v==='ram')return page('opt')
+  S.feedTab=0
+ }
+ else if(k==='send')return sendReply(v)
+ else if(k==='focusEvent'||k==='showEvent'){
+  S.pin=v
+  if(k==='focusEvent')return page('feed')
+  if(S.panel==='visits'){S.floating=v;S.hover=false}
+ }
+ else if(k==='pinEvent'){S.pinned=S.pinned===v?null:v}
+ else if(k==='mark'){const e=itemById(v);if(e)e.unread=!e.unread}
+ else if(k==='later'){const e=itemById(v);if(e)e.later=!e.later}
+ else if(k==='readAll')S.events.forEach(e=>e.unread=false)
+ else if(k==='revoke'){
+  const id=a?'build':'ask',revoke=!S.revoked?.[a]
+  S.revoked={...S.revoked,[a]:revoke}
+  if(revoke){
+   S.events=S.events.filter(e=>e.id!==id)
+   for(const name of ['pin','pinned','floating'])if(S[name]===id)S[name]=null
+   if(!a)S.answer=''
+  }else if(!itemById(id))S.events.unshift(eventBase().find(x=>x.id===id))
+ }
+ else if(k==='progress'){
+  const build=itemById('build')
+  if(build){build.progress=Math.min(100,build.progress+16);build.unread=true}
+  else return announce(L('Access revoked','Доступ отозван'))
+ }
+ else if(k==='fail')newStatus('service')
+ else if(k==='history'){S.timeId='rollback';return page('timeline')}
+ else if(k==='explain'){if(!['trial','compared'].includes(S.stage))S.scope=1;return page('opt')}
+ else if(k==='originObject')return a===1?openGuest('ubuntu'):page(a===0?'resources':'settings')
+ else if(k==='scope'){
+  if(S.stage==='trial'||S.stage==='compared')return announce(L('Roll back first','Сначала выполните откат'))
+  S.scope=a;S.stage='alert'
+ }
+ else if(k==='trial')return beginTrial()
+ else if(k==='compare'){S.stage='compared';clearInterval(simulationTimer)}
+ else if(k==='rollback')return stopTrial()
+ else if(k==='newTrial'){S.stage='alert'}
+ else if(k==='draft'){
+  S.draft=true;S.graph={nodes:makeNodes().slice(1),edges:[['wsl','work'],['work','pulse']],and:true}
+  S.node='work';S.graph.nodes[1][2]=L('Trial','Проба');S.graph.nodes[0][2]=scopes()[S.scope??1].title
+  S.savedGraph=structuredClone(S.graph)
+  return page('board')
+ }
+ else if(k==='node'){
+  if(S.attaching&&S.attaching!==v&&!S.graph.edges.some(x=>x[0]===S.attaching&&x[1]===v))S.graph.edges.push([S.attaching,v])
+  S.node=v;S.attaching=null;S.edge=null
+ }
+ else if(k==='and')S.graph.and=!a
+ else if(k==='fold')S.fold=S.fold===v?'':v
+ else if(k==='attach')S.attaching=S.attaching===v?'':v
+ else if(k==='addNode'){
+  const id='n'+(++S.clock)
+  S.graph.nodes.push([id,v,v==='ram'?L('Memory','Память'):L('Notify','Уведомить'),'green',60+S.clock%3*3,67+S.clock%3*3])
+  S.node=id
+ }
+ else if(k==='zoom')S.boardZoom=clamp(S.boardZoom+10*a,80,170)
+ else if(k==='applyGraph'){S.savedGraph=structuredClone(S.graph);announce(L('Saved in this demo','Сохранено в макете'))}
+ else if(k==='revertGraph'){S.graph=S.savedGraph?structuredClone(S.savedGraph):null;S.node=null;S.edge=null;S.attaching=null}
+ else return false
+ return true
+}
