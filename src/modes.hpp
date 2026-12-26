@@ -399,7 +399,7 @@ void pollModes(ULONGLONG now){
     if(!high){alarm=false;muted=false;}
     if(active()==4)alarm=false;
     bool notify=high&&!latched&&data["warn"]==true&&!muted&&now>=snooze&&active()!=4;
-    if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
+    if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;if(mail::allowBanner(chronicle::Pressure))balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
     diagnosis::share(now);
     if(primary.visible()&&!primary.freeze&&view==9&&primary.diagnosticScope!=3)status();
     if(manualUntil&&view==8&&primary.visible())status();

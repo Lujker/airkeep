@@ -633,6 +633,8 @@ void finish(){
     }
     if(progress.stopped()&&lastResult.value("issue","")!="cancelFailed")lastResult={{"ok",false},{"op",utf(active)},{"machine",utf(target)},{"issue","cancelled"}};
     auto msg=active+(lastResult.value("issue","")=="cancelled"?tr(L" · Cancelled",L" · Отменено"):lastResult.value("ok",false)?L" · OK":tr(L" · Failed",L" · Ошибка"));
+    if(lastResult.value("issue","")!="cancelled"&&active!=L"list")
+        chronicle::outcome(chronicle::Guest,lastResult.value("ok",false),utf(active),utf(target));
     lastResult["index"]=catalogIndex;
     catalogIndex=-1;progress.set("");sentProgress=nullptr;active.clear();record(target.empty()?L"WSL":target,msg);
     send({{"center",state()},{"exports",load(L"Exports.v1",J::array())}});

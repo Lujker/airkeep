@@ -96,7 +96,7 @@ inline J windowsServices(ServiceImages& icons){
                 if(text&&text[0]!=L'@')description=utf(text);
             }
             rows.push_back({{"deps",dependencies},{"description",description},{"id",utf(svc.lpServiceName)},{"name",utf(svc.lpDisplayName)},
-                {"pid",status.dwProcessId},{"state",status.dwCurrentState},{"mode",mode},
+                {"pid",status.dwProcessId},{"state",status.dwCurrentState},{"mode",mode},{"exit",status.dwWin32ExitCode},
                 {"stop",bool(status.dwControlsAccepted&SERVICE_ACCEPT_STOP)}});
             if((mode==SERVICE_AUTO_START||mode==SERVICE_DEMAND_START)&&!path.empty()){
                 wchar_t dir[MAX_PATH]{};auto chars=GetWindowsDirectoryW(dir,MAX_PATH);

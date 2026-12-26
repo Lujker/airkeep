@@ -16,7 +16,7 @@ int packagedDashboard(int benchMode=-1){
         assert(size&&data);
         return std::string(static_cast<const char*>(data),size);
     };
-    for(int id=101;id<=111;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    for(int id=101;id<=112;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
     FreeLibrary(module);
     std::cout<<"The monitor and test host have identical resources."<<std::endl;
 

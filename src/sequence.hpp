@@ -78,10 +78,13 @@ bool textOK(const string& s){return s.size()<=1024&&s.find('\0')==string::npos&&
 void sendMessage(const string& delivery,const string& text,const wstring& title){
     auto body=wide(text);
     if(delivery=="log"){recordEvent(title,body);return;}
+    if(!mail::workflow(title,text)){recordEvent(title,body);return;}
+    auto caption=mail::feed.prefs.privateText?wstring(L"WSL Pulse"):title;
+    if(mail::feed.prefs.privateText)body=tr(L"New notification",L"Новое уведомление");
     if(delivery=="tray")balloon(body);
     else {
         const bool quiet=delivery=="silent";
-        const auto result=pulse::messages::show(title,body,quiet);
+        const auto result=pulse::messages::show(caption,body,quiet);
         if(result==pulse::messages::Delivery::Muted)
             body+=tr(L" · Windows notifications disabled",L" · Уведомления Windows выключены");
         else if(result==pulse::messages::Delivery::Fallback){

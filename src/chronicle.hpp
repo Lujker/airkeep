@@ -73,6 +73,11 @@ void emit(Source source,State state,const string& target={},const string& host={
     if(sink)sink(event);
     if(book.enabled)book.append(std::move(event));
 }
+// Successful routine checks are only relevant to an already open incident.
+void outcome(Source source,bool ok,const string& target,const string& host){
+    if(!ok){emit(source,Failed,target,host);return;}
+    if(sink)sink({graphs::now(),source,Recovered,target,host});
+}
 std::map<string,std::map<string,int>> serviceStates;
 std::map<string,bool> machines;
 std::set<string> applications;
@@ -115,7 +120,7 @@ void observeServices(const string& host,const J& list){
         if(host.empty()&&row.at("state").is_number_integer()){
             int raw=row.at("state");
             if(raw==SERVICE_RUNNING)status=1;
-            if(raw==SERVICE_STOPPED)status=0;
+            if(raw==SERVICE_STOPPED)status=row.value("exit",0u)?2:0;
         }else if(!host.empty()&&row.at("state").is_string()){
             auto raw=row.at("state").get<string>();
             if(raw=="active")status=1;

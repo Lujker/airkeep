@@ -312,6 +312,7 @@ namespace desk {
     PulseCosts* beginMeter();
     void finishMeter();
     void historyTick();
+    void reportRuntime(const wstring&,Run);
 }
 void registerRuntimes() {
     if(!inventory.known) return;
@@ -363,7 +364,7 @@ void updateLogin() {
                 r.superseded=false;r.lease.reset();r.state=Run::Paused;r.armed=false;r.relaunch=false;nextScan=0;continue;
             }
             if(r.state==Run::Stopping&&!r.relaunch&&stored(L"Hold/"+name)==L"manual")blockGuest(name,true);
-            r.trace(result);
+            r.trace(result);desk::reportRuntime(name,result.state);
             if(result.lease) r.lease=result.lease;
             if(r.state!=result.state || !result.detail.empty())
                 recordEvent(name,runtimeText(result.state)+L" "+result.detail);
@@ -1995,11 +1996,12 @@ void command(int id) {
     mainUI.hot=-1;
     InvalidateRect(panel,nullptr,FALSE);
 }
-namespace desk {void emergencyMenu(int);}
+namespace desk {void emergencyMenu(int);void openMail();}
 void menu() {
     dismiss();
     auto m=CreatePopupMenu();
     AppendMenuW(m,MF_STRING,4,tr(L"Open WSL Pulse",L"Открыть WSL Pulse"));
+    AppendMenuW(m,MF_STRING,5233,tr(L"Notifications",L"Уведомления"));
     AppendMenuW(m,MF_STRING,Startup,tr(L"Startup and automation",L"Запуск и автоматизация"));
     AppendMenuW(m,MF_STRING,Settings,label(Settings).c_str());
     auto stops=CreatePopupMenu();
@@ -2028,6 +2030,7 @@ void menu() {
         if(i<stopNames.size()&&i<inventory.entries.size()&&stopNames[i]==inventory.entries[i].name)desk::emergencyMenu(picked);
     }
     else if(picked==5232)desk::emergencyMenu(picked);
+    else if(picked==5233)desk::openMail();
     else if(picked>=5200&&picked<5220)desk::awake::picked(picked);
     else if(picked>=5000&&picked<5032)desk::chooseMode(picked-5000);else command(picked);
 }
@@ -2290,6 +2293,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     desk::registerModes();
     desk::admin::persistent::init();
     desk::awake::start();
+    desk::mail::init();
     scanScheduler();
     tooltip(NIM_ADD);
     tick();

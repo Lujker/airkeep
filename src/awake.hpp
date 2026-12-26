@@ -13,10 +13,10 @@ struct Rule {
 struct Plan {
     std::array<Rule,2> rules{};
     J json()const{return J::array({rules[0].json(),rules[1].json()});}
-    EXECUTION_STATE flags(long long t,bool unlocked)const{
+    EXECUTION_STATE flags(long long t,bool screenUnlocked)const{
         EXECUTION_STATE mask=ES_CONTINUOUS;
         if(rules[0].active(t)||rules[1].active(t))mask|=ES_SYSTEM_REQUIRED;
-        if(rules[1].active(t)&&unlocked)mask|=ES_DISPLAY_REQUIRED;
+        if(rules[1].active(t)&&screenUnlocked)mask|=ES_DISPLAY_REQUIRED;
         return mask;
     }
     bool expire(long long t){

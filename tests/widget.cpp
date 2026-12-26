@@ -423,6 +423,23 @@ int isolatedMigration(bool pipe=false){
     HKEY prefsKey{};
     assert(!RegCreateKeyExW(testRoot,pulse::key,0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&prefsKey,nullptr));
     RegCloseKey(prefsKey);
+    if(!pipe){
+        using namespace desk::mail;
+        init();assert(desk::mail::initialized&&feed.rows.empty());
+        auto stamp=graphs::now();
+        feed.prefs.quiet=true;
+        feed.take({stamp,desk::chronicle::Service,desk::chronicle::Failed,"demo","LocalVM"});
+        feed.rows.front().pin=true;
+        feed.rows.front().later=stamp+900000;
+        flush();assert(!failedSave&&desk::vault::present(feedKey));
+        feed={};desk::mail::initialized=false;init();
+        assert(feed.rows.size()==1&&feed.rows.front().pin&&feed.prefs.quiet&&feed.unread()==0);
+        handle({{"op","clear"}});
+        feed={};desk::mail::initialized=false;init();
+        assert(feed.rows.empty()&&feed.prefs.quiet);
+        desk::mail::initialized=false;feed={};desk::chronicle::sink=nullptr;
+        std::cout<<"Encrypted inbox restart and local cleanup passed"<<std::endl;
+    }
     if(!pipe&&GetEnvironmentVariableW(L"PULSE_HTTP_PORT",nullptr,0))connectionTests();
     if(!pipe){
         using dashboard::J;

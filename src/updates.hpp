@@ -94,8 +94,11 @@ void tick(ULONGLONG now){
             state=transfer.get();
             if(state.at("phase")!="ready")remember(lastCheck,day());
             if(background&&state.at("phase")=="available"&&level()==2){begin(true,true);return;}
-            if(background&&level()&&(state.at("phase")=="available"||state.at("phase")=="ready"))
-                balloon(tr(L"Update available · Open About",L"Доступно обновление · Откройте «О программе»"));
+            if(state.at("phase")=="available"||state.at("phase")=="ready"){
+                chronicle::emit(chronicle::Update,chronicle::Ready,state.value("tag",""));
+                if(background&&level()&&mail::allowBanner(chronicle::Update))
+                    balloon(tr(L"Update available · Open About",L"Доступно обновление · Откройте «О программе»"));
+            }
         }catch(...){state={{"phase","error"}};}
         nextCheck=now+3600000;publish();
     }

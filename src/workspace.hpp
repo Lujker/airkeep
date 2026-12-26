@@ -203,6 +203,8 @@ void tick(){
     }
     J result;
     try{result=work.get();}catch(...){result={{"error","failed"}};}
+    if(operationName=="docker"&&changing)
+        chronicle::outcome(chronicle::Engine,!result.contains("error")&&result.value("changed",true),"docker","docker-desktop");
     if((operationName=="host"||operationName=="config")&&result.contains("revision")&&result.contains("values")){
         try{
             if(result.contains("undo"))storeText(receiptKey(operationName,machine).c_str(),dump(result.at("undo")));

@@ -1,9 +1,10 @@
 // Deterministic fixtures plus one read-only cross-check on this test process.
 #include "chronicle.cpp"
+#include "inbox.cpp"
 #include "findings.cpp"
 #include "scenes.cpp"
 int efficiencyTests(){
-    chronicleTests();findingTests();sceneTests();
+    chronicleTests();inboxTests();findingTests();sceneTests();
     {
         desk::DashboardCadence policy;
         assert(policy.period(10,100)==10);

@@ -451,6 +451,12 @@ bool machineEnabled(const Policy&);
 }
 bool deferStep(ULONGLONG,const J&);
 #include "vault.hpp"
+namespace awake {extern bool unlocked;}
+#include "inbox.hpp"
+void reportRuntime(const wstring& name,Run state){
+    if(state==Run::Running||state==Run::Failed||state==Run::Unhealthy||state==Run::Conflict)
+        chronicle::outcome(chronicle::Guest,state==Run::Running,"startup",utf(name));
+}
 #include "connections.hpp"
 #include "sequence.hpp"
 namespace updates {std::array<int,3> version(const string&);}
@@ -741,7 +747,7 @@ void poll(){
             information(line.empty()?tr(L"Process unavailable",L"Процесс недоступен"):line);
         }
         if(done(batch::worker))batch::report(batch::worker.get());
-        inspector::tick();
+        mail::tick(now);inspector::tick();
         emergency::tick();admin::tick();center::finish();firstRun::tick();workspace::tick();
         connections::poll();
         updates::tick(now);
@@ -918,9 +924,10 @@ void Surface::dispatch(const J& j){
     if(type=="ready"){
         ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
         send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
-        modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
+        mail::publish();modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
     if(!ready)return;
+    if(type=="mail"){mail::handle(j);return;}
     if(type=="frame"){
         auto action=j.at("action").get<string>();
         if(action=="pin"&&SetWindowPos(window,pinned?HWND_NOTOPMOST:HWND_TOPMOST,0,0,0,0,
@@ -1405,7 +1412,7 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
     auto at=html.find(L"</head>");
     if(at==wstring::npos)return E_FAIL;
     html.insert(at,L"<style>"+resourceText(108)+L"</style><script>\n"+resourceText(106)+L"\n"+resourceText(107)+L"\n</script>");
-    html.insert(at,L"<script>\n"+resourceText(111)+L"\n</script>");
+    html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n</script>");
     return web->NavigateToString(html.c_str());
 }
 bool Surface::show(int target){
@@ -1462,11 +1469,15 @@ bool Surface::show(int target){
     return true;
 }
 bool show(int target){return primary.show(target);}
+void openMail(){
+    if(!show(-1))return;
+    if(primary.ready)mail::publish(true);else mail::requested=true;
+}
 void requestControl(int id){
     if(id==Status){startOperation(id);return;}
     if(!primary.window)return;
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){if(diagnosis::trial.priority)inspector::finishPriority(false);chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){if(diagnosis::trial.priority)inspector::finishPriority(false);mail::flush();chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

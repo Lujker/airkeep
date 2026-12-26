@@ -13,6 +13,8 @@
 !/src/app.rc
 !/src/dashboard.html
 !/src/studio.js
+!/src/inbox.js
+!/tests/inbox.js
 !/tests/studio.js
 !/tests/automation.js
 !/tests/efficiency.js
