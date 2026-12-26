@@ -77,6 +77,8 @@
 !/tests/dashboard-frames.js
 !/tests/pace.py
 !/tests/monitor.js
+!/tests/upgrade.js
+!/tests/upgrade.cmd
 !/tests/processes.js
 !/tests/chronicle.js
 !/tests/diagnostics.js

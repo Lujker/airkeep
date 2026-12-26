@@ -67,6 +67,14 @@ In a normal session after the QA build run `build\pipes.exe --measure` for trans
 
 `node tests/turnover.js` cycles through 1,280 incoming frames and 16 visits. Alternate visits use the parent tree. The assertions cover bounded event retention and the release of process records, hierarchy links, metadata and icons. These page tests complement the native timing replay.
 
+## Cross-version profile rehearsal
+
+After `build.cmd qa`, use `tests\upgrade.cmd` from an ordinary user session with Node, Edge, Playwright and local git history. This optional fixture needs the stable 1.12.4 revision and the private 1.13.1 preview baseline named in `tests/upgrade.js`. It reads only pinned sources from the local git database. It never fetches a missing revision.
+
+The fixture builds three isolated readers and opens each dashboard over an inert bridge. It creates Windows and WSL startup data in a volatile test hive, renders the old board, moves a node, loads the resulting settings in the candidate and changes compact mode. The check compares every captured value before and after saving, then opens the profile again with the previous reader. `build/upgrade/result.json` contains counts, version numbers and test results. It contains no live profile data.
+
+The service test uses synthetic ownership and compatibility flags. It checks whether the monitor would accept the binding and never installs a service. Updating a real service still requires explicit local approval. These tests do not validate installing, uninstalling or downgrading the application on the host.
+
 ## Desktop lab
 
 Run `node tools/desktop-lab.js` to build both [offline demos](desktop-lab.md). In a regular PowerShell terminal with the UI prerequisites, use `.\tools\qa-desktop.ps1 -Measure`. It includes the isolated MCP exchange with `build/widget.exe`. To test the page without a Windows build, add `-BrowserOnly`. Screenshots use fixtures only. The tests use no Windows shell replacement, AppBar, startup entry, elevated helper or real desktop automation.
