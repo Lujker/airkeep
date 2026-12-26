@@ -7,19 +7,38 @@ struct Surface {
     HWND window{};
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
-    bool ready=false,failed=false,freeze=false,persistView=true;
-    int targetPage=-1,view=1,wslPanel=-1,overviewSensors=0;
+    bool ready=false,failed=false,freeze=false,persistView=true,backgrounded=false;
+    int targetPage=-1,view=1,wslPanel=-1,overviewSensors=0,diagnosticScope=0;
     wstring focus,initialUrl;
     string webRuntime;
     std::deque<J> inbox;
-    void send(const J& j){if(web&&ready)web->PostWebMessageAsJson(dump(j).c_str());}
+    uint64_t frameGeneration{};
+    std::atomic<uint64_t> guestGeneration{};
+    Sampler::IconKeys knownIcons;
+    J lastConfig;
+    ULONGLONG nextSettings{};
+    bool postFrame(const J& j){return web&&ready&&SUCCEEDED(web->PostWebMessageAsJson(dump(j).c_str()));}
+    void send(const J& j){
+        if(!lastConfig.is_null()&&j.contains("config"))lastConfig=nullptr;
+        postFrame(j);
+    }
+    void invalidateFrames(){++frameGeneration;++guestGeneration;knownIcons.clear();}
+    void deliver(J&& data){
+        if(data.value("generation",uint64_t{})!=frameGeneration)return;
+        data.erase("generation");
+        auto keys=data.value("iconKeys",Sampler::IconKeys{});
+        data.erase("iconKeys");
+        J packet;packet["metrics"]=std::move(data);
+        if(postFrame(packet))knownIcons=std::move(keys);else invalidateFrames();
+    }
+    void economize(bool background);
     void shutdown();
     void bounds();
     void dispatch(const J&);
     HRESULT attach(HWND,ICoreWebView2Controller*);
     bool show(int);
     LRESULT message(HWND,UINT,WPARAM,LPARAM);
-    bool visible()const{return ready&&window&&!IsIconic(window);}
+    bool visible()const{return ready&&window&&IsWindowVisible(window)&&!IsIconic(window);}
 } primary;
 auto& window=primary.window;
 auto& web=primary.web;
@@ -37,18 +56,94 @@ ULONGLONG serial{},expires{};
 J startup=load(startupKey,J::array()),nativeServices;
 std::map<string,ULONGLONG> pendingApps;
 std::map<wstring,std::set<string>> unitCatalog;
+ServiceImages scmImages; // Access only on the scan thread until scmJob.get().
+bool scmFull=true;
 std::future<J> catalogJob,startupJob,scmJob,infoJob;
+void scanServices(bool force=false){
+    scmFull|=force;
+    if(!scmJob.valid())scmJob=std::async(std::launch::async,[]{return windowsServices(scmImages);});
+}
+void deliverServices(J catalogRows){
+    if(!primary.ready){scmImages={};nativeServices=nullptr;scmFull=true;return;}
+    if(!catalogRows.is_array())scmImages={};
+    J changes=scmFull?J(nullptr):serviceDelta(nativeServices,catalogRows);
+    if(!changes.is_null()&&changes.empty())return;
+    nativeServices=std::move(catalogRows);
+    J packet;
+    if(changes.is_null()){
+        packet["windows"]=nativeServices;
+        packet["serviceIcons"]=scmImages.icons();
+    }else{
+        packet["windowsDelta"]=std::move(changes);
+        packet["serviceCount"]=nativeServices.size();
+    }
+    scmFull=!primary.postFrame(packet);
+}
 ULONGLONG nextScm{};
 bool loginHandled=false,firstWindows=true;
-// Match the dashboard subpages. The terminal has its own stream, Explorer only needs capacity.
+// Match the dashboard subpages. Only the process and socket lists need
+// the full ps table. Services retain their unit-to-PID navigation.
+enum class GuestQuery { none, disk, summary, services, units, processes };
+constexpr GuestQuery guestQuery(int pageId,int subId,bool focused){
+    if(pageId==0||pageId==9)return GuestQuery::summary;
+    if(pageId==1)return GuestQuery::processes;
+    if(pageId==3||pageId==6)return GuestQuery::units;
+    if(pageId==5&&focused)return GuestQuery::services;
+    if(pageId!=2||subId==-2||subId==9||subId==11)return GuestQuery::none;
+    if(subId==4)return GuestQuery::disk;
+    if(subId==2||subId==3||subId<0)return GuestQuery::processes;
+    return GuestQuery::summary;
+}
 constexpr int linuxPeriod(int pageId,int subId,bool focused){
-    if(pageId==2&&subId==11)return 0;
-    if(pageId==6||(pageId==2&&subId==4))return 30000;
-    if(pageId<2)return 5000;
-    return pageId<=3||(pageId==5&&focused)?10000:0;
+    if(pageId==9)return 0; // WSL diagnostics opt in separately.
+    switch(guestQuery(pageId,subId,focused)){
+        case GuestQuery::none:return 0;
+        case GuestQuery::disk:case GuestQuery::units:case GuestQuery::services:return 30000;
+        default:return pageId<2?5000:10000;
+    }
+}
+J readGuest(const wstring& name,GuestQuery type,int tab,int guestPanel,bool info,bool leaders){
+    switch(type){
+        case GuestQuery::disk:return diskUsage(name);
+        case GuestQuery::units:return startupUnits(name);
+        case GuestQuery::services:{
+            J row={{"machine",utf(name)}};
+            guestServices(row,name);
+            return row;
+        }
+        case GuestQuery::summary:{
+            auto row=guestSummary(name,tab==0&&info,tab==0&&leaders);
+            if(tab==2&&info){
+                if(guestPanel==1||guestPanel==5)guestServices(row,name);
+                else if(guestPanel==0)row.update(startupUnits(name));
+                guestFacts(row,name,guestPanel);
+            }
+            return row;
+        }
+        case GuestQuery::processes:return linuxData(name,info&&tab==1,info&&tab==2,guestPanel);
+        default:return J::object();
+    }
 }
 ULONGLONG nextMetrics{},nextLinux{},nextInfo{},nextRule{};
 std::future<J> snapshot,linuxScan,serviceScan;
+uint64_t guestRequest{};
+void deliverGuests(J&& batch,uint64_t request){
+    if(request!=primary.guestGeneration.load()||primary.freeze||!primary.visible())return;
+    J acceptedRows=J::array();
+    for(auto& d:batch){
+        auto name=wide(d.at("machine"));
+        if(!isUp(name)||guestBlocked(name))continue;
+        if(d.contains("units")){
+            auto& ids=unitCatalog[name];ids.clear();
+            for(auto& u:d["units"])ids.insert(u["id"].get<string>());
+        }
+        acceptedRows.push_back(std::move(d));
+    }
+    if(!acceptedRows.empty()){
+        J payload;payload["linux"]=std::move(acceptedRows);
+        primary.send(payload);
+    }
+}
 std::shared_ptr<Sampler> sampler;
 std::future<wstring> job;
 std::map<string,Event> events;
@@ -211,7 +306,78 @@ J tileImages(int tileIndex){
 void sendImages(){
     if(view==4&&previewTile>=0&&primary.visible())send({{"tileImages",tileImages(previewTile)}});
 }
-void sync(){send({{"config",configuration()}});sendImages();}
+// Limit slow shell/registry and VHD reads on ordinary graph ticks. Always
+// take a fresh snapshot after a command, a page switch, or a live transition.
+// Only passive presentation can use this cache. Operations read live state.
+bool stableForDisplay(const J& last){
+    if(last.is_null()||last.at("known")!=inventory.known||last.at("widget")!=widget||
+        last.at("lang")!=(russian?1:0)||last.at("selected")!=utf(selected)||
+        last.at("stopping")!=!emergency::stopping.empty()||
+        last.contains("serviceJob")!=(job.valid()&&!serviceJob.empty()))return false;
+    const auto& machines=last.at("machines");
+    if(!inventory.known)return machines.empty();
+    if(inventory.entries.size()!=machines.size())return false;
+    for(size_t i=0;i<machines.size();++i){
+        const auto& entry=inventory.entries[i];
+        const auto& name=entry.name;
+        const auto& m=machines[i];
+        if(m.at("name")!=utf(name)||m.at("running")!=entry.running||m.at("managed")!=available(name)||
+           m.at("blocked")!=guestBlocked(name)||m.at("activity")!=activity(name))return false;
+        if(!available(name))continue;
+        const auto& r=runtimes.at(name);
+        if(m.at("state")!=utf(runtimeText(r.state))||m.at("paused")!=r.paused()||
+           m.at("hold")!=utf(stored(L"Hold/"+name))||m.at("boot")!=hasBoot(name)||
+           m.at("revision")!=utf(r.config.encode()))return false;
+    }
+    return true;
+}
+// Only counters may be patched. A new VHD identity, directory, permission
+// change or disappearing reading forces a complete configuration instead.
+bool counterChanges(J& last,const J& freshConfig,J& packet){
+    if(last.at("pressure")!=freshConfig.at("pressure"))
+        packet["pressure"]=last["pressure"]=freshConfig.at("pressure");
+    auto& old=last.at("machines");
+    const auto& fresh=freshConfig.at("machines");
+    if(old.size()!=fresh.size())return false;
+    for(size_t i=0;i<old.size();++i){
+        if(!old[i].contains("disk")||!fresh[i].contains("disk"))continue;
+        auto& disk=old[i].at("disk");
+        const auto& stats=fresh[i].at("disk");
+        J patch;
+        for(auto field:{"vhdMB","freeMB"}){
+            if(!disk.contains(field)||!stats.contains(field)||!stats.at(field).is_number())continue;
+            if(disk.at(field)!=stats.at(field))patch[field]=disk[field]=stats.at(field);
+        }
+        if(!patch.is_null()){
+            patch["machine"]=fresh[i].at("name");
+            packet["diskSamples"].push_back(std::move(patch));
+        }
+    }
+    return freshConfig==last;
+}
+void sync(bool periodic=false,bool forced=false){
+    if(!primary.ready)return;
+    const auto now=GetTickCount64();
+    auto& last=primary.lastConfig;
+    if(periodic&&!forced&&now<primary.nextSettings&&view!=3&&view!=4&&view!=6&&stableForDisplay(last)){
+        if(last.at("pressure")!=sample.memory){
+            if(primary.postFrame({{"pressure",sample.memory}}))last["pressure"]=sample.memory;
+            else last=nullptr;
+        }
+        sendImages();return;
+    }
+    auto cfg=configuration();
+    primary.nextSettings=now+8000;
+    J packet;
+    if(periodic&&!last.is_null()&&counterChanges(last,cfg,packet)){
+        if(!packet.is_null()&&!primary.postFrame(packet))last=nullptr;
+    }else{
+        packet=nullptr;packet["config"]=std::move(cfg);
+        if(primary.postFrame(packet))last=std::move(packet["config"]);
+        else last=nullptr;
+    }
+    sendImages();
+}
 bool approve(const wstring& message){
     if(!busy)return false;
     if(!accepted.empty()&&accepted==message){accepted.clear();return true;}
@@ -284,6 +450,7 @@ bool deferStep(ULONGLONG,const J&);
 namespace updates {std::array<int,3> version(const string&);}
 #include "first_run.hpp"
 #include "library.hpp"
+#include "diagnostics.hpp"
 #include "modes.hpp"
 J canvasState(){
     J cfg={{"rules",J::array()},{"hosts",J::array()},{"queue",J::array()},
@@ -305,6 +472,8 @@ J canvasState(){
 #include "awake.hpp"
 #include "admin.hpp"
 #include "graph_cache.hpp"
+#include "meter.hpp"
+#include "diagnostics_bridge.hpp"
 #include "equipment.hpp"
 #include "terminal.hpp"
 #include "workspace.hpp"
@@ -574,40 +743,43 @@ void poll(){
         if(done(infoJob))primary.send({{"detail",infoJob.get()}});
         if(done(startupJob))send({{"sources",startupJob.get()}});
         if(done(catalogJob))send({{"catalog",catalogJob.get()}});
-        if(done(scmJob)){auto list=scmJob.get();nativeServices=list["rows"];send({{"windows",nativeServices},{"serviceIcons",list["icons"]}});}
+        if(done(scmJob))deliverServices(scmJob.get());
         if(primary.visible()&&((view==5&&primary.focus.empty())||(view==6&&nativeServices.is_array()))&&!primary.freeze&&now>=nextScm&&!scmJob.valid()){
-            nextScm=now+(view==6?30000:8000);scmJob=std::async(std::launch::async,windowsServices);
+            nextScm=now+(view==6?30000:8000);scanServices();
         }
         archive::tick(now,primary.visible()&&!primary.freeze);equipment::poll(now);
-        if(done(linuxScan)){auto j=linuxScan.get();
-            for(auto& d:j)if(d.contains("units")){
-                auto& ids=unitCatalog[wide(d["machine"])];ids.clear();
-                for(auto& u:d["units"])ids.insert(u["id"].get<string>());
-            }
-            if(!primary.freeze)primary.send({{"linux",j}});
-
-        }
+        if(done(linuxScan))deliverGuests(linuxScan.get(),guestRequest);
         bool mainActive=primary.visible()&&!primary.freeze;
         if(!primary.visible())return;
         syncActivity();
         if(now>=nextMetrics&&!snapshot.valid()){
-            nextMetrics=now+modes::refresh(interval)*1000;sync();
+            const bool forced=!nextMetrics;
+            nextMetrics=now+modes::refresh(interval)*1000;sync(true,forced);
             if(mainActive&&view<=1){
                 if(!sampler)sampler=std::make_shared<Sampler>();
-                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors]{auto data=s->read(pageId==1,pageId==0?widgets:0);data["view"]=pageId;return data;});
+                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,id=primary.frameGeneration]{
+                    auto data=s->read(pageId==1,pageId==0?widgets:0,keys);
+                    data["view"]=pageId;data["generation"]=id;return data;
+                });
             }
         }
-        const int period=linuxPeriod(view,primary.wslPanel,!primary.focus.empty());
+        int period=view==9&&primary.diagnosticScope==1?15000:linuxPeriod(view,primary.wslPanel,!primary.focus.empty());
+        if(period&&view<=2)period=diagnosis::trial.delay(period/1000,now)*1000;
         if(mainActive&&period&&now>=nextLinux&&!linuxScan.valid()&&inventory.known&&!busyRuntime()&&!job.valid()&&!center::task.valid()){
             nextLinux=now+period;
-            bool diskOnly=view==2&&primary.wslPanel==4;
+            auto type=guestQuery(view,primary.wslPanel,!primary.focus.empty());
+            guestRequest=primary.guestGeneration.load();
             auto names=inventory.entries;
             bool info=now>=nextInfo;
             if(info)nextInfo=now+30000;
-            linuxScan=std::async(std::launch::async,[names,info,diskOnly,tab=view,machine=primary.focus]{
+            linuxScan=std::async(std::launch::async,[names=std::move(names),info,type,tab=view,guestPanel=primary.wslPanel,
+                    request=guestRequest,machine=primary.focus,leaders=bool(primary.overviewSensors&1)]{
                 J a=J::array();
-                for(auto& d:names)if(d.running&&eligible(d.name)&&!guestBlocked(d.name)&&(tab<2||tab==6||d.name==machine))
-                    a.push_back(diskOnly?diskUsage(d.name):tab==6?startupUnits(d.name):linuxData(d.name,info,info&&tab==2));
+                for(auto& d:names){
+                    if(request!=primary.guestGeneration.load())break;
+                    if(d.running&&eligible(d.name)&&!guestBlocked(d.name)&&(tab<2||tab==6||tab==9||d.name==machine))
+                        a.push_back(readGuest(d.name,type,tab,guestPanel,info,leaders));
+                }
                 return a;
             });
         }
@@ -712,7 +884,7 @@ void Surface::dispatch(const J& j){
         return;
     }
     if(type=="ready"){
-        ready=true;
+        ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
         send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
         modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
@@ -762,10 +934,20 @@ void Surface::dispatch(const J& j){
     if(type=="view"){
         int next=std::clamp(j.at("page").get<int>(),0,9);
         bool changed=next!=view;
+        if(changed||freeze!=j.at("freeze").get<bool>())invalidateFrames();
+        if(persistView&&j.contains("prefs")&&diagnosis::trial.active()&&diagnosis::trial.seconds&&
+           interval!=std::clamp(j.at("interval").get<int>(),1,10))modes::endTrial(true);
+        auto newScope=next==9?std::clamp(j.value("diagnosticScope",0),0,3):0;
+        bool renewScope=newScope!=diagnosticScope||(!j.at("freeze").get<bool>()&&freeze);
+        if(renewScope)nextLinux=nextInfo=0;
+        diagnosticScope=newScope;
         int nextPanel=next==2?j.value("wslPanel",-1):-1;
         if(next!=view||m!=focus||nextPanel!=wslPanel)nextScm=nextMetrics=nextLinux=nextInfo=0;
         int sensors=next==0?j.value("overviewSensors",0)&3:0;
         if(sensors!=overviewSensors)nextMetrics=0;
+        if(renewScope||nextPanel!=wslPanel||m!=focus||sensors!=overviewSensors){
+            ++guestGeneration;nextLinux=nextInfo=0;
+        }
         overviewSensors=sensors;
         wslPanel=nextPanel;
         view=next;
@@ -776,6 +958,7 @@ void Surface::dispatch(const J& j){
         freeze=j.at("freeze").get<bool>();
         if(changed&&view<=1)archive::publish();
         if(changed&&(view==8||view==9)){modes::publish();modes::status();}
+        else if(renewScope&&view==9&&!freeze)modes::status();
         if(persistView&&j.contains("prefs")&&j["prefs"].is_object()){
             auto prefsText=dump(j["prefs"]);if(prefsText.size()<24000&&stored(L"Desktop.v1")!=prefsText)storeText(L"Desktop.v1",prefsText);
         }
@@ -808,7 +991,9 @@ void Surface::dispatch(const J& j){
         auto draft=agent::pendingDraft(j);
         string op=draft.at("operation");
         center::require(agent::canRequest()&&rules==load(ruleKey,J::array()));
-        if(op=="restore"){
+        if(op=="trial"||op=="undoTrial"){
+            diagnosis::review(draft);agent::consume(draft.at("id"),op=="trial"?"trialStarted":"trialEnded");
+        }else if(op=="restore"){
             studio::apply(studio::rollbackRequest(draft));agent::consume(draft.at("id"),"restored");
             auto response=studio::state();response["config"]=configuration();send(response);
         }else if(op=="run"){
@@ -842,7 +1027,7 @@ void Surface::dispatch(const J& j){
     }else if(type=="catalog"){
         if(!catalogJob.valid())catalogJob=std::async(std::launch::async,[]{return appCatalog();});
     }else if(type=="listWindows"){
-        if(!scmJob.valid())scmJob=std::async(std::launch::async,windowsServices);
+        scanServices(true);
     }else if(type=="refreshServices"){nextInfo=nextLinux=nextScm=0;}
     else if(type=="startup")editStartup(j);
     else if(type=="control"){
@@ -961,7 +1146,7 @@ void Surface::dispatch(const J& j){
             if(type=="power"&&j.at("start")==false&&pause==-2&&!policy(m,true,false))return;
             ok=power(m,j.at("start"),type=="restart");
             if(ok&&type=="power"&&j.at("start")==false){
-                if(view==9)modes::measure(GetTickCount64());
+                if(view==9)diagnosis::measure(GetTickCount64());
                 if(pause&&pause!=-2)runtimes.at(m).holdFor(pause);
                 if(pause==-1)emergency::scheduleBoot(m,true);
                 std::erase_if(queue,[&](auto& queued){return queued.first.value("machine","")==utf(m);});
@@ -984,10 +1169,21 @@ void Surface::dispatch(const J& j){
 void Surface::shutdown(){
     console::closeAll();connections::local::stop();connections::dock::cancel();
     ready=false;
-    inbox.clear();initialUrl.clear();
+    inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
+    if(this==&primary&&!scmJob.valid()){scmImages={};nativeServices=nullptr;scmFull=true;}
     if(controller)controller->Close();
     web.Reset();controller.Reset();pending=nullptr;challenge.clear();accepted.clear();focus.clear();view=1;freeze=false;
     if(window){auto hwnd=window;window=nullptr;DestroyWindow(hwnd);}
+}
+void Surface::economize(bool background){
+    // Leave the renderer alive for terminal output, drafts and local prompts.
+    // Older runtimes can still hide the controller without this optional hint.
+    ComPtr<ICoreWebView2_19> modern;
+    if(!web||FAILED(web.As(&modern)))return;
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL memoryTarget{};
+    const auto desired=background?COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW:COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL;
+    if(FAILED(modern->get_MemoryUsageTargetLevel(&memoryTarget))||memoryTarget!=desired)
+        modern->put_MemoryUsageTargetLevel(desired);
 }
 void Surface::bounds(){
     if(!window||!controller)return;
@@ -1030,7 +1226,17 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         }
         return l?HTLEFT:r?HTRIGHT:HTCLIENT;
     }
-    if(msg==WM_SIZE){bounds();if(controller)controller->put_IsVisible(wp!=SIZE_MINIMIZED);return 0;}
+    if(msg==WM_SIZE||msg==WM_SHOWWINDOW){
+        const bool quiet=msg==WM_SIZE?wp==SIZE_MINIMIZED||!IsWindowVisible(h):!wp||IsIconic(h);
+        if(msg==WM_SIZE&&!quiet)bounds();
+        if(controller&&(quiet!=backgrounded||msg==WM_SHOWWINDOW)){
+            if(quiet&&!backgrounded)++guestGeneration;
+            if(!quiet&&ready)nextMetrics=nextLinux=nextInfo=0;
+            controller->put_IsVisible(!quiet);economize(quiet);
+            backgrounded=quiet;
+        }
+        if(msg==WM_SIZE)return 0;
+    }
     if(msg==WM_GETMINMAXINFO){reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={660,540};return 0;}
     if(msg==WM_SETFOCUS&&controller&&!connections::dock::active()){controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);return 0;}
     if(msg==WM_TIMER&&wp==console::timer){console::pump();return 0;}
@@ -1209,5 +1415,5 @@ void requestControl(int id){
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

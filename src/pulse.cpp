@@ -306,6 +306,8 @@ namespace desk {
     void chooseMode(int);
     void registerModes();
     bool needsRanking();
+    PulseCosts* beginMeter();
+    void finishMeter();
     void historyTick();
 }
 void registerRuntimes() {
@@ -1474,11 +1476,13 @@ void refreshInventory() {
     }
 }
 void tick() {
-    bool details=wantsProcesses()||desk::needsRanking();
+    bool showRows=wantsProcesses(),details=showRows||desk::needsRanking();
+    if(details)processes.summary=!showRows;
     if(!details && !(paused && page==Resources && IsWindowVisible(panel))) {
         processes={};paused=false;
     }
-    sample=monitor.read(details?&processes:nullptr);
+    sample=monitor.read(details?&processes:nullptr,desk::beginMeter());
+    desk::finishMeter();
     desk::historyTick();
     history.push_back(sample);
     if (history.size()>60) history.pop_front();

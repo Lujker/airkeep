@@ -25,14 +25,14 @@ try {
     foreach ($file in 'WslPulse.exe','widget.exe','ui-test.exe','view-test.exe') {
         if (!(Test-Path -LiteralPath "build/$file")) { throw "Missing $file. Run build.cmd qa first." }
     }
-    foreach ($flag in '--packaged-test','--migration-test','--stop-test') {
+    foreach ($flag in '--packaged-test','--migration-test','--stop-test','--efficiency-test') {
         Write-Output "Running widget $flag"
         .\build\widget.exe $flag
         if ($LASTEXITCODE) { throw "widget $flag failed" }
     }
     .\build\ui-test.exe
     if ($LASTEXITCODE) { throw 'Windows UI Automation test failed' }
-    foreach ($suite in 'dashboard','board','studio','systems','workspace','stop','agent','automation','compatibility','parity','transport','interactive') {
+    foreach ($suite in 'dashboard','board','studio','systems','workspace','stop','agent','automation','compatibility','parity','transport','interactive','efficiency','diagnostics','heap') {
         Write-Output "Running tests/$suite.js"
         node "tests/$suite.js"
         if ($LASTEXITCODE) { throw "$suite failed" }

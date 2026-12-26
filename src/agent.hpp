@@ -1,4 +1,5 @@
 // Local, opt-in JSON-RPC. Proposed edits and run requests stay inert until reviewed.
+namespace diagnosis { J check(const J&);J proposal(const J&); }
 namespace agent {
 using center::require;
 constexpr auto accessKey=L"AgentAccess.v1",boxKey=L"AgentDraft.v1",lastKey=L"AgentLast.v1";
@@ -147,6 +148,10 @@ J tools(int level){
             {"required",keys},{"additionalProperties",false}}}});
     };
     add("pulse_summary","Read local memory, saved profiles, automation codes and ordered startup gates. No paths or arguments.",J::object(),J::array());
+    add("pulse_check_optimization","Read live numeric diagnostics and test RAM threshold (%) with duration/cooldown (seconds). Window up to 15 min, 5 point recovery. Memory in MiB, appCpu in hundredths of total CPU. Missing counters are -1. No names, changes or guarantees of savings.",
+        {{"threshold",{{"type","integer"},{"minimum",50},{"maximum",99}}},
+         {"duration",{{"type","integer"},{"minimum",10},{"maximum",600}}},
+         {"cooldown",{{"type","integer"},{"minimum",60},{"maximum",3600}}}},J::array());
     if(level==2){
         J text={{"type","string"}},flag={{"type","boolean"}},number={{"type","integer"}};
         J common={{"revision",text},{"requestId",text},{"name",text},{"index",number}};
@@ -200,6 +205,10 @@ J tools(int level){
         add("pulse_revise_workflow","Draft a disabled copy or revision without reading private fields. Zero-based path of group indices and branches, then optional node to rewire, bypass or retime. failTo -1 clears failure. copyAs creates a copy. Optional folders, canvasHost, trigger fields as for pulse_propose_workflow and beforeQueue. Optional ordered edits: set, move (reindex preserving links), remove (bypass via success; no failure port), insert (on success after node, default delay 0), replace (supply a complete step without ports, retain identity, enabled state and ports). Indices refer to the current state after previous edits. Optional ref checks step identity. Local review required.",edit,J::array({"revision","requestId","index"}));
         edit["sample"]=wf.at("sample");
         add("pulse_check_revision","Validate a revision exactly like pulse_revise_workflow and return redacted topology without queuing.",edit,J::array({"revision","requestId","index"}));
+        if(canRequest())add("pulse_propose_optimization","Request a temporary dashboard refresh interval (trial: pace and minutes required) or end a trial previously requested by MCP (undoTrial: no pace or minutes). Use sampleToken from pulse_check_optimization and a fresh summary revision. Requires local confirmation.",
+            {{"revision",text},{"requestId",text},{"sampleToken",text},{"action",{{"type","string"},{"enum",J::array({"trial","undoTrial"})}}},
+             {"pace",{{"type","integer"},{"enum",J::array({5,10})}}},{"minutes",{{"type","integer"},{"enum",J::array({5,15,30,60})}}}},
+            J::array({"revision","requestId","sampleToken","action"}));
         if(canRequest())add("pulse_request_action","Request run of an enabled manual workflow, cancellation of that run, or restore of the last board checkpoint. Requires local confirmation.",
             {{"revision",text},{"requestId",text},{"action",{{"enum",J::array({"run","cancel","restore"})},{"type","string"}}},{"index",number}},
             J::array({"revision","requestId","action"}));
@@ -436,6 +445,7 @@ void editBatch(J& wf,const J& edits,const J& list){
     wf.erase("board");
 }
 J prepare(const string& kind,const J& args){
+    if(kind=="pulse_propose_optimization")return diagnosis::proposal(args);
     if(kind=="pulse_request_action"){
         require(canRequest()&&args.at("revision")==stamp()&&library::validName(args.at("requestId")));
         auto action=args.at("action").get<string>();
@@ -575,6 +585,7 @@ J prepare(const string& kind,const J& args){
 J invoke(const string& name,const J& params,int level){
     require(level>0&&params.is_object());
     if(name=="pulse_summary"){require(params.empty());return description();}
+    if(name=="pulse_check_optimization")return diagnosis::check(params);
     require(level==2);
     if(name=="pulse_inspect_workflow")return inspect(params);
     if(name=="pulse_check_workflow"||name=="pulse_check_revision"){
@@ -682,6 +693,7 @@ void handle(const J& request){
         if(level>accessLevel())require(approve(tr(L"Allow local MCP clients to read the summary and use the selected access level?",L"Разрешить локальным MCP-клиентам читать сводку и использовать выбранный уровень доступа?")));
         Guard lock;
         remember(accessKey,level);require(accessLevel()==level);
+        if(!level)diagnosis::disconnect();
         if(level<2){
             remember(runKey,0);
             storeText(boxKey,L"");
@@ -690,11 +702,11 @@ void handle(const J& request){
     }else if(op=="requests"){
         require(accessLevel()==2&&request.at("on").is_boolean());
         const bool on=request.at("on");
-        if(on)require(approve(tr(L"Allow local MCP clients to request a manual run, cancellation or restore? Each request needs your confirmation in Pulse.",L"Разрешить клиентам MCP запрашивать ручной запуск, отмену или восстановление? Каждый запрос нужно подтвердить в Pulse.")));
+        if(on)require(approve(tr(L"Allow local MCP clients to request a manual run, cancellation, restore or temporary refresh interval? Each request needs your confirmation in Pulse.",L"Разрешить клиентам MCP запрашивать ручной запуск, отмену, восстановление или временное изменение частоты обновления? Каждый запрос нужно подтвердить в Pulse.")));
         Guard lock;remember(runKey,on?1:0);require(canRequest()==on);
         if(!on&&!stored(boxKey).empty()){
             auto box=load(boxKey,J::object());
-            if(box.value("name","")=="pulse_request_action")consume(box.at("params").at("requestId"),"revoked");
+            if(box.value("name","")=="pulse_request_action"||box.value("name","")=="pulse_propose_optimization")consume(box.at("params").at("requestId"),"revoked");
         }
         recordEvent(L"MCP",on?tr(L"Action requests allowed",L"Запросы действий разрешены"):tr(L"Action requests disabled",L"Запросы действий выключены"));
     }else if(op=="dismiss"){

@@ -227,6 +227,9 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .gridbox{flex:1;display:flex;flex-direction:column;min-height:0}
 #wpulse .tablearea{overflow:auto;scrollbar-color:#555 transparent;scrollbar-width:thin;flex:1;min-height:0;scrollbar-gutter:stable}
 #wpulse .dense{display:grid;align-items:center;gap:12px;min-height:30px;padding:0 10px;font-size:12.5px}
+#wpulse #serviceRows{overflow-anchor:none}
+#wpulse #serviceRows .dense.service{height:30px}
+#wpulse #serviceRows .dense.service:focus-within{background:var(--hover)}
 #wpulse .dense.service{grid-template-columns:minmax(155px,1.3fr) minmax(100px,.9fr) 56px 118px 108px minmax(120px,1.4fr) 29px}
 #wpulse .dense.entry{grid-template-columns:minmax(150px,1.45fr) minmax(96px,1fr) 134px minmax(124px,.85fr) 75px 64px}
 #wpulse .dense .ib{width:26px;height:26px}
@@ -1161,6 +1164,114 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .arranging .wTarget{background:#65cafa24;border:1px solid var(--accent)}
 @container wp (max-width:895px){#wpulse .widgetGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container wp (max-width:600px){#wpulse .widgetGrid{grid-template-columns:1fr}#wpulse .homeWidget.wide{grid-column:auto}#wpulse .nav:has([data-a="heat"]){overflow-x:auto;scrollbar-width:thin}}
+/* Diagnostics shares the normal dashboard scroll container. Live samples
+   patch only the readouts. Controls and focus stay in place. */
+#wpulse .optimizerNav{width:min(100%,943px);margin:10px auto 12px}
+#wpulse .dx{--dx:#65cafa;width:min(100%,943px);margin:0 auto 24px;padding:0 10px;display:grid;gap:10px}
+#wpulse .dx small{line-height:1.45}
+#wpulse .dx .line .grow>small{display:block;margin-top:3px}
+#wpulse .dxGuest>span.h:nth-child(4){justify-content:flex-end}
+#wpulse .dxPlan+.dxNote details{margin:7px 0}
+#wpulse .dxNote summary{color:var(--accent);cursor:pointer}
+#wpulse .dxPlan+.dxNote details .line{padding:7px 0}
+#wpulse .dxFrame.dxTest .dxAction{background:#65cafa06}
+#wpulse .dxFrame .dxRow.dxParts .h small{flex:none}
+#wpulse .dx :is(button,input,select,summary,[tabindex]):focus-visible,#wpulse .historyPlot g:focus-visible .hit{outline:2px solid var(--accent);outline-offset:-2px}
+#wpulse .dx [hidden]{display:none}
+#wpulse .dxFrame,#wpulse .dxScopes{border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+#wpulse .dxScopes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#wpulse .dxScopes button{position:relative;padding:11px 14px;display:grid;gap:3px 8px;grid-template-columns:1fr minmax(0,31%);text-align:left;border-radius:0}
+#wpulse .dxScopes button+button{border-left:1px solid var(--line)}
+#wpulse .dxScopes button[aria-pressed=true]{background:color-mix(in srgb,var(--dx) 8%,transparent);box-shadow:inset 0 -2px var(--dx)}
+#wpulse .dxScopes button>.h{color:var(--dx);font-weight:600;grid-column:1/-1}
+#wpulse .dxScopes strong{font-size:21px;font-weight:500;line-height:1.25;white-space:nowrap;letter-spacing:-.3px}
+#wpulse .dxScopes small{grid-column:1/-1;white-space:normal}
+#wpulse .dxScopes .dxSpark{height:27px;width:100%;min-width:0}
+#wpulse .dxSpark svg{width:100%;height:100%}
+#wpulse .dxTitle{display:flex;align-items:center;gap:9px;min-height:38px;padding:8px 14px;flex-wrap:wrap}
+#wpulse .dxTitle b{font-size:13px}
+#wpulse .dxTitle>.h{gap:4px}
+#wpulse .dxTitle>svg,#wpulse .dxAction>svg{color:var(--dx)}
+#wpulse .dxMark{width:9px;height:2px;border-radius:4px;display:inline-block;background:var(--dx)}
+#wpulse .dxPlot{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(245px,1fr)}
+#wpulse .dxChart{position:relative;min-width:0;padding:0 14px 9px}
+#wpulse .dxChart .dxTitle{padding:9px 0}
+#wpulse .dxGraph{position:relative;isolation:isolate;outline:none;cursor:crosshair;margin:0 0 4px;min-height:108px;touch-action:pan-y}
+#wpulse .dxGraph svg{width:100%;height:111px;overflow:visible}
+#wpulse .dxAxis{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--sub);gap:6px;flex-wrap:wrap;padding-top:1px}
+#wpulse .dxProbe{position:absolute;inset:0 auto 0 0;border-left:1px solid #ffffff99;pointer-events:none}
+#wpulse .dxProbe code{position:absolute;top:3px;left:6px;padding:6px 9px;border-radius:5px;background:#1a1a1cf5;border:1px solid #4d4d52;font:12px/1.6 "Segoe UI",sans-serif;white-space:nowrap}
+#wpulse .dxProbe.end code{left:auto;right:6px}
+#wpulse .dxAdvice{border-left:1px solid var(--line);padding:13px 15px;display:flex;flex-direction:column;gap:7px;min-width:0}
+#wpulse .dxAdvice b{font-size:14px}
+#wpulse .dxAdvice .h{gap:7px;align-items:baseline}
+#wpulse .dxAdvice p{overflow-wrap:anywhere;margin:0 0 3px;color:var(--sub);line-height:1.45;font-size:12px}
+#wpulse .dxAdvice .dxActions{margin-top:auto;align-items:center}
+#wpulse .dxAction{padding:9px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#wpulse .dxAction .grow{min-width:min(100%,200px)}
+#wpulse .dxAction .action{max-width:100%;white-space:normal}
+#wpulse .dxAction small{display:block}
+#wpulse .dxStat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));border-top:1px solid var(--line);background:#ffffff03}
+#wpulse .dxStat>div{padding:8px 14px;min-width:0}
+#wpulse .dxStat>div+div{border-left:1px solid var(--line)}
+#wpulse .dxStat b{display:block;font-size:13px;margin-top:1px;overflow-wrap:anywhere}
+#wpulse .dxTag{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+#wpulse .dxSelect,#wpulse .dxTitle .dxSelect{display:flex;align-items:center;min-width:0;gap:3px;flex-wrap:wrap}
+#wpulse .dxSelect button{padding:4px 8px;font-size:12px;color:var(--sub)}
+#wpulse .dxSelect button[aria-pressed=true]{background:#ffffff0e;color:var(--accent)}
+#wpulse .dxTable .dxRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(94px,21%) minmax(74px,18%) 16px;align-items:center;gap:12px;border-top:1px solid #ffffff0f;padding:7px 14px;font-size:12px;width:100%;border-radius:0;text-align:left;min-height:32px}
+#wpulse .dxTable .dxRow.dxParts{grid-template-columns:minmax(0,1fr) repeat(2,minmax(83px,19%)) minmax(52px,13%)}
+#wpulse .dxTable .dxRow.dxGuest{grid-template-columns:minmax(0,1fr) minmax(90px,18%) minmax(65px,12%) minmax(115px,21%) 16px}
+#wpulse #dxTiming{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+#wpulse #dxTiming .dxRow{grid-template-columns:minmax(0,1.3fr) repeat(4,minmax(0,1fr));font-variant-numeric:tabular-nums}
+#wpulse #dxTiming .dxRow span{overflow-wrap:anywhere;white-space:normal}
+#wpulse #dxTiming .dxTitle{cursor:pointer;flex-wrap:wrap}
+#wpulse .dxRow>span:not(:first-child){text-align:right}
+#wpulse .dxRow>svg{color:var(--sub)}
+#wpulse .dxTable .dxRow:not(.dxCol){padding-top:5px;padding-bottom:5px}
+#wpulse .dxTable .dxAction{padding-top:6px;padding-bottom:6px}
+#wpulse .dxFrame .dxRow.dxParts .h{flex-wrap:wrap}
+#wpulse .dxStat small{overflow-wrap:anywhere}
+#wpulse .dxFrame .dxRow .h small{white-space:nowrap;flex-shrink:0}
+#wpulse .dxRow .h>svg{color:var(--dx)}
+#wpulse .dxRow .dxBar{padding-right:7px;line-height:22px;border-radius:3px;background:linear-gradient(to right,#b79bf526 var(--v),#ffffff04 var(--v))}
+#wpulse .dxTable .dxCol{color:var(--sub);font-size:11.5px;min-height:26px;padding-top:4px;padding-bottom:4px}
+#wpulse .dxNote{padding:7px 14px;font-size:11.5px;color:var(--sub);border-top:1px solid #ffffff0e}
+#wpulse .dxFrame>summary{list-style:none;cursor:pointer}
+#wpulse .dxFrame[open]>summary{border-bottom:1px solid var(--line)}
+#wpulse .dxFrame[open]>summary>svg:last-child{transform:rotate(180deg)}
+#wpulse .dxFrame>summary:hover{background:var(--hover)}
+#wpulse .dxPlan{padding:10px 14px;display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+#wpulse .dxPlan label{display:grid;gap:5px;font-size:12px;min-width:0;max-width:100%}
+#wpulse .dxPlan .field{font-size:13px;height:31px;max-width:100%;width:100%}
+#wpulse .dxPlan .grow{flex:1 1 190px}
+#wpulse .dxTest{border-color:color-mix(in srgb,var(--accent) 37%,var(--line))}
+#wpulse .dxTest .dxRow{grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,1fr))}
+#wpulse .dxTest .dxRow>span{overflow-wrap:anywhere}
+#wpulse .dxEmpty{padding:13px 14px;color:var(--sub)}
+#wpulse .dxExtra{margin:0 0 0 auto;justify-content:flex-end}
+#wpulse .status #dxRunning:not([hidden]){display:inline-flex;color:var(--accent);gap:4px}
+#wpulse .status #dxRunning[hidden]{display:none}
+#wpulse .historyPlot g:focus .hit{fill:#ffffff25}
+@container wp (max-width:760px){
+ #wpulse .dxPlot{grid-template-columns:minmax(0,1fr) minmax(207px,39%)}
+ #wpulse .dxScopes button{padding:10px;grid-template-columns:1fr}
+ #wpulse .dxScopes .dxSpark{display:none}
+ #wpulse .dxAdvice{padding:11px}
+ #wpulse .dxTable .dxRow{gap:6px;padding-left:9px;padding-right:9px}
+ #wpulse .dxChart{padding:0 11px 9px}
+}
+@container wp (max-width:555px){
+ #wpulse .dxPlot{display:block}
+ #wpulse .dxAdvice{border-left:0;border-top:1px solid var(--line)}
+ #wpulse .dxScopes strong{font-size:16px}
+ #wpulse .dxScopes .h{font-size:12px;gap:4px}
+ #wpulse .dxScopes button{padding:7px 6px}
+ #wpulse .dxRow.dxGuest>span:nth-child(4){display:none}
+ #wpulse .dxTable .dxRow.dxGuest{grid-template-columns:minmax(0,1fr) 80px 64px 14px}
+ #wpulse .dxTable .dxRow.dxParts{grid-template-columns:minmax(0,1fr) 76px 76px 60px}
+ #wpulse .dxStat{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 
 <script>
@@ -1233,7 +1344,7 @@ const sendView=(persist=false)=>{
  if(s.canvas)prefs.canvas=s.canvas
  const machine=s.page===5?scope:s.page===3&&!s.auto?draft?.machine||raw(s.d):raw(s.d)
  // Keep the native profiles channel so profile editing doesn't poll optimizer counters.
- const d={page:s.page===9&&optimizerTab===2?8:s.page,machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,freeze:s.freeze,...(s.page===2&&[4,11].includes(s.sub)&&$(".wbPage")?{wslPanel:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
+ const d={page:s.page===9&&optimizerTab===2?8:s.page,...(s.page===9&&optimizerTab!==2?{diagnosticScope:optimizerTab===1?3:dx.scope()}:{}),machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,freeze:s.freeze,...(s.page===2?{wslPanel:setupOpen||storePage?-2:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
  if(persist||JSON.stringify(d)!==lastView){lastView=JSON.stringify(d);post('view',persist?{...d,prefs}:d)}
 }
 function save(){sendView(true)}
@@ -1293,7 +1404,8 @@ function rebuild(){
    if(!m.running)return
    const data=linux.get(m.name)
    const list=(data?.procs||[]).map(p=>({...p,exe:esc(p.exe),name:esc(({node:'Node.js',dockerd:'Docker Engine',postgres:'PostgreSQL','redis-server':'Redis',sshd:'SSH Server'})[p.exe]||p.exe),d:i,id:'l'+i+'-'+p.pid+'-'+p.token.replace(/[^a-z0-9]/gi,''),parent:did[i],icon:iconFor(p.exe)}))
-   add({id:did[i],parent:'vm',name:dist[i],exe:'WSL',d:i,icon:ds[i],...totalsOf(list)})
+   const totals=data?.brief&&data.totals?{mem:data.totals.mem,cpu:data.totals.cpu}:totalsOf(list)
+   add({id:did[i],parent:'vm',name:dist[i],exe:'WSL',d:i,icon:ds[i],...totals})
    list.forEach(add)
  })
  if(firstData&&machines.length){firstData=false;let i=machines.findIndex(m=>m.running&&m.managed);if(i>=0)s.open.push(did[i])}
@@ -1309,13 +1421,27 @@ function recordSamples(){
    while(cached.length&&cached[0][5]<start)cached.shift()
  }
  while(samples.length>901||samples[0][5]<Date.now()-900000)samples.shift()
- for(const id of series.keys())if(!find(id))series.delete(id)
- for(const r of rows){
-   let a=series.get(r.id)||[];a.push({cpu:r.cpu,mem:r.mem});if(a.length>61)a.shift();series.set(r.id,a)
- }
  tick++
+ if(s.page!==1)return
+ for(const id of series.keys())if(!find(id))series.delete(id)
+ const pos=(tick%61)*2
+ if(live.processScanFailed){
+    for(const a of series.values())a[pos]=a[pos+1]=NaN
+    return
+ }
+ for(const r of rows){
+   let a=series.get(r.id)
+   if(!a){a=new Float32Array(122);a.fill(NaN);series.set(r.id,a)}
+   a[pos]=num(r.cpu)?r.cpu:NaN;a[pos+1]=num(r.mem)?r.mem:NaN
+ }
 }
-function sample(r,k,t=tick){if(!r)return null;if(t===tick)return r[k];return series.get(r.id)?.at(t-tick-1)?.[k]}
+function sample(r,k,t=tick){
+ if(!r)return null
+ if(t===tick)return r[k]
+ if(t<0||tick-t>60||k!=='cpu'&&k!=='mem')return null
+ const v=series.get(r.id)?.[2*(t%61)+(k==='mem'?1:0)]
+ return num(v)?v:null
+}
 const stats=(i,t=tick)=>samples.at(t-tick-1)?.[i]
 const limits=[100,16,1,1,100],units=['%',' GB',' MB/s',' MB/s','%']
 let uid=0
@@ -1520,7 +1646,7 @@ function eventControl(k){
  }
  if(s.freeze){
     s.freeze=false;sendView()
-    $('.status').innerHTML=footer();localize($('.status'))
+    $('.status').innerHTML=footer();localize($('.status'));dx.showTimer()
  }else if(view.snapshot)view.snapshot=null
  else{view.snapshot=processEvents.slice();view.serial=eventSerial}
  refreshEvents('toggle')
@@ -1537,9 +1663,9 @@ function heatStyle(r,k){
  return 'rgba(242, 166, 69, '+(Math.round(34*Math.sqrt(Math.min(1,ratio)))/100)+')'
 }
 const rowSize=()=>Math.max(matchMedia('(pointer:coarse)').matches?44:0,[28,34,42][s.density])
-function windowRange(length,list){
+function windowRange(length,list,size=rowSize()){
  if(length<=90)return [0,length]
- const size=rowSize(),span=Math.ceil((list?.clientHeight||R.clientHeight||720)/size)+20
+ const span=Math.ceil((list?.clientHeight||R.clientHeight||720)/size)+20
  const first=Math.max(0,Math.min(length-span,Math.floor((list?.scrollTop||0)/size)-10))
  return [first,Math.min(length,first+span)]
 }
@@ -1575,14 +1701,16 @@ function pr(r,depth){
  return '<div class="pr '+(s.sel===r.id?'sel ':'')+pulse+'" data-row="'+r.id+'">'+name+'<div class="val muted">'+(r.pid||'—')+'</div>'+['cpu','mem','disk','net'].map((k,i)=>'<div class="val" style="background-color:'+heatStyle(r,k)+'" data-sample="'+k+'">'+[pct,mem,rate,rate][i](sample(r,k))+'</div>').join('')+btn('menu:'+r.id,I('more',14),'more',tip('Actions · '+r.name))+'</div>'
 }
 function processTotals(a){
- return [(query||Object.keys(s.filters).length?a.length:rows.filter(r=>procValid(r)&&!children(r.id).length).length)+' processes','',pct(stats(0)),pct(stats(1)/(live.total||1)*100),rate(stats(2)),rate(stats(3))]
+ const count=query||Object.keys(s.filters).length?a.length:rows.filter(r=>procValid(r)&&!children(r.id).length).length
+ const state=processState<0?T('Last snapshot','Прошлый замер'):processState?count+' processes':s.freeze?tr('Paused'):T('Reading…','Получение…')
+ return [state,'',pct(stats(0)),pct(stats(1)/(live.total||1)*100),rate(stats(2)),rate(stats(3))]
 }
 function listing(a){
  drawnProcesses.clear()
  const {part,end}=processSlice(a,null)
  const filtering=Object.keys(s.filters).length,totals=processTotals(a)
  let header=keys.map((k,i)=>'<div><span class="ellipsis" style="font-size:'+(i===0?13:12)+'px">'+totals[i]+'</span><div class="h">'+btn('sort:'+k,labels[i]+(s.sort===k?(s.rev?' ↓':' ↑'):''),'',tip('Sort · '+labels[i]))+btn('filter:'+k,I(s.filters[k]?'filter':'down',13),s.filters[k]?'filtered':'',tip('Filter · '+labels[i]))+'</div></div>').join('')
- return '<div class="pr head">'+header+(filtering?ib('clear','close','Clear filters','',14):'')+'</div><div class="beforeRows" style="height:0px"></div>'+part.map(([r,d])=>pr(r,d)).join('')+'<div class="afterRows" style="height:'+((a.length-end)*rowSize())+'px"></div>'+(!a.length?'<div class="empty">No matching processes<br>'+btn('clear','Clear filters','link')+'</div>':'')
+ return '<div class="pr head">'+header+(filtering?ib('clear','close','Clear filters','',14):'')+'</div><div class="beforeRows" style="height:0px"></div>'+part.map(([r,d])=>pr(r,d)).join('')+'<div class="afterRows" style="height:'+((a.length-end)*rowSize())+'px"></div>'+(!a.length?'<div class="empty">'+(processState<0?T('Snapshot unavailable. Retrying…','Нет свежих данных. Повторяем…'):!processState?(s.freeze?tr('Paused'):T('Reading Windows processes…','Получаем список процессов Windows…')):'No matching processes<br>'+btn('clear','Clear filters','link'))+'</div>':'')
 }
 function details(r){
  const vm=r.id==='vm',d=r.d,group=children(r.id).length
@@ -1609,6 +1737,7 @@ function status(i){
  return '<span class="h" '+(hold?tip(hold):'')+'>'+dot(running?'var(--good)':'#8c8d94')+tr(running?'Running':'Stopped')+badge+'</span>'
 }
 
+const guestReadable=m=>!!m?.running&&!m.blocked&&m.hold!=='manual'
 const info=i=>linux.get(raw(i))||{}
 const uptime=i=>{let n=info(i).uptime;return num(n)?Math.floor(n/3600)+'h '+Math.floor(n/60)%60+'m':'—'}
 const serviceCount=i=>{let u=info(i).units;if(!u)return '—';const ids=machines[i].plan?.map(p=>p.id);if(ids?.length)return u.filter(x=>x.state==='active'&&ids.includes(x.id)).length+'/'+ids.length;return u.filter(x=>x.state==='active').length}
@@ -1695,8 +1824,13 @@ function widgetReadings(k){
     else line(tr('Memory'),'—')
     if(cpu)line(name(cpu),pct(cpu.value)+' CPU','sky')
     else line('CPU',num(live.cpu)?pct(live.cpu):'—','sky')
-    const guest=rows.filter(r=>r.d!=null&&r.pid&&num(r.mem)).reduce((best,r)=>!best||best.mem<r.mem?r:best,null)
-    if(guest)line((info(guest.d).procs?.find(p=>p.pid===guest.pid)?.exe||'WSL')+' · '+raw(guest.d),mem(guest.mem)+' RSS','ram')
+    let guest=null
+    machines.forEach((m,i)=>{
+       if(!m.running)return
+       const x=info(i),leader=x.brief?x.totals?.leader:(x.procs||[]).reduce((best,r)=>num(r.mem)&&(!best||best.mem<r.mem)?r:best,null)
+       if(leader&&(!guest||leader.mem>guest.mem))guest={...leader,d:i}
+    })
+    if(guest)line((guest.exe||'WSL')+' · '+raw(guest.d),mem(guest.mem)+' RSS','ram')
     const gpu=leaders.find(x=>x.key==='gpu'),io=leaders.find(x=>x.key==='io')
     if(gpu&&gpu.value>=.05)line(name(gpu),pct(gpu.value)+' GPU','mint')
     if(io&&io.value>0)line(name(io),rate(io.value)+' I/O','amber')
@@ -3410,7 +3544,7 @@ function unitMenu(x,machine,e){
    transferChoice(inspected,true)+item('labInspect','panel',T('Service details','Сведения о службе'))+copyItem(T('Copy ID','Копировать ID')),e)
 }
 function labUnitRecord(u){
- return {id:u.id,name:u.id,state:u.state,mode:u.start,modeRaw:u.start,on:u.state==='active',can:['active','inactive','failed'].includes(u.state)}
+ return {id:u.id,name:u.id,pid:u.pid,state:u.state,mode:u.start,modeRaw:u.start,on:u.state==='active',can:['active','inactive','failed'].includes(u.state)}
 }
 function labMenu(row,e){
  if(!row)return
@@ -3712,7 +3846,7 @@ function tableTools(page){
  return ''
 }
 function grid(head,id,html,footer){
- return '<section class="box gridbox"><div class="tablearea">'+head+'<div id="'+id+'">'+html+'</div></div><div class="h gridfoot">'+footer+'</div></section>'
+ return '<section class="box gridbox"><div class="tablearea">'+head+'<div id="'+id+'"'+(id==='serviceRows'?' role="list"':'')+'>'+html+'</div></div><div class="h gridfoot">'+footer+'</div></section>'
 }
 let flow={steps:[]},parked=[],editSeq=null,seqDirty=null,seqOld=null
 const kinds=['distro','app','unit','service','script','note'],gates=['time','ready','cpu','ram','net','port']
@@ -4303,9 +4437,18 @@ function lockedEntry(action,reason){
  const why=reason||T('Managed outside Pulse','Управляется вне Pulse')
  return btn(action,I('lock',13)+T('Read only','Чтение'),'readOnly',tip(why+' · '+T('Click for details','Нажмите для подробностей')))
 }
-function treeLeaves(list){
+function treeLeaves(list,describe=null,expanded=true){
  const needle=treeSearch()
- const items=list.map(x=>({...x,state:stateLabel(x)})).filter(x=>(!sourceFilter||x.group===sourceFilter)&&
+ // A closed branch still needs its count. Build icons, labels and action
+ // controls only when displaying rows or matching a search/filter.
+ if(!expanded&&!needle&&!sourceFilter&&!startupState){
+    startupCount+=list.length
+    return {n:list.length,html:()=>''}
+ }
+ const items=list.map(value=>{
+    const x=describe?describe(value):value
+    return {...x,state:stateLabel(x)}
+ }).filter(x=>(!sourceFilter||x.group===sourceFilter)&&
  (!startupState||startupState===1&&x.on===true||startupState===2&&x.on===false||startupState===3&&x.control||startupState===4&&x.machine==='Windows'&&(x.group===5||x.adminToggle||x.revision))&&
  (!needle||[x.name,x.exe,x.publisher,x.state,x.source,x.machine,x.id,x.path].join(' ').toLowerCase().includes(needle)))
  items.sort((a,b)=>(reverseApps?-1:1)*collator.compare(a[appSort]??'',b[appSort]??''))
@@ -4371,12 +4514,12 @@ function startupRows(){
      delay:x.delay?.replace(/^PT(\d+)S$/,'$1 '+tr('s'))||'—',control:control+(control&&x.restoreOn!=null?ib('restoreTask:'+i,'refresh',undoLabel()):'')}
  }))
  const filtering=!!(treeSearch()||sourceFilter||startupState)
- const svc=treeLeaves((winServices||[]).map(x=>{
+ const svc=treeLeaves(winServices||[],x=>{
    const mode=['Boot','System','Automatic','Manual','Disabled'][x.mode]||'—'
    return {...x,machine:'Windows',icon:glyph({...x,png:serviceIcons[x.image]||x.png},'service'),group:5,source:'Windows',publisher:x.id,on:x.mode===99?null:x.mode<=2,
     label:x.delayed?T('Delayed','Отложенный'):tr(mode),modeRaw:mode,detail:x.name+' · '+x.id,
     control:((permission(2)&&[2,3,4].includes(x.mode))||(!adminState.active&&x.changeable&&[2,3].includes(x.mode)))?'editService':''}
- }))
+ },treeOpen('windows',true)&&treeOpen('winservices',false))
  const branchItems=(id,icon,label,rows,actions='',open=false,empty='')=>{
     const visible=treeOpen(id,open||filtering)
     return branch(id,icon,label,rows.n,actions,visible?(rows.html()||empty):'',open)
@@ -4396,7 +4539,7 @@ function startupRows(){
    ].map(y=>({...y,machine:m.name})):[])
    const units=new Map((m.plan||[]).map(p=>[p.id,{...p,plan:true}]))
    if(live)for(const u of info(i).units||[])units.set(u.id,{...units.get(u.id),...u})
-   const list=[...units.values()].map(x=>{
+   const describeUnit=x=>{
      const timer=x.id.endsWith('.timer'),user=x.id.startsWith('user/'),enabled=['enabled','enabled-runtime'].includes(x.start),disabled=x.start==='disabled'||x.start==='masked'
      const pending=flow.steps.find(y=>y.machine===m.name&&y.name===x.id&&y.origin)
      const mode=pending?seqTitle():x.plan?'WSL Pulse':'systemd'
@@ -4405,8 +4548,10 @@ function startupRows(){
        publisher:tr(user?'User':'System')+' · '+tr(x.state||'—'),on:pending?pending.on:x.plan?(m.keep||m.start):enabled?true:disabled?false:null,
        label:x.plan?(x.optional?'Eco':T('In plan','В плане')):pending?tr(pending.on?'Enabled':'Disabled'):enabled||disabled?'':tr(x.start||'—'),
        modeRaw:x.start,control:pending?queueLink():x.plan?ib('config:'+i,'edit',tr('Manage startup')):allowed?'unitToggle':''}
-   })
-   const services=treeLeaves(list.filter(u=>u.group===5)),timers=treeLeaves(list.filter(u=>u.group===6))
+   }
+   const list=[...units.values()],opened=treeOpen(key,false)
+   const services=treeLeaves(list.filter(u=>!u.id.endsWith('.timer')),describeUnit,opened&&treeOpen(key+'svc',false))
+   const timers=treeLeaves(list.filter(u=>u.id.endsWith('.timer')),describeUnit,opened&&treeOpen(key+'timers',false))
    const hooks=treeLeaves(['cron','boot'].filter(k=>m.hooks?.[k]).map(k=>({name:m.hooks[k],machine:m.name,source:k==='cron'?'crontab':'wsl.conf',group:7,publisher:k==='cron'?m.hooks.period:'root',icon:categoryIcon('hooks','file'),label:T('Saved','Сохранено'),control:live?ib('hookEdit:'+i+':'+k,'edit',tr('Edit')):''})))
    const extra=managed?ib('quickAdd:'+i,'plus',tr('Add'))+ib('config:'+i,'settings',tr('Manage startup')):I('lock',14)
    const open=managed?policy.html()+group('svc','services',tr('Services'),services,live?ib('nativeLinux:'+i,'settings',tr('Manage services')):'')+
@@ -4451,14 +4596,21 @@ function showUnit(entry={}){
    transferChoice(x)+(x.machine?ib('pinUnit','pin',pinned?'Unpin':'Pin to top',!!pinned)+btn('unitDo:restart','Restart','action'):'')+
    (x.can?btn('unitDo:toggle',x.on?'Stop':'Start','action accent'):''))
 }
-let displayed=[]
-function serviceRows(){
- const i=scopeIndex()
- displayed=[]
- if(scope&&!s.running[i])return '<div class="empty">Distribution stopped</div>'
- const list=scope?info(i).units:winServices
- if(!list)return '<div class="empty">'+(list===null?'Unavailable':'Loading…')+'</div>'
- displayed=list.map(x=>{
+function morph(old,next){
+  if(!old||!next)return
+  if(old.nodeName!==next.nodeName){old.replaceWith(next);return}
+  if(old.nodeType===3){if(old.data!==next.data)old.data=next.data;return}
+  for(const a of [...old.attributes])if(!next.hasAttribute(a.name)&&!(old.tagName==='DETAILS'&&a.name==='open'))old.removeAttribute(a.name)
+  for(const a of next.attributes)if(old.getAttribute(a.name)!==a.value)old.setAttribute(a.name,a.value)
+  const prev=[...old.childNodes],fresh=[...next.childNodes]
+  for(let i=0;i<Math.max(prev.length,fresh.length);i++){
+     if(!prev[i])old.append(fresh[i])
+     else if(!fresh[i])prev[i].remove()
+     else morph(prev[i],fresh[i])
+  }
+}
+let displayed=[],servicePending=false
+function displayService(x,i){
    const name=scope?x.id.split('/').pop():x.name
    const state=scope?x.state:['—','Stopped','Starting','Stopping','Running','Waiting','Waiting','Paused'][x.state]
    const mode=scope?x.start:['Boot','System','Automatic','Manual','Disabled'][x.mode]
@@ -4466,16 +4618,105 @@ function serviceRows(){
    const can=scope?(machines[i].managed&&['active','inactive','failed'].includes(state)):(!adminState.active||permission(1))&&(on?x.stop:x.state===1&&x.mode!==4)
    const description=scope?x.id:x.description||x.exe||''
    return {...x,name,on,can,description,modeRaw:mode,stateRaw:x.state,png:serviceIcons[x.image]||x.png,state:tr(state||'—'),mode:tr(mode||'—')}
- }).filter(x=>(!stateFilter||(stateFilter===1?x.on:scope?['inactive','failed'].includes(x.stateRaw):x.stateRaw===1))&&[x.name,x.id,x.state,x.mode,x.pid,x.description,x.exe].join(' ').toLowerCase().includes(filterText.toLowerCase()))
+}
+// The service ID, current filters and sort key must still match. When
+// they do, only patch rows that changed and are actually in the viewport.
+function updateServiceChanges(changes){
+ const list=$('#serviceRows')
+ if(!list||!changes||stateFilter||filterText||!displayed.length||
+    displayed.length!==winServices?.length||$('#overlay')?.children.length)return false
+ const positions=new Map(displayed.map((x,i)=>[x.id,i])),patches=[]
+ for(const [,record] of changes){
+    const index=positions.get(record.id),before=displayed[index]
+    if(!before)return false
+    const after=displayService(record,-1)
+    if(after[serviceSort]!==before[serviceSort])return false
+    patches.push([index,after])
+ }
+ const visible=new Map([...list.querySelectorAll('[data-svcindex]')].map(el=>[+el.dataset.svcindex,el]))
+ const template=document.createElement('template')
+ for(const [index,after] of patches){
+    displayed[index]=after
+    const el=visible.get(index)
+    if(!el)continue
+    template.innerHTML=serviceRow(after,index)
+    const next=template.content.firstElementChild
+    localize(next)
+    morph(el,next)
+ }
+ $('#svcCount').textContent=serviceCountText()
+ return true
+}
+function serviceRows(area=null){
+ servicePending=false
+ const i=scopeIndex()
+ displayed=[]
+ if(scope&&!s.running[i])return '<div class="empty">Distribution stopped</div>'
+ if(scope&&!guestReadable(machines[i]))return '<div class="empty">'+T('Guest checks are paused','Опрос дистрибутива приостановлен')+' '+btn('distro:'+i,T('Review hold','Проверить паузу'),'action')+'</div>'
+ const list=scope?info(i).units:winServices
+ if(!list)return '<div class="empty">'+(list===null?'Unavailable':'Loading…')+'</div>'
+ displayed=list.map(x=>displayService(x,i)).filter(x=>(!stateFilter||(stateFilter===1?x.on:scope?['inactive','failed'].includes(x.stateRaw):x.stateRaw===1))&&[x.name,x.id,x.state,x.mode,x.pid,x.description,x.exe].join(' ').toLowerCase().includes(filterText.toLowerCase()))
  displayed.sort((a,b)=>(descending?-1:1)*collator.compare(a[serviceSort]||'',b[serviceSort]||''))
- return displayed.map((x,j)=>{
+ return displayed.length?serviceSlice(area):'<div class="empty">No matches</div>'
+}
+function serviceRow(x,j){
    const user=scope&&x.id.startsWith('user/'),kind=scope&&x.id.endsWith('.timer')?'timer':user?'user':'service'
    const identifier=scope?tr(user?'User':'System'):x.id
    const title='<div class="namecell h" '+tip(x.name+' · '+x.id)+'>'+glyph(x,kind)+'<span class="cut">'+esc(x.name)+'</span></div>'
-   const action=unitWorking(scope,x.id)?workMeter(tr('Waiting'),-1,'tiny'):ib('svcMenu:'+j,'more',T('Actions','Действия'),'',15)
-   return '<div class="dense service" data-svcindex="'+j+'">'+title+cell(identifier,'muted')+cell(x.pid,'muted n')+'<div class="h cut">'+dot(x.on?'var(--good)':x.stateRaw==='failed'?'var(--red)':'#858589')+'<span class="cut">'+esc(x.state)+'</span></div>'+cell(x.mode,'shadeText')+cell(x.description,'auxcol muted')+action+'</div>'
- }).join('')||'<div class="empty">No matches</div>'
+   const action=unitWorking(scope,x.id)?workMeter(tr('Waiting'),-1,'tiny'):ib('svcMenu:'+j,'more',T('Actions','Действия')+' · '+x.name,'',15)
+   return '<div class="dense service" role="listitem" aria-setsize="'+displayed.length+'" aria-posinset="'+(j+1)+'" data-svcindex="'+j+'">'+title+cell(identifier,'muted')+cell(x.pid,'muted n')+'<div class="h cut">'+dot(x.on?'var(--good)':x.stateRaw==='failed'?'var(--red)':'#858589')+'<span class="cut">'+esc(x.state)+'</span></div>'+cell(x.mode,'shadeText')+cell(x.description,'auxcol muted')+action+'</div>'
 }
+const serviceSize=30
+const serviceRange=area=>windowRange(displayed.length,area,serviceSize)
+function serviceSlice(area){
+ const [start,end]=serviceRange(area)
+ const spacer=n=>'<div class="serviceSpacer" aria-hidden="true" style="height:'+n*serviceSize+'px"></div>'
+ return spacer(start)+displayed.slice(start,end).map((x,i)=>serviceRow(x,start+i)).join('')+spacer(displayed.length-end)
+}
+function moveServices(container){
+ const area=container?.parentElement
+ if(!area||displayed.length<=90||!container.querySelector('.serviceSpacer'))return
+ const [start,end]=serviceRange(area),before=container.firstElementChild,after=container.lastElementChild
+ if(before.style.height===start*serviceSize+'px'&&after.style.height===(displayed.length-end)*serviceSize+'px')return
+ // Retain overlapping nodes, including the keyboard target and its icon.
+ before.style.height=start*serviceSize+'px'
+ after.style.height=(displayed.length-end)*serviceSize+'px'
+ for(const row of container.querySelectorAll('[data-svcindex]')){
+    const index=+row.dataset.svcindex
+    if(index<start||index>=end)row.remove()
+ }
+ let next=before.nextElementSibling
+ for(let i=start;i<end;i++){
+    if(i===+next.dataset.svcindex){next=next.nextElementSibling;continue}
+    next.insertAdjacentHTML('beforebegin',serviceRow(displayed[i],i))
+    localize(next.previousElementSibling)
+ }
+}
+let serviceFrame=0
+function scrollServices(){
+ if(s.page!==5||serviceFrame)return
+ serviceFrame=requestAnimationFrame(()=>{serviceFrame=0;moveServices($('#serviceRows'))})
+}
+R.addEventListener('scroll',e=>{if(e.target.matches?.('.tablearea'))scrollServices()},true)
+window.addEventListener('resize',scrollServices)
+R.addEventListener('keydown',e=>{
+ const row=e.target.closest('[data-svcindex]')
+ if(!row||e.ctrlKey||e.metaKey||e.altKey||!displayed.length)return
+ const container=row.parentElement,area=container.parentElement
+ const i=+row.dataset.svcindex,page=Math.max(1,Math.floor((area.clientHeight-37)/serviceSize))
+ const target={ArrowUp:i-1,ArrowDown:i+1,Home:0,End:displayed.length-1,PageUp:i-page,PageDown:i+page}[e.key]
+ if(target==null)return
+ e.preventDefault();e.stopPropagation()
+ let k=Math.min(displayed.length-1,Math.max(0,target))
+ while(k>=0&&k<displayed.length){
+    if(k*serviceSize<area.scrollTop)area.scrollTop=k*serviceSize
+    else if((k+1)*serviceSize>area.scrollTop+area.clientHeight-37)area.scrollTop=(k+1)*serviceSize-area.clientHeight+37
+    moveServices(container)
+    const button=container.querySelector('[data-svcindex="'+k+'"] button:not([disabled])')
+    if(button){button.focus({preventScroll:true});break}
+    k+=k<i||e.key==='End'?-1:1
+ }
+})
 // Profile copies are drafts. No library action starts a process or edits a live policy.
 let copySession=null,libraryTicket=0
 const libraryLabel=()=>T('Profiles','Профили')
@@ -6281,12 +6522,13 @@ function agentPanel(){
  if(!a)return optionGroup('MCP',option('refresh',T('Read settings','Загрузить настройки'),'',btn('agentRead',tr('Refresh'),'action')))
  const levels=[T('Disabled','Выключено'),T('Summary only','Только сводка'),T('Summary and drafts','Сводка и черновики')]
  const config=JSON.stringify({mcpServers:{'wsl-pulse':{command:a.path,args:['--mcp']}}},null,2)
- const desc=T('Local stdio. Clients can see aggregate memory, profile settings, rule types and startup order. No paths or command arguments are shared.','Локальный stdio. Клиенты видят общую нагрузку памяти, параметры профилей, типы правил и порядок запуска. Пути и аргументы команд не передаются.')
+ const desc=T('Local stdio. Clients can see aggregate diagnostics, profile settings, rule types and startup order. No paths or command arguments are shared.','Локальный stdio. Клиенты видят сводную диагностику, параметры профилей, типы правил и порядок запуска. Пути и аргументы команд не передаются.')
  const d=a.draft
- const actions={run:T('Run once','Запустить один раз'),cancel:T('Cancel run','Остановить выполнение'),restore:T('Restore previous board','Восстановить предыдущую доску')}
+ const actions={run:T('Run once','Запустить один раз'),cancel:T('Cancel run','Остановить выполнение'),restore:T('Restore previous board','Восстановить предыдущую доску'),trial:T('Temporary refresh interval','Временный интервал обновления'),undoTrial:T('End the MCP trial','Завершить проверку MCP')}
  let pending=option('copies',a.stale?T('Outdated proposal','Устаревшее предложение'):T('No pending drafts','Нет предложений'),'',btn('agentRead',tr('Refresh'),'action'))
  if(d?.operation){
-   pending=option('auto',actions[d.operation],d.title||T('Last saved checkpoint','Предыдущая сохранённая версия'),btn('agentConfirmAction',T('Review request','Проверить запрос'),'action accent'))
+   const what=d.operation==='trial'?dx.duration(d.pace)+' · '+dx.duration(60*d.minutes)+T(' · Automatic return',' · Автовозврат'):d.operation==='undoTrial'?T('Restore the usual refresh rate','Вернуть обычную частоту обновления'):d.title||T('Last saved checkpoint','Предыдущая сохранённая версия')
+   pending=option('auto',actions[d.operation],what,btn('agentConfirmAction',T('Review request','Проверить запрос'),'action accent'))
  }else if(d){
    const describe=p=>d.workflow?tr(triggers[p.t])+' · '+(p.graph?.length||0)+T(' blocks · ',' блоков · ')+tr(p.on?'Enabled':'Disabled'):d.component?recipeTypes()[blockKinds.indexOf(p.kind)]+' · '+gateNames()[gates.indexOf(p.gate)]+(['cpu','ram','port'].includes(p.gate)?' '+p.limit:'')+' · '+tr('Delay')+' '+p.delay+' '+tr('s')+' · '+T('Timeout','Тайм-аут')+' '+p.timeout+' '+tr('s'):d.profile?modeValue(p)+' · '+T('Skip apps','Пропуск приложений')+' '+tr(p.apps?'Enabled':'Disabled')+' · '+T('Skip optional','Пропуск необязательных')+' '+tr(p.optional?'Enabled':'Disabled'):
        tr(triggers[p.t])+' · '+(p.t===1?p.time:p.t===3?p.limit+'%':'')+' '+tr(acts[p.a])
@@ -6300,7 +6542,7 @@ function agentPanel(){
  return optionGroup(T('MCP access','Доступ MCP'),optionList('lock',T('Local clients','Локальные клиенты'),desc,'agentAccess',levels,a.level)+
     option('panel',T('Client configuration','Настройка клиента'),T('Select and copy the JSON into your MCP client.','Скопируйте JSON в ваш MCP-клиент.'),btn('agentConfig',T('Show JSON','Показать JSON'),'action'))+
     '<textarea id="agentConfig" hidden readonly aria-label="MCP JSON">'+esc(config)+'</textarea>')+
-   (a.level===2?optionGroup(T('Pending proposal','Предложение агента'),option('lock',T('Action requests','Запросы действий'),T('Manual runs, cancellation and rollback. Always confirm locally.','Ручной запуск, отмена и восстановление. Всегда с вашим подтверждением.'),btn('agentRequests',a.requests?tr('Disable'):tr('Enable'),'action'))+pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('One pending request at a time. Apply the reviewed workflow or discard the proposal.','Одновременно хранится один запрос. Примените проверенный сценарий или удалите предложение.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
+   (a.level===2?optionGroup(T('Pending proposal','Предложение агента'),option('lock',T('Action requests','Запросы действий'),T('Manual runs, cancellation, rollback and temporary refresh changes. Always confirm locally.','Ручной запуск, отмена, восстановление и временный интервал обновления. Всегда с вашим подтверждением.'),btn('agentRequests',a.requests?tr('Disable'):tr('Enable'),'action'))+pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('One pending request at a time. Apply the reviewed workflow or discard the proposal.','Одновременно хранится один запрос. Примените проверенный сценарий или удалите предложение.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
 }
 function agentAction(k){
  if(k==='agentRequests')return post('agent',{op:'requests',on:!agentInfo.requests})
@@ -6904,33 +7146,536 @@ function modeAction(k,i){
  if(k==='modeLater')modeRequest('later')
  if(k==='modePolicy'){
    const data=structuredClone(modes)
-   data.threshold=$('#threshold').valueAsNumber;data.duration=$('#duration').valueAsNumber
+   data.threshold=$('#threshold').valueAsNumber;data.duration=$('#duration').valueAsNumber;data.cooldown=$('#cooldown').valueAsNumber
+   if(!Number.isInteger(data.cooldown)||data.cooldown<60||data.cooldown>3600)return toast(T('Use a minimum interval of 60–3600 s','Укажите паузу 60–3600 с'))
    if(!Number.isInteger(data.threshold)||data.threshold<50||data.threshold>99||!Number.isInteger(data.duration)||data.duration<10||data.duration>600)return toast(T('Use 50–99% and 10–600 seconds','Укажите 50–99% и 10–600 секунд'))
    data.warn=$('[data-switch="modeWarn"]').checked;data.autoEco=$('[data-switch="modeAuto"]').checked;modeSave(data)
  }
 }
-let baseline=null,trend=[],pickedMinute=null,buckets=[]
-function livePressure(m){
- if(!(m.memory>=0))return ''
- const cap=n=>Math.min(100,Math.max(0,n)),threshold=modes.threshold,now=trend.at(-1)?.t||Date.now()
- const span=Math.min(180,Math.max(15,Math.ceil((now-(trend[0]?.t??now))/15000)*15))
- const graph=(key,color)=>trend.map((v,i)=>{
-   const prev=trend[i-1],x=t=>598-(now-t)*596/(span*1000)
-   if(v[key]==null||v[key]<0)return ''
-   if(!prev||prev[key]==null||prev[key]<0||v.t-prev.t>14000)return '<circle cx="'+x(v.t)+'" cy="'+(100-cap(v[key]))+'" r="2" fill="'+color+'"/>'
-   return '<path d="M'+x(prev.t)+' '+(100-cap(prev[key]))+' L'+x(v.t)+' '+(100-cap(v[key]))+'" fill="none" stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke"/>'
- }).join('')
- const gap=m.total>0?Math.round(m.free-m.total*(100-threshold)/100):null
- const distance=gap===null?'':(gap>=0?T('Room to threshold','Запас до порога'):T('Above threshold','Сверх порога'))+' · '+Math.abs(gap)+' MiB'
- const signed=n=>(n>0?'+':'')+n+' MiB'
- const delta=baseline?T('Free RAM','Свободная ОЗУ')+' '+signed(m.free-baseline.free)+(m.vm!=null&&baseline.vm!=null?' · WSL '+signed(m.vm-baseline.vm):'')+' · '+new Date(baseline.t).toLocaleTimeString(s.lang?'ru-RU':'en-GB'):
-   (distance||T('Compare before and after a change','Сравнение до и после изменений'))
- return '<div class="health"><div class="h wrap">'+dot('#b39bff')+'RAM '+dot('#52c9f3')+'CPU '+(m.cpu>=0?m.cpu+'%':'—')+
-   (m.vm!=null?' · WSL '+m.vm+' MiB'+(m.total>0?' ('+Math.round(100*m.vm/m.total)+'%)':''):'')+
-   '<small class="push">'+(span===180?T('Last 3 min','За 3 мин'):span+T(' s',' с'))+' · '+T('Limit','Порог')+' '+threshold+'%</small></div>'+
-   '<svg class="optGraph" viewBox="0 0 600 100" preserveAspectRatio="none"><path d="M0 25H600M0 50H600M0 75H600M0 99H600" stroke="#ffffff16"/><path d="M0 '+(100-threshold)+'H600" stroke="var(--warn)" stroke-dasharray="4 4"/>'+graph('cpu','#52c9f3')+graph('memory','#b39bff')+'</svg>'+
-   '<div class="optRow"><span>'+esc(delta)+'</span>'+btn('baseline',baseline?T('End comparison','Завершить сравнение'):T('Set baseline','Запомнить замер'),'action')+'</div></div>'
-}
+let optimizerTab=0,insightRange=0,insights=null,pickedMinute=null,buckets=[],insightMetric=2
+// Count only synchronous work in the visible UI. No messages, file paths,
+// command text, process names or rule contents are retained by this meter.
+// 60 five-second buckets per page, independent of the refresh interval.
+const uiTiming=(()=>{
+ const stats=Array.from({length:pages.length},()=>new Array(60))
+ let last=0
+ function note(page,elapsed,now=Date.now()){
+    if(!stats[page]||!Number.isFinite(elapsed)||elapsed<0)return
+    if(now<last)for(const slots of stats)slots.fill(undefined)
+    last=now
+    const id=Math.floor(now/5000),slots=stats[page]
+    let sample=slots[id%60]
+    if(sample?.id!==id)sample=slots[id%60]={id,n:0,total:0,peak:0,long:0}
+    sample.n++;sample.total+=elapsed;sample.peak=Math.max(sample.peak,elapsed)
+    if(elapsed>=50)sample.long++
+ }
+ function report(now=Date.now()){
+    const id=Math.floor(now/5000),rows=[]
+    stats.forEach((slots,page)=>{
+       let count=0,time=0,peak=0,long=0
+       for(const entry of slots)if(entry&&id>=entry.id&&id-entry.id<60){
+          count+=entry.n;time+=entry.total;peak=Math.max(peak,entry.peak);long+=entry.long
+       }
+       if(count)rows.push({page,count,mean:time/count,peak,long})
+    })
+    return rows
+ }
+ return {note,report}
+})()
+// Keep editable controls outside the live regions. Update the same buttons
+// and SVG nodes in place so hover, keyboard focus and chart probes survive.
+const dx=(()=>{
+ let scope=0,order=0,span=900,pulseMetric=0,probe=null,baseline=null,liveAt=0,held=false
+ let draft=null,lastRev=-1,trialChoice='',trialMinutes=5
+ const colors=['#c2a5ff','#65cafa','#60d4a0'],amber='#edbb57'
+ const valid=n=>num(n)&&n>=0
+ const percent=n=>valid(n)?Math.round(n)+'%':'—'
+ const size=(n,full=false)=>!valid(n)?'—':n>=1024&&!full?(n/1024).toFixed(n>=10240?1:2)+' GiB':Math.round(n)+' MiB'
+ const load=n=>!valid(n)?'—':n>0&&n<.01?'&lt;0.01%':Number(n.toFixed(2))+'%'
+ const duration=n=>!valid(n)?'—':(n>=60?Math.floor(n/60)+T(' min',' мин')+(n%60?' ':''):'')+
+   (n<60||n%60?Math.floor(n%60)+T(' s',' с'):'')
+ const clock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
+ const ms=n=>!valid(n)?'—':n<1000?Math.round(n)+T(' μs',' мкс'):Number((n/1000).toFixed(2))+T(' ms',' мс')
+ const present=m=>m.details?.ready!==false&&valid(m.memory)
+ const rows=()=>modeStatus.series||modeStatus.recentRam?.map(x=>[...x,-1,-1,-1,-1,-1,-1])||[]
+ const guestTotal=()=>machines.reduce((sum,m)=>sum+(m.running?1:0),0)
+ const stat=(label,value,info='')=>'<div'+(info?tip(info):'')+'><small>'+esc(label)+'</small><b>'+value+'</b></div>'
+ const tag=(color,text)=>'<span class="dxTag"><i class="dxMark" style="--dx:'+color+'"></i>'+text+'</span>'
+ const toggle=(action,labels,choice)=>'<div class="dxSelect">'+labels.map((v,i)=>btn(action+':'+i,v,'','aria-pressed="'+(i===choice)+'"')).join('')+'</div>'
+ function update(key,html){
+   const el=$('#'+key)
+   if(!el||el._rendered===html)return
+   const clone=el.cloneNode(false)
+   clone.innerHTML=html;localize(clone)
+   morph(el,clone);el._rendered=html
+ }
+ const action=(key,text,icon='right')=>btn(key,text+I(icon,13),'action')
+ const section=(id,title,icon,body,sub='')=>'<details class="dxFrame" id="'+id+'"><summary class="dxTitle">'+I(icon,16)+'<b>'+title+'</b><small class="push">'+sub+'</small>'+I('down',15)+'</summary>'+body+'</details>'
+ const metric=(p,k)=>p&&valid(p[k])?(k===7?load(p[k]/100):k===8?ms(p[k]):k===1||k===2||k===6?percent(p[k]):size(p[k],true)):'—'
+ let lastSeries=null,lastSpan=0,visibleRows=[],scales=new Map()
+ function dims(k,small=false){
+   if(lastSeries!==modeStatus||lastSpan!==span){
+      lastSeries=modeStatus;lastSpan=span;scales.clear()
+      visibleRows=rows().filter(x=>x[0]<=span*1000)
+   }
+   const key=small?-k:k
+   if(scales.has(key))return scales.get(key)
+   const series=visibleRows
+   const values=series.map(x=>x[k]).filter(valid)
+   const max=values.length?Math.max(...values):0,min=values.length?Math.min(...values):0
+   const fixed=!small&&[1,2,6].includes(k),padding=Math.max(2,(max-min)*.17,Math.ceil(max*.02))
+   const top=fixed?100:Math.ceil(max+padding),bottom=fixed?0:Math.max(0,Math.floor(min-padding))
+   const width=Math.max(30000,Math.min(span*1000,Math.ceil((series[0]?.[0]||0)/30000)*30000))
+   const result={series,top,bottom,width}
+   scales.set(key,result)
+   return result
+ }
+ function line(k,c,scale,fill=true,small=false){
+   const {series,top,bottom,width}=scale
+   const points=[]
+   let segment=null,last=null
+   for(const p of series){
+     if(!valid(p[k])){last=null;continue}
+     if(last===null||last-p[0]>15000){segment=[];points.push(segment)}
+     const x=Number((599-p[0]*598/width).toFixed(1)),y=Number((99-98*(p[k]-bottom)/(top-bottom)).toFixed(1))
+     segment.push([x,y]);last=p[0]
+   }
+   const chunks=points.filter(p=>p.length>1)
+   const strokes=chunks.map(p=>'M'+p.join('L')).join('')+points.filter(p=>p.length===1).map(p=>'M'+p[0]+'h1').join('')
+   const areas=fill?chunks.map(p=>'M'+p.join('L')+'V100H'+p[0][0]+'Z').join(''):''
+   if(!strokes)return ''
+   return (areas?'<path d="'+areas+'" fill="'+c+(small?'20':'18')+'"/>':'')+
+    '<path d="'+strokes+'" fill="none" stroke="'+c+'" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(small?1.2:1.55)+'" vector-effect="non-scaling-stroke"/>'
+ }
+ const svg=body=>'<svg aria-hidden="true" viewBox="0 0 600 100" preserveAspectRatio="none">'+body+'</svg>'
+ const current=()=>[1,4,[5,7,8][pulseMetric]][scope]
+ function scopes(){
+   const m=modeStatus,d=m.details||{},ok=present(m)
+   return [[T('This PC','Этот ПК'),'display',ok?percent(m.memory):'—',ok?T('RAM · ','ОЗУ · ')+size(m.free)+T(' free',' доступно'):T('Reading counters…','Сбор данных…')],
+     ['WSL','wsl',size(m.vm),d.runningKnown===false?T('Checking state…','Проверяем состояние…'):T('Running · ','Работает · ')+guestTotal()+' / '+machines.length],
+     ['Pulse','resources',size(d.pulse),d.partial?T('Partial reading','Неполный замер'):T('Private memory · CPU ','Частная память · CPU ')+(valid(d.appCpu)?load(d.appCpu/100):'—')]]
+    .map(([name,icon,value,note],i)=>{
+      const key=[1,4,5][i]
+      return btn('dxScope:'+i,'<span class="h">'+I(icon,16)+name+'</span><strong>'+value+'</strong><span class="dxSpark">'+svg(line(key,colors[i],dims(key,true),true,true))+'</span><small>'+note+'</small>',
+        '','aria-pressed="'+(scope===i)+'" style="--dx:'+colors[i]+'"')
+    }).join('')
+ }
+ function graph(){
+   const k=current(),color=colors[scope],scale=dims(k)
+   const {top,bottom,width}=scale,limited=scope===0
+   const children='<path d="M0 1H600M0 25H600M0 50H600M0 75H600M0 99H600" fill="none" stroke="#ffffff13"/>'+
+    (limited?'<path d="M0 '+(99-.98*modes.threshold)+'H600" stroke="'+amber+'" stroke-opacity=".65" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>':'')+
+    line(k,color,scale)+(limited?line(2,colors[1],scale,false):'')
+   const legend=limited?tag(color,T('RAM','ОЗУ'))+tag(colors[1],'CPU')+tag(amber,modes.threshold+'%'):
+      scope===1?tag(color,T('VM working set','Рабочий набор ВМ')):toggle('dxMetric',[T('Memory','Память'),'CPU',T('Sample time','Сбор данных')],pulseMetric)
+   const range=k===7?load(bottom/100)+' — '+load(top/100):k===8?ms(bottom)+' — '+ms(top):bottom+' — '+size(top,true)
+   return {graph:svg(children),legend:legend+'<div class="push">'+toggle('dxRange',[T('1 min','1 мин'),T('5 min','5 мин'),T('15 min','15 мин')],[60,300,900].indexOf(span))+'</div>',
+    axis:'<span>−'+duration(width/1000)+'</span><span>'+(limited?'0 — 100%':scale.series.some(x=>valid(x[k]))?range:T('Waiting for data','Ожидаем данные'))+'</span><span>'+T('Now','Сейчас')+'</span>'}
+ }
+ function track(ratio,step=0,keep=false){
+   const el=$('#dxGraph'),box=$('#dxProbe')
+   if(!el||!box)return
+   if(ratio===null&&!step&&!keep){probe=null;box.hidden=true;return}
+   const k=current(),{series,width}=dims(k)
+   if(!series.length){probe=null;box.hidden=true;return}
+   let i=series.length-1
+   const age=ratio!==null?width*(1-Math.min(1,Math.max(0,ratio))):probe===null?0:probe
+   for(let j=0;j<series.length;j++)if(Math.abs(series[j][0]-age)<Math.abs(series[i][0]-age))i=j
+   if(step)i=Math.min(series.length-1,Math.max(0,i+step))
+   const p=series[i],left=100*(1-p[0]/width)
+   if(ratio!==null&&p[0]===probe&&!box.hidden)return
+   probe=p[0]
+   const label='−'+duration(Math.round(probe/1000))+' · '+(['RAM','WSL',k===7?'Pulse CPU':k===8?T('Sample','Сбор'):'Pulse'][scope])+' '+metric(p,k)
+   const extra=scope===0?'CPU '+metric(p,2)+' · '+size(p[3]):scope===1?T('Free RAM ','Свободно ')+size(p[3]):k===7?T('Memory ','Память ')+size(p[5]):'CPU '+metric(p,7)
+   box.style.left=left+'%';box.classList.toggle('end',left>50)
+   box.innerHTML='<code>'+label+'<br>'+extra+'</code>';box.hidden=false
+   el.setAttribute('aria-valuenow',String(i));el.setAttribute('aria-valuemax',String(series.length-1))
+   el.setAttribute('aria-valuetext',(label+' · '+extra).replaceAll('&lt;','<'))
+ }
+ R.addEventListener('pointermove',e=>{
+   const el=e.target.closest('#dxGraph')
+   if(el){const rect=el.getBoundingClientRect();track((e.clientX-rect.left)/rect.width)}
+ })
+ R.addEventListener('pointerout',e=>{if(e.target.closest('#dxGraph')&&!e.target.closest('#dxGraph').contains(e.relatedTarget))track(null)})
+ R.addEventListener('focusin',e=>{if(e.target.id==='dxGraph')track(1)})
+ R.addEventListener('focusout',e=>{if(e.target.id==='dxGraph')track(null)})
+ R.addEventListener('keydown',e=>{
+   if(e.target.id==='dxGraph'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Escape'].includes(e.key)){
+     e.preventDefault();e.stopPropagation()
+     if(e.key==='Home'||e.key==='End')track(e.key==='Home'?0:1)
+     else if(e.key==='Escape')track(null)
+     else track(null,['ArrowLeft','ArrowDown'].includes(e.key)?-1:1)
+   }
+ })
+ function coverage(data){
+   let time=0,gaps=0
+   for(let i=1;i<data.length;i++){
+      const gap=data[i-1][0]-data[i][0]
+      if(gap>15000||valid(data[i-1][1])&&!valid(data[i][1]))gaps++
+      else if(valid(data[i-1][1])&&valid(data[i][1]))time+=gap
+   }
+   return data.length?duration(Math.floor(time/1000))+' · '+gaps:'—'
+ }
+ function factsPanel(){
+   const m=modeStatus,a=m.analysis||{},r=a.memory||{},d=m.details||{}
+   const selected=dims(current()).series
+   if(scope===0)return stat(T('Available RAM','Доступно ОЗУ'),size(m.free),T('Windows · physical memory','Windows · физическая память'))+
+     stat(T('Commit charge','Выделено от лимита'),percent(d.commit),T('Total committed bytes as a share of the commit limit','Выделенная память Windows в процентах от лимита выделения'))+
+     stat(T('Above threshold now','Выше порога сейчас'),duration(r.current),T('Uninterrupted time at or above the saved RAM threshold','Время без перерыва на уровне сохранённого порога ОЗУ или выше'))+
+     stat(T('Coverage · gaps','Замеры · разрывы'),coverage(selected),T('Measured time in this range. A gap over 15 s breaks the interval.','Время с замерами на графике. Перерыв дольше 15 секунд прерывает отсчёт.'))
+   if(scope===1){
+     const running=machines.filter(x=>x.running),manual=machines.filter(x=>x.blocked||x.paused||x.hold==='manual')
+     return stat(T('Share of RAM','Доля ОЗУ'),m.total>0&&valid(m.vm)?percent(100*m.vm/m.total):'—')+
+       stat(T('Kept running','Поддержание работы'),running.filter(x=>x.keep&&!x.blocked).length+' / '+running.length)+
+       stat(T('Startup paused','Запуск на паузе'),String(manual.length))+
+       stat(T('Windows available','Доступно Windows'),size(m.free))
+   }
+   const costs=selected.map(p=>p[8]).filter(valid)
+   const cpu=selected.map(p=>p[7]).filter(valid)
+   const stats=(list,format)=>list.length?format(list.reduce((t,v)=>t+v,0)/list.length)+' · '+format(Math.max(...list)):'—'
+   return stat(T('CPU avg · peak','CPU среднее · пик'),stats(cpu,n=>load(n/100)),T('All measured Pulse components in the selected range','Все учтённые компоненты Pulse на выбранном интервале'))+
+    stat(T('Sample avg · peak','Замер среднее · пик'),stats(costs,ms),T('Time spent reading base counters, including the process snapshot. Excludes rendering and guest commands.','Сбор базовых счётчиков и снимок процессов. Отрисовка и команды Linux сюда не входят.'))+
+    stat(T('Dashboard refresh','Интерфейс'),duration(m.effective||s.interval),T('Overview and Resources, independent of automation timers','Обзор и Ресурсы, независимо от таймеров автоматизации'))+
+    stat(T('Valid samples','Замеров на графике'),String(selected.filter(p=>valid(p[current()])).length),T('Valid readings of the selected metric in this range','Замеры выбранного показателя на графике без пропусков'))
+ }
+ function advice(){
+   const m=modeStatus,a=m.analysis||{},r=a.memory||{},c=a.cpu||{},d=m.details||{},t=m.trial
+   let title,body,commands='',tone='var(--good)'
+   if(!present(m)){
+     tone='var(--sub)';title=T('Waiting for Windows','Ожидаем данные Windows')
+     body=T('A missing reading breaks the interval. New samples appear automatically.','Без замера отсчёт прерывается. Новые данные появятся автоматически.')
+   }else if(scope===1){
+     const vm=m.vm,delta=rows().filter(x=>x[0]<=span*1000&&valid(x[4]))
+     const newest=delta.at(-1),first=delta[0],change=newest&&first?newest[4]-first[4]:0
+     const shares=valid(vm)&&m.total>0&&vm/m.total>.2
+     title=d.legacy?T('Shared VM estimate','Общая оценка ВМ'):!guestTotal()?T('No active distributions','Нет работающих ОС'):
+       shares?T('Review Linux memory','Проверьте память Linux'):T('One virtual machine','Общая виртуальная машина')
+     tone=shares&&r.ongoing?'var(--warn)':'var(--accent)'
+     body=d.legacy?T('The vmmem counter may include other virtual machines.','Счётчик vmmem может включать другие виртуальные машины.'):
+         T('Windows already counts WSL 2. Docker and Linux may share memory. RSS rows cannot be added to the VM total.',
+           'Windows уже учитывает WSL 2. Docker и Linux используют общую память. Складывать RSS с памятью ВМ нельзя.')
+     if(d.runningKnown===false){
+        title=T('Checking WSL status','Проверка состояния WSL')
+        body=T('The list of distributions is being refreshed.','Обновляется список дистрибутивов.')
+     }else if(!d.legacy&&guestTotal()&&(!valid(vm)||vm===0)){
+        title=T('Waiting for VM data','Ожидаем данные ВМ')
+        body=T('Windows has no WSL 2 working set reading. Guest RSS can still be available below.',
+          'Windows пока не сообщает рабочий набор ВМ WSL 2. Отдельные замеры RSS могут быть доступны в таблице.')
+     }else if(change&&delta.length>1)body+=' '+T('Change','Изменение')+' '+(change>0?'+':'−')+size(Math.abs(change),true)+' · '+duration(Math.round((first[0]-newest[0])/1000))+'.'
+     commands=action('page:2',T('Manage WSL','Управление WSL'))
+     const heldIndex=machines.findIndex(x=>x.running&&x.blocked&&!/^docker-desktop(-data)?$/i.test(x.name))
+     if(heldIndex>=0){
+        tone='var(--warn)'
+        title=T('Running · probes paused','Запущен · опрос на паузе')
+        body=esc(machines[heldIndex].name)+' · '+T('A manual stop prevents Pulse from polling Linux. Windows still reports the VM. Review the hold before resuming automation.',
+          'После ручной остановки Pulse не опрашивает Linux. Windows по-прежнему видит ВМ. Проверьте паузу перед возобновлением автоматизации.')
+        commands=action('distro:'+heldIndex,T('Review hold','Проверить паузу'))
+     }
+   }else if(scope===2){
+     const parts=d.parts||[],known=parts.filter(p=>valid(p.private)),biggest=known.reduce((a,p)=>!a||p.private>a.private?p:a,null)
+     const names=['Pulse',T('Service','Служба'),'WebView2']
+     title=d.partial?T('Partial reading','Неполный замер'):biggest?names[parts.indexOf(biggest)]+' · '+size(biggest.private):T('Measuring Pulse','Замер Pulse')
+     tone=colors[2]
+     body=d.partial?T('At least one component has no reliable reading. Available counters are shown below.','Для части компонентов нет точного замера. Доступные счётчики показаны ниже.'):
+      T('The total counts private allocations. Working sets can overlap. A slower refresh reduces UI work on process-heavy views.',
+       'Итог показывает частную память. Рабочие наборы могут пересекаться. Чтобы снизить нагрузку, можно реже обновлять список процессов.')
+     if(!t?.active&&m.regular<10)commands=action('dxPlan',T('Try a slower refresh','Обновлять реже'),'time')
+     else commands=action('page:1',tr('Resources'))
+   }else{
+     const ram=r.ongoing||m.memory>=modes.threshold,cpu=valid(m.cpu)&&(c.ongoing||m.cpu>=85)
+     const name=x=>esc(x.name.length>36?x.name.slice(0,35)+'…':x.name)+(x.count>1?' × '+x.count:'')
+     if(ram){
+        const peak=m.top?.[0],lower=m.memory<modes.threshold
+        const focusVM=!d.legacy&&valid(m.vm)&&m.total>0&&m.vm/m.total>=.2&&m.vm>(peak?.ram??0)
+        title=lower?T('Memory load easing','Нагрузка на ОЗУ снижается'):
+          r.ongoing?T('Sustained memory pressure','Длительная нагрузка на ОЗУ'):T('RAM at threshold','Достигнут порог ОЗУ')
+        tone='var(--warn)'
+        body=T('RAM ','ОЗУ ')+percent(m.memory)+' · '+T('threshold ','порог ')+modes.threshold+'%. '
+        if(lower)body+=T('The episode ends at ','Эпизод завершится при ')+(modes.threshold-5)+'%.'
+        else if(focusVM)body+=T('The WSL 2 VM uses ','Рабочий набор ВМ WSL 2 — ')+size(m.vm)+' ('+percent(100*m.vm/m.total)+T(' of RAM).',' ОЗУ).')
+        else if(r.ongoing&&peak?.name&&valid(peak.ram))body+=T('Largest working set · ','Крупнейший рабочий набор · ')+name(peak)+' · '+size(peak.ram)+'.'
+        else body+=r.ongoing?T('Review the largest processes first.','Проверьте крупные процессы.'):
+            T('The alert needs ','Для срабатывания требуется ')+duration(modes.duration)+T(' of continuous load.',' непрерывной нагрузки.')
+        commands=focusVM&&!lower?action('dxScope:1',T('Examine WSL','К показателям WSL'),'wsl'):
+          order?action('dxOrder:0',T('By memory','По памяти'),'dimm'):action('dxRules',T('Alert settings','Оповещения'),'bell')
+        if(m.alarm)commands+=btn('modeLater',T('Snooze','Отложить')+' · '+duration(modes.cooldown??900),'action')
+     }else if(cpu){
+        const peak=m.cpuTop?.[0],lower=m.cpu<85
+        title=lower?T('CPU load easing','Нагрузка на CPU снижается'):T('High CPU load','Высокая нагрузка на CPU')
+        tone='var(--warn)'
+        body='CPU '+percent(m.cpu)+'. '+(lower?T('The episode ends at 80%.','Эпизод завершится при 80%.'):
+           T('Time at 85% or more · ','На уровне 85% и выше · ')+duration(c.current)+'.')
+        if(peak?.name&&valid(peak.cpu))body+=' '+name(peak)+' · '+load(peak.cpu)+'.'
+        commands=order?action('page:1',tr('Resources')):action('dxOrder:1',T('By CPU','По процессору'),'chip')
+     }else if(!valid(m.cpu)){
+       title=T('Waiting for CPU','Ожидаем данные CPU');tone='var(--sub)'
+       body=T('RAM below ','ОЗУ ниже ')+modes.threshold+T('%. CPU data is not available yet.','%. Свежего замера CPU пока нет.')
+     }else{
+       title=T('Within thresholds','В пределах порогов')
+       body=T('RAM below ','ОЗУ ниже ')+modes.threshold+T('%, CPU below 85%. ','%, CPU ниже 85%. ')+
+        (r.sufficient?T('No change needed.','Изменения не нужны.'):T('Collecting a longer sample.','Продолжаем собирать замеры.'))
+       commands=action('insight:1',tr('History'),'time')
+     }
+   }
+   return '<div class="h">'+dot(tone)+'<b>'+title+'</b></div><p>'+body+'</p><div class="h wrap dxActions">'+commands+'</div>'
+ }
+ function timingTable(){
+   const data=uiTiming.report()
+   if(!data.length)return ''
+   const busiest=data.reduce((a,b)=>a.mean>=b.mean?a:b)
+   const stamp=val=>val<.1?'&lt;0.1'+T(' ms',' мс'):ms(val*1000)
+   const header=T('UI processing','Обработка данных в окне')
+   const cells=(list,header=false)=>'<div class="dxRow dxTiming'+(header?' dxCol':'')+'">'+list.map(x=>'<span>'+x+'</span>').join('')+'</div>'
+   return '<details id="dxTiming" class="dxFrame"'+(timingOpen?' open':'')+'><summary class="dxTitle">'+I('resources',16)+'<b>'+header+'</b>'+
+     '<small class="push">'+T('Highest average · ','Дольше всего в среднем · ')+esc(tr(pages[busiest.page]))+' · '+stamp(busiest.mean)+'</small>'+I('down',15)+'</summary>'+
+     cells([T('Page · 5 min','Раздел · 5 мин'),T('Updates','Обновления'),T('Average','Среднее'),T('Peak','Пик'),T('≥ 50 ms','≥ 50 мс')],true)+
+     data.map(x=>cells(['<span class="h">'+I(icons[x.page],13)+esc(tr(pages[x.page]))+'</span>',x.count,stamp(x.mean),stamp(x.peak),x.long])).join('')+
+     '<div class="dxNote">'+T('Recent data updates in this window. Includes synchronous UI work only. Excludes Windows and Linux probes, waiting and the final screen paint.',
+       'За последние 5 минут в этом окне. Замеряется обработка обновлений интерфейсом. Сбор данных Windows и Linux, ожидание и вывод кадра на экран сюда не входят.')+'</div></details>'
+ }
+ function table(){
+   const m=modeStatus,d=m.details||{},col=(list,cl='')=>'<div class="dxRow dxCol '+cl+'">'+list.map(x=>'<span>'+x+'</span>').join('')+'</div>'
+   const head=(name,tools='',icon='list')=>'<div class="dxTitle">'+I(icon,16)+'<b>'+name+'</b><div class="push">'+tools+'</div></div>'
+   if(scope===2){
+     const titles=[T('Monitor','Монитор'),T('Windows service','Служба Windows'),'WebView2']
+     const list=titles.map((name,i)=>{
+       const p=d.parts?.[i],amount=!!p?.count
+       const detail=i===1&&!d.service?(d.installed?T('Stopped','Остановлена'):T('Not installed','Не установлена')):i===2&&!d.webAvailable?T('No data','Нет данных'):amount?'× '+p.count:'—'
+       return '<div class="dxRow dxParts"><span class="h">'+I(['resources','shield','webStep'][i],15)+'<span class="ellipsis">'+name+'</span><small>'+detail+'</small></span><span>'+size(p?.private,true)+'</span><span>'+size(p?.ws,true)+'</span><span>'+(p?.partial?'—':load(p?.cpu))+'</span></div>'
+     }).join('')
+     return head(T('Pulse components','Компоненты Pulse'),'<small>'+T('Sample age · ','Замер · ')+(valid(d.ageMs)?duration(Math.floor(d.ageMs/1000))+T(' ago',' назад'):'—')+'</small>','chip')+
+       col([T('Component','Компонент'),T('Private','Частная'),T('Working set','Рабочий набор'),'CPU'],'dxParts')+list+
+       '<div class="dxNote">'+T('Private memory can be paged out. The working set includes shared RAM. CPU is a share of all logical processors.',
+       'Частная память может быть выгружена на диск. Рабочий набор включает общие страницы ОЗУ. CPU — доля всех логических процессоров.')+'</div>'+timingTable()
+   }
+   if(scope===1){
+     const list=machines.map((item,i)=>({item,i})).sort((a,b)=>Number(b.item.running)-Number(a.item.running)).map(({item:x,i})=>{
+        const target=targets.find(t=>t.kind==='machine'&&t.name===x.name)
+        const lock=target&&modeLocked(modes,target),asleep=x.blocked||x.hold==='manual'
+        const linuxTime=trajectory.get(x.name)?.at(-1),age=linuxTime?Math.floor((Date.now()-linuxTime[5])/1000):null
+        const seen=x.running&&!asleep&&age!==null&&age>=0&&age<35&&!info(i).processScanFailed
+        const state=!x.running?tr('Stopped'):asleep?T('Running · held','Работает · пауза'):lock?T('Protected','Защищён'):x.keep?T('Keep alive','Поддержание'):tr('Running')
+        const note=seen?T('RSS and CPU · ','RSS и CPU · ')+duration(age)+T(' ago',' назад'):x.running?T('Guest counters unavailable','Нет свежих данных из ОС'):state
+        return btn('distro:'+i,'<span class="h">'+logo(iconFor(x.name),16)+'<b class="ellipsis">'+esc(x.name)+'</b></span>'+
+          '<span>'+(seen?size(linuxTime[1]):'—')+'</span><span>'+(seen?percent(linuxTime[0]):'—')+'</span><span class="h">'+(lock||asleep?I('lock',13):dot(x.running?'var(--good)':'var(--sub)'))+state+'</span>'+I('right',13),
+          'dxRow dxGuest',tip(x.name+' · '+state+' · '+note))
+     }).join('')
+     return head(T('Distributions','Дистрибутивы'),'<small>'+T('Guest counters every 15 s','Данные Linux раз в 15 с')+'</small>','wsl')+
+       (list?col([T('Distribution','Дистрибутив'),'Σ RSS',T('Σ CPU avg','Σ CPU ср.'),tr('Status'),''],'dxGuest')+list+
+       '<div class="dxNote">'+T('RSS may include shared pages. CPU adds process lifetime averages and can exceed 100%. Select a distribution for details.',
+       'RSS может включать общие страницы. CPU — сумма средних за время жизни процессов, возможны значения выше 100%. Подробности откроются при выборе ОС.')+'</div>':
+        '<div class="dxEmpty">'+T('No distributions detected','Дистрибутивы не найдены')+'</div>')
+   }
+   const list=order?m.cpuTop:m.top
+   const body=list?.map((x,i)=>{
+      const share=Math.min(100,order?Math.max(0,x.cpu??0):100*(x.ram||0)/Math.max(1,m.total||list[0]?.ram||1))
+      const marker=val=>'<span class="dxBar" style="--v:'+share.toFixed(2)+'%">'+val+'</span>'
+      const memory=size(x.ram),cpu=load(x.cpu)
+      return btn((order?'dxCpu':'optProcess')+':'+i,'<span class="h">'+I('appWindow',15)+'<span class="ellipsis">'+esc(x.name)+'</span>'+(x.count>1?'<small>× '+x.count+'</small>':'')+'</span>'+
+        (order?'<span>'+memory+'</span>'+marker(cpu):marker(memory)+'<span>'+cpu+'</span>')+I('right',13),'dxRow',tip(T('Find in Resources','Найти в ресурсах')+' · '+x.name)+' data-dx-name="'+esc(x.name)+'"')
+   }).join('')
+   return head(T('Windows processes','Процессы Windows'),toggle('dxOrder',[T('RAM','ОЗУ'),'CPU'],order),'appWindow')+
+      (body?col([tr('Name'),T('Working set','Рабочий набор'),'CPU',''])+body:'<div class="dxEmpty">'+(order?T('No CPU consumers in this sample','В этом замере нет нагрузки по процессам'):T('Waiting for the process snapshot…','Ожидаем список процессов…'))+'</div>')+
+      '<div class="dxAction"><small class="grow">'+T('Review background activity','Проверить фоновую активность')+'</small>'+btn('optReview:6',tr('Startup'),'action')+btn('optReview:5',tr('Services'),'action')+btn('page:1',tr('Resources')+I('right',12),'action')+'</div>'
+ }
+ function comparison(){
+   const m=modeStatus,t=m.trial||{},c=m.comparison,old=baseline
+   const delta=(p,first,k,cpu=false)=>{
+      if(!valid(p?.[k])||!valid(first?.[k]))return '—'
+      const v=(p[k]-first[k])/(k==='appCpu'?100:1)
+      return (v>0?'+':v<0?'−':'')+Math.abs(v)+(cpu||k==='appCpu'?T(' pp',' п. п.'):' MiB')
+   }
+   const pending=t.active?(t.left?duration(t.left):T('Finishing current work…','Завершаем текущую задачу…')):''
+   const active=t.active?(t.seconds?T('Refresh · ','Обновление · ')+duration(t.seconds):
+    T('Profile · ','Профиль · ')+esc(m.title)):T('Before and after','До и после')
+   let content=''
+   if(c?.checks){
+      const label=slot=>slot.point?'+'+duration(slot.actual??slot.seconds):slot.missed?T('Missed','Пропуск'):c.elapsed>=slot.seconds?T('Sampling…','Замер…'):T('In ','Через ')+duration(slot.seconds-c.elapsed)
+      const row=(name,start,vals,style='')=>'<div class="dxRow '+style+'"><span>'+name+'</span><span>'+start+'</span>'+vals.map(v=>'<span>'+v+'</span>').join('')+'</div>'
+      const currentScope=[['free',T('Available RAM','Доступно ОЗУ')],['vm','WSL'],['pulse',T('Pulse · private','Pulse · частная')],['cpu',T('CPU · PC','CPU · ПК')],['appCpu','CPU · Pulse']]
+      content='<div class="dxTable">'+row(T('Change','Изменение'),T('Before','До'),c.checks.map(slot=>label(slot)),'dxCol')+currentScope.map(([k,label])=>
+        row(label,k==='cpu'?percent(c.start.cpu):k==='appCpu'?load(c.start.appCpu/100):size(c.start[k],true),c.checks.map(x=>delta(x.point,c.start,k,k==='cpu')))).join('')+'</div>'+
+        '<div class="dxNote">'+T('Differences at +30 s and +120 s include other system activity. A missed check stays blank.',
+          'Разница через 30 и 120 секунд учитывает другую активность ПК. Пропущенный замер остаётся пустым.')+'</div>'
+   }
+   const before=old?T('Free RAM · ','Свободно · ')+delta(m,old,'free'):m.measured?T('Available after 30 s · ','Изменение за 30 с · ')+(m.delta>0?'+':'')+m.delta+' MiB':null
+   const sub=t.active?T('Automatic return · ','Автовозврат · ')+pending:(c?T('Compared with the first reading','Относительно первого замера'):before||T('Record a baseline, then check again at 30 and 120 s.','Снимок сейчас и повторный замер через 30 и 120 секунд.'))
+   return '<div class="dxAction">'+I('time',17)+'<div class="grow"><b>'+active+'</b><small>'+sub+'</small></div>'+
+     (t.active?btn('dxUndo',I('back',15)+T('End early','Завершить досрочно'),'action'):'')+
+     btn('baseline',c?T('Measure again','Измерить заново'):old?T('End comparison','Завершить сравнение'):T('Set baseline','Запомнить замер'),'action',present(m)?'':'disabled')+
+     (t.active?'':btn('dxPlan',T('Trial settings','Пробный режим')+I(planOpen?'up':'down',13),'action accent','aria-expanded="'+planOpen+'" aria-controls="dxPlan"'))+(c?ib('dxClear','close',T('Clear comparison','Убрать сравнение')):'')+'</div>'+content
+ }
+ function plans(){
+   const m=modeStatus,rate=m.regular||m.refresh||s.interval,choices=[]
+   for(const pace of [5,10])if(rate<pace)choices.push(['s'+pace,T('Refresh every ','Обновлять раз в ')+duration(pace)])
+   if(!m.temporary)for(let i=0;i<modes.profiles.length;i++)if(i!==modes.active)choices.push(['p'+i,T('Profile · ','Профиль · ')+modeName(i)])
+   if(!choices.some(x=>x[0]===trialChoice))trialChoice=choices[0]?.[0]||''
+   const options=(list,selected)=>list.map(([k,label])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+esc(label)+'</option>').join('')
+   const choice=(key,name,values,value,cl='')=>'<label class="'+cl+'">'+name+'<select id="'+key+'" class="field">'+options(values,value)+'</select></label>'
+   return !choices.length?'<div class="dxEmpty">'+T('A different temporary mode is active.','Уже действует другой временный режим.')+'</div>':
+    '<div class="dxPlan">'+choice('dxChoice',T('Change','Что проверить'),choices,trialChoice,'grow')+
+    choice('dxMinutes',T('Duration','Длительность'),[5,15,30,60].map(n=>[n,duration(n*60)]),trialMinutes)+
+    btn('dxStart',T('Review and start','Проверить и начать'),'action accent')+'</div><div class="dxNote" id="dxPlanSummary">'+previewPlan()+'</div>'
+ }
+ function previewPlan(){
+   const m=modeStatus,rate=m.regular||m.refresh||s.interval
+   const secs=trialMinutes*60,idx=+trialChoice.slice(1)
+   if(trialChoice[0]==='s'){
+     const reduction=100*(1-rate/idx)
+     return duration(rate)+' → '+duration(idx)+' · '+T('About ','Примерно на ')+percent(reduction)+T(' fewer process list refreshes. ',' реже обновляется список процессов. ')+
+       T('The monitoring service, rules and timers keep their cadence. Return to ','Служба мониторинга, правила и таймеры сохраняют частоту. Возврат к ')+duration(rate)+T(' after ',' через ')+duration(secs)+'.'
+   }
+   const next=modes.profiles[idx],current=modes.profiles[modes.active]
+   if(!next||!current)return ''
+   const changes=targets.filter(x=>skipped(current,x)!==skipped(next,x)),skip=changes.filter(x=>skipped(next,x))
+   const entries=changes.map(x=>option(modeIcon(x),modeItemName(x),scopeText(x),modeTag(skipped(next,x)?T('Skip','Пропустить'):T('Keep','Оставить'),true))).join('')
+   return esc(modeName(modes.active))+' → '+esc(modeName(idx))+' · '+esc(modeValue(next))+'<br>'+
+     T('Upcoming launches affected · ','Изменится будущих запусков · ')+changes.length+' · '+T('Skip ','Пропустить ')+skip.length+' · '+T('Restore ','Вернуть ')+(changes.length-skip.length)+'. '+
+     T('Already running processes stay open. Missed launches will not be replayed.','Запущенные процессы продолжат работу. Пропущенные запуски не повторятся.')+
+     (entries?'<details><summary>'+T('Affected items','Что изменится')+'</summary>'+entries+'</details>':'')
+ }
+ function ruleEditor(){
+   const p=draft&&lastRev===modes.rev?draft:modes
+   const field=(title,key,val,min,max)=>option(key==='threshold'?'dimm':'time',title,'',numberBox(key,val,max,title,min))
+   return '<section class="dxRule">'+
+     '<div class="line h wrap">'+[[75,30],[85,60],[92,120]].map(([limit,d],i)=>btn('optPreset:'+i,[T('Early','Заранее'),T('Balanced','Баланс'),T('High load','Высокая нагрузка')][i]+' · '+limit+'% / '+d+T(' s',' с'),'action')).join('')+'</div>'+
+     field(T('RAM threshold, %','Порог ОЗУ, %'),'threshold',p.threshold,50,99)+field(T('Duration, seconds','Длительность, секунд'),'duration',p.duration,10,600)+
+     field(T('Minimum time between alerts, seconds','Пауза между уведомлениями, секунд'),'cooldown',p.cooldown??900,60,3600)+
+     '<div id="policyPreview">'+policyPreview(p.threshold,p.duration,p.cooldown??900)+'</div>'+
+     optionSwitch('bell',T('Notify me','Уведомления'),T('Once per episode, subject to the minimum interval.','Один раз за эпизод с учётом паузы между уведомлениями.'),'modeWarn',p.warn)+
+     optionSwitch('bolt',T('Temporary Eco profile','Временный режим экономии'),T('Resume the previous profile after a drop of 5 points below the threshold. No services are stopped.','Вернуть профиль при снижении на 5 п. п. ниже порога. Службы продолжат работу.'),'modeAuto',p.autoEco)+
+     '<div class="line h"><small class="grow" id="dxDirty"></small>'+btn('dxReset',T('Reset','Сбросить'),'action')+btn('modePolicy',tr('Save'),'action accent')+'</div></section>'
+ }
+ let ruleOpen=false,compareOpen=false,planOpen=false,timingOpen=false
+ function readDraft(){
+   if(!$('#threshold')||!modes)return
+   draft={threshold:$('#threshold').valueAsNumber,duration:$('#duration').valueAsNumber,cooldown:$('#cooldown').valueAsNumber,
+      warn:$('[data-switch="modeWarn"]').checked,autoEco:$('[data-switch="modeAuto"]').checked}
+   lastRev=modes.rev
+   const dirty=Object.entries(draft).some(([k,v])=>v!==(modes[k]??(k==='cooldown'?900:null)))
+   if($('#dxDirty'))$('#dxDirty').textContent=dirty?T('Unsaved changes','Есть несохранённые изменения'):''
+   if(!dirty)draft=null
+ }
+ function dashboard(){
+   if(draft&&modes.rev!==lastRev)draft=null
+   const g=graph(),trial=modeStatus.trial?.active
+   const open=(html,flag)=>flag?html.replace('<details ','<details open '):html
+   return '<div class="dx" id="optSummary" style="--dx:'+colors[scope]+'">'+
+     '<div class="dxScopes" id="dxScopes">'+scopes()+'</div>'+
+     '<section class="dxFrame"><div class="dxPlot"><div class="dxChart">'+
+     '<div id="dxLegend" class="dxTitle">'+g.legend+'</div>'+
+     '<div id="dxGraph" tabindex="0" role="slider" aria-label="'+esc(T('Inspect samples with arrow keys','Просмотр замеров стрелками'))+'" aria-valuemin="0" aria-valuenow="0" aria-valuemax="'+Math.max(0,rows().length-1)+'"><div id="dxPath">'+g.graph+'</div><span class="dxProbe" id="dxProbe" hidden></span></div>'+
+     '<div class="dxAxis" id="dxAxis">'+g.axis+'</div></div>'+
+     '<div class="dxAdvice" id="dxAdvice">'+advice()+'</div></div>'+
+     '<div id="dxFacts" class="dxStat">'+factsPanel()+'</div></section>'+
+     '<section class="dxFrame dxTable" id="dxTable">'+table()+'</section>'+
+     '<section class="dxFrame dxTest"><div id="dxCompare">'+comparison()+'</div><div id="dxPlan" '+(planOpen&&!trial?'':'hidden')+'>'+plans()+'</div></section>'+
+     open(section('dxPolicy',T('Memory pressure rule','Условие нагрузки на память'),'bell',ruleEditor(),
+       '≥ '+modes.threshold+'% · '+duration(modes.duration)+' · '+(modes.warn||modes.autoEco?tr('Enabled'):tr('Disabled'))),ruleOpen)+
+     open(section('dxProfiles',T('Compare profiles','Сравнение профилей'),'copies',profileComparison(),esc(modeName(modes.active))),compareOpen)+'</div>'
+ }
+ R.addEventListener('toggle',e=>{
+   if(!e.target.isConnected)return
+   if(e.target.id==='dxPolicy'){ruleOpen=e.target.open;if(ruleOpen){readDraft();updatePolicyPreview()}}
+   if(e.target.id==='dxProfiles')compareOpen=e.target.open
+   if(e.target.id==='dxTiming')timingOpen=e.target.open
+ },true)
+ function refresh(){
+   const box=$('#optSummary')
+   if(!box||!modes||s.page!==9||optimizerTab!==0)return
+   const g=graph(),active=modeStatus.trial?.active
+   box.style.setProperty('--dx',colors[scope])
+   update('dxScopes',scopes());update('dxLegend',g.legend)
+   update('dxPath',g.graph);update('dxAxis',g.axis)
+   update('dxFacts',factsPanel());update('dxAdvice',advice())
+   // Keep the intended click target still when ranks change. Continue
+   // updating values on a stationary row or inside the timing disclosure.
+   const stay=held&&$('#dxTable button.dxRow:is(:hover,:focus-within)')
+   const index=stay&&Number(stay.dataset.a.split(':')[1])
+   const same=!stay||scope===2||(scope===0?
+     stay.dataset.dxName===(order?modeStatus.cpuTop:modeStatus.top)?.[index]?.name:
+     [...$('#dxTable').querySelectorAll('button.dxGuest')].map(b=>+b.dataset.a.split(':')[1]).join(',')===
+       machines.map((_,i)=>i).sort((a,b)=>Number(machines[b].running)-Number(machines[a].running)).join(','))
+   if(same)update('dxTable',table())
+   update('dxCompare',comparison())
+   if(active)planOpen=false
+   const area=$('#dxPlan')
+   area.hidden=!planOpen||active
+   if(planOpen&&!area.matches(':focus-within')&&!area.matches(':hover'))update('dxPlan',plans())
+   if(probe!==null)track(null,0,true)
+   if($('#dxPolicy')?.open)updatePolicyPreview()
+   held=true
+ }
+ let ticker
+ function showTimer(){
+   clearTimeout(ticker)
+   const el=$('#dxRunning'),t=modeStatus.trial
+   if(!el)return
+   if(t?.active&&!document.hidden)ticker=setTimeout(showTimer,1000)
+   el.hidden=!t?.active
+   if(t?.active)el.textContent=clock(Math.max(0,t.left-Math.floor((performance.now()-liveAt)/1000)))
+ }
+ document.addEventListener('visibilitychange',showTimer)
+ function received(){
+   liveAt=performance.now();showTimer()
+   if(modeStatus.comparison)baseline=null
+   refresh()
+ }
+ function field(e){
+   if(['dxChoice','dxMinutes'].includes(e.target.id)){
+     trialChoice=$('#dxChoice').value;trialMinutes=+$('#dxMinutes').value
+     update('dxPlanSummary',previewPlan());return true
+   }
+   if(e.target.matches('[data-switch="modeWarn"],[data-switch="modeAuto"]')){readDraft();return true}
+   return false
+ }
+ function handleDx(k,i,e){
+   if(k==='dxRules'){
+      $('#dxPolicy').open=true;$('#dxPolicy').scrollIntoView({block:'start'});$('#threshold').focus({preventScroll:true});return
+   }
+   if(k==='dxTimer'){
+     openPage(9);render();$('#dxCompare')?.scrollIntoView({block:'center'});return
+   }
+   if(k==='dxScope'){
+     scope=i;probe=null;track(null);held=false;refresh();sendView();return
+   }
+   if(k==='dxMetric'){pulseMetric=i;track(null);refresh();return}
+   if(k==='dxRange'){span=[60,300,900][i];track(null);refresh();return}
+   if(k==='dxOrder'){order=i;held=false;refresh();return}
+   if(k==='dxPlan'){
+      const fromAdvice=!!e?.target?.closest('.dxAdvice')
+      planOpen=fromAdvice||!planOpen
+      if(fromAdvice)trialChoice=''
+      refresh()
+      if(planOpen){$('#dxPlan')?.scrollIntoView({block:'nearest'});$('#dxChoice')?.focus({preventScroll:true})}
+      return
+   }
+   if(k==='dxStart'){
+     const choice=$('#dxChoice')?.value
+     if(!choice)return
+     const n=+choice.slice(1)
+     modeRequest('trial',{index:choice[0]==='p'?n:-1,pace:choice[0]==='s'?n:0,minutes:+$('#dxMinutes').value,serial:modeStatus.trial?.serial??0});return
+   }
+   if(k==='dxClear'){modeRequest('clearComparison');return}
+   if(k==='dxUndo'){modeRequest('undoTrial',{serial:modeStatus.trial?.serial});return}
+   if(k==='baseline'){
+     if('comparison' in modeStatus)modeRequest('compare')
+     else{baseline=baseline?null:{...modeStatus};refresh()}
+     return
+   }
+   if(k==='optProcess'||k==='dxCpu'){
+      const name=e?.target?.closest('[data-dx-name]')?.dataset.dxName||(k==='dxCpu'?modeStatus.cpuTop:modeStatus.top)?.[i]?.name
+      if(!name)return
+      pickedProcesses.clear();procAnchor='';query=name;s.filters={};s.page=1;render();return
+   }
+   if(k==='dxReset'){
+      draft=null;$('#dxPolicy .dxRule').outerHTML=ruleEditor()
+      localize($('#dxPolicy'));return
+   }
+ }
+ return {dashboard,refresh,received,readDraft,field,handle:handleDx,showTimer,scope:()=>scope,rows,
+    size,duration,valid,toggle,update}
+})()
 function profileComparison(){
  const current=modes.profiles[modes.active]
  return optionGroup(T('Compare startup profiles','Сравнить профили запуска'),modes.profiles.map((profile,i)=>{
@@ -6941,31 +7686,46 @@ function profileComparison(){
  }).join(''))
 }
 function peakDetails(x,when){
- const info=['RAM '+x[2]+'%','CPU '+x[1]+'%','WSL '+x[3]+' MiB',tr('Network')+' '+(x[4]>=1024?(x[4]/1024).toFixed(1)+' MiB/s':x[4]+' KiB/s')]
+ const info=['RAM '+x[2]+'%','CPU '+x[1]+'%','WSL '+formatInsight(x[3],3),tr('Network')+' '+formatInsight(x[4],4)]
  const leaders=[x[6]?x[6]+' · '+x[7]+' MiB':'',x[8]?x[8]+' · CPU '+x[9]+'%':''].filter(Boolean)
  return '<div class="peakDetail"><b>'+esc(when(x[0])+' · '+x[5])+'</b><br>'+esc(info.join('  /  '))+'<br><small>'+esc(leaders.join('  /  '))+'</small></div>'
 }
-function optimizerSummary(){
- const m=modeStatus
- return '<div class="h wrap line">'+I('resources',23)+'<div class="grow"><h2>'+esc(m.memory>=0?m.memory+'%':'—')+' · '+tr('Memory')+'</h2><small>'+esc(m.free??'—')+T(' MiB free',' МиБ свободно')+' · '+esc(m.title)+'</small></div>'+
- (m.alarm?btn('modeLater',T('Snooze 15 min','Отложить на 15 мин'),'action'):'')+btn('modeApply:'+(m.temporary?m.returnTo:m.active===4?modes.previous:4),m.temporary||m.active===4?T('Revert','Вернуть'):T('Preview Eco','Сравнить с Эко'),'action')+'</div>'+
- livePressure(m)+
- (m.top?.length?'<div class="topList">'+m.top.map((x,i)=>btn('optProcess:'+i,'<span class="grow cut">'+esc(x.name)+'</span><small>'+x.ram+' MiB</small>'+I('right',13),'h',tip(T('Find in Resources','Найти в ресурсах')+' · '+x.name))).join('')+'</div>':'')+
- '<div class="tile-caption">'+(m.measuring?T('Measuring available memory for 30 seconds…','Измеряем доступную память в течение 30 секунд…'):m.measured?T('Change in available RAM after 30 seconds','Изменение свободной ОЗУ за 30 секунд')+' · '+(m.delta>0?'+':'')+m.delta+' MiB':T('A profile affects future launches. Reclaiming memory from running apps requires a separate action.','Профиль влияет на будущие запуски. Чтобы освободить занятую память, требуется отдельное действие.'))+'</div>'
+function formatInsight(v,k=insightMetric){
+ return v==null?'—':k===3?dx.size(v,true):k===4?v>=1024?Number((v/1024).toFixed(1))+' MiB/s':v+' KiB/s':v+'%'
 }
-let optimizerTab=0,insightRange=0,insights=null
 function timelineGraph(rows,now,span){
- const bins=Array.from({length:60},()=>null)
- for(const x of rows){
-   const b=Math.min(59,Math.floor((x[0]-now+span)*60/span))
-   if(b>=0&&(!bins[b]||bins[b][2]<x[2]))bins[b]=x
+ const bins=Array.from({length:60},()=>null),key=insightMetric
+ const series=rows.filter(x=>dx.valid(x[key]))
+ for(const x of series){
+   const b=Math.min(59,Math.floor((x[0]-now+span-1)*60/span))
+   if(b>=0&&(!bins[b]||bins[b][key]<=x[key]))bins[b]=x
  }
  const when=t=>new Date(t*60000).toLocaleString(s.lang?'ru-RU':'en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
  buckets=bins
- const chosen=bins.find(x=>x&&x[0]===pickedMinute)||bins.filter(Boolean).reduce((a,b)=>a[2]>=b[2]?a:b)
- const bars=bins.map((x,n)=>x?'<g data-a="peak:'+n+'" class="'+(x===chosen?'picked':'')+'"><title>'+esc(when(x[0]))+' · '+x[5].replace(/[<>&]/g,'')+' · RAM '+x[2]+'% · CPU '+x[1]+'%</title><rect class="hit" x="'+(10*n)+'" width="10" height="100" fill="transparent"/><rect x="'+(10*n+1)+'" width="8" y="'+(100-x[2])+'" height="'+x[2]+'" rx="1" fill="#b39bff66"/><rect x="'+(10*n+1)+'" width="8" y="'+(99-x[1])+'" height="2" rx="1" fill="#52c9f3"/></g>':'').join('')
- return '<div class="historyPlot"><div class="h">'+dot('#b39bff')+tr('Memory')+' · '+T('peak','пик')+'  '+dot('#52c9f3')+'CPU · '+T('at peak memory','при пике памяти')+'</div><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path d="M0 25H600 M0 50H600 M0 75H600 M0 99H600" stroke="#ffffff16" stroke-width="1"/>'+bars+'</svg><div class="h"><small>'+esc(when(now-span))+'</small><small class="push">'+esc(when(now))+'</small></div>'+peakDetails(chosen,when)+'</div>'
+ const metrics=[tr('Memory'),'CPU','WSL',tr('Network')],idx=[2,1,3,4].indexOf(key),color=['#c2a5ff','#65cafa','#60d4a0','#f4bd6d'][idx]
+ const toggle=dx.toggle('insightMetric',metrics,idx)
+ const hint=rows.some(x=>x[0]<=now-120)?T('Older than 2 hours · one sample at peak RAM per half hour. Peaks of other metrics can be missing.','Старше 2 часов · один замер при пике ОЗУ за полчаса. Пики других показателей могли не сохраниться.'):
+    T('One sample per minute. Blank intervals have no observations.','Замеры раз в минуту. Пустые интервалы означают отсутствие данных.')
+ if(!series.length)return '<div class="historyPlot">'+toggle+'<div class="dxEmpty">'+T('No readings for this metric','Нет измерений этого показателя')+'</div><small>'+hint+'</small></div>'
+ const sorted=series.map(x=>x[key]).sort((a,b)=>a-b),mid=Math.floor(sorted.length/2),max=sorted.at(-1),ceiling=key<=2?100:Math.max(1,max)
+ const median=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2
+ const chosen=bins.find(x=>x&&x[0]===pickedMinute)||bins.filter(Boolean).reduce((a,b)=>a[key]>b[key]?a:b)
+ const bars=bins.map((x,n)=>{
+   if(!x)return ''
+   const title=when(x[0])+' · '+x[5]+' · '+metrics[idx]+' '+formatInsight(x[key])
+   const y=Math.min(98,Number((100-100*x[key]/ceiling).toFixed(2)))
+   return '<g data-a="peak:'+n+'" role="button" tabindex="0" aria-label="'+esc(title)+'" aria-pressed="'+(x===chosen)+'" class="'+(x===chosen?'picked':'')+'"><title>'+esc(title)+'</title><rect class="hit" x="'+(10*n)+'" width="10" height="100" fill="transparent"/><rect x="'+(10*n+1)+'" width="8" y="'+y+'" height="'+(100-y)+'" rx="1" fill="'+color+'" opacity="'+(x===chosen?1:.6)+'"/></g>'
+ }).join('')
+ const info=T('Peak ','Пик ')+formatInsight(max)+' · '+T('Median ','Медиана ')+formatInsight(median)+' · '+T('Samples ','Замеров ')+sorted.length
+ return '<div class="historyPlot"><div class="h wrap">'+toggle+'<small class="push">'+info+'</small></div><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path d="M0 25H600 M0 50H600 M0 75H600 M0 99H600" stroke="#ffffff16" stroke-width="1"/>'+bars+'</svg><div class="h"><small>'+esc(when(now-span))+'</small><small class="push">'+esc(when(now))+'</small></div>'+peakDetails(chosen,when)+'<small>'+hint+'</small></div>'
 }
+R.addEventListener('keydown',e=>{
+ const item=e.target.closest('.historyPlot g[data-a]')
+ if(!item||!['Enter',' '].includes(e.key))return
+ e.preventDefault();e.stopPropagation()
+ const key=item.dataset.a
+ handle(key,e);$('.historyPlot g[data-a="'+key+'"]')?.focus({preventScroll:true})
+})
 function insightPage(){
  if(!insights)return ''
  const span=[60,1440,10080,43200][insightRange],now=insights.now,rows=insights.samples.filter(x=>x[0]>now-span)
@@ -6975,40 +7735,46 @@ function insightPage(){
  if(!rows.length)return optionGroup(tr('History'),meta+actions+option('time',T('No samples in this period','Нет данных за этот период'),T('Collection starts after you enable it.','Сбор начнётся после включения.')))
  const groups=new Map(),apps=new Map()
  for(const x of rows){
-   const g=groups.get(x[5])||{n:0,ram:0,cpu:0,vm:0,net:0}
-   g.n++;g.ram=Math.max(x[2],g.ram);g.cpu=Math.max(x[1],g.cpu);g.vm=Math.max(x[3],g.vm);g.net=Math.max(x[4],g.net);groups.set(x[5],g)
+   const g=groups.get(x[5])||{n:0,ram:0,cpu:0,vm:null,net:null}
+   g.n++;g.ram=Math.max(x[2],g.ram);g.cpu=Math.max(x[1],g.cpu);if(x[3]!=null)g.vm=Math.max(x[3],g.vm);if(x[4]!=null)g.net=Math.max(x[4],g.net);groups.set(x[5],g)
    for(const [name,v,kind] of [[x[6],x[7],'ram'],[x[8],x[9],'cpu']]){
      if(!name)continue
      const item=apps.get(name)||{ram:0,cpu:0}
      item[kind]=Math.max(item[kind],v);apps.set(name,item)
    }
  }
- const profiles=Array.from(groups,([name,g])=>option('copies',name,g.n+T(' samples',' замеров')+' · WSL '+g.vm+' MiB · '+tr('Network')+' '+g.net+' KiB/s',modeTag('RAM '+g.ram+'% · CPU '+g.cpu+'%',false))).join('')
+ const profiles=Array.from(groups,([name,g])=>option('copies',name,g.n+T(' samples',' замеров')+' · WSL '+formatInsight(g.vm,3)+' · '+tr('Network')+' '+formatInsight(g.net,4),modeTag('RAM '+g.ram+'% · CPU '+g.cpu+'%',false))).join('')
  const top=[...apps].sort((a,b)=>b[1].ram-a[1].ram||b[1].cpu-a[1].cpu).slice(0,8).map(([name,v])=>option('appWindow',name,'',modeTag([v.ram?v.ram+' MiB':'',v.cpu?'CPU '+v.cpu+'%':''].filter(Boolean).join(' · '),false))).join('')
  return optionGroup(tr('History'),meta+actions+timelineGraph(rows,now,span))+optionGroup(T('Observed peaks by profile','Зарегистрированные пики по профилям'),profiles)+(top?optionGroup(T('Leading processes at sample time','Лидеры по ресурсам на момент замера'),top):'')
 }
-// Match modes::PressureWindow. Count qualifying episodes, never actions or notifications.
-function pressureReplay(points,limit,seconds){
- let previous=null,start=null,high=false,count=0,longest=0
+// The same pressure window as diagnosis::project. Local drafts can be
+// edited offline without writing preferences or sending slider changes.
+function pressureReplay(points,limit,seconds,cooldown=900){
+ let previous=null,start=null,high=false,count=0,longest=0,eligible=0,nextReady=Infinity,gaps=0,ok=false
  const paths=[],marks=[]
  for(const [age,ram] of points){
-   if(previous===null||previous-age>15000||ram<0){
-     start=null;high=false;paths.push([])
-   }
-   if(ram<0){previous=null;continue}
-   previous=age
+   if(previous!==null&&age>=previous)continue
+   const missing=!dx.valid(ram)||ram>100,breakHere=previous!==null&&previous-age>15000
+   if(breakHere||missing&&ok)gaps++
+   if(previous===null||breakHere||missing||!ok){start=null;high=false;paths.push([])}
+   previous=age;ok=!missing
+   if(missing)continue
    paths.at(-1).push([age,ram])
-   if(ram<limit){start=null;if(ram<limit-4)high=false;continue}
+   if(ram<limit){start=null;if(ram<=limit-5)high=false;continue}
    start??=age
    longest=Math.max(longest,start-age)
-   if(!high&&start-age>=1000*seconds){high=true;count++;marks.push([age,ram])}
+   if(!high&&start-age>=1000*seconds){
+      high=true;count++;marks.push([age,ram])
+      if(age<=nextReady){eligible++;nextReady=age-1000*cooldown}
+   }
  }
- return {count,longest:Math.floor(longest/1000),paths:paths.filter(row=>row.length),marks}
+ return {count,eligible,gaps,longest:Math.floor(longest/1000),paths:paths.filter(row=>row.length),marks}
 }
-function policyPreview(limit,seconds){
+function policyPreview(limit,seconds,cooldown=900){
  if(!Number.isInteger(limit)||!Number.isInteger(seconds)||limit<50||limit>99||seconds<10||seconds>600)
    return T('Use 50–99% and 10–600 seconds','Укажите 50–99% и 10–600 секунд')
- const {paths,marks,count,longest}=pressureReplay(modeStatus.recentRam||[],limit,seconds)
+ if(!Number.isInteger(cooldown)||cooldown<60||cooldown>3600)return T('Use a minimum interval of 60–3600 s','Укажите паузу 60–3600 с')
+ const {paths,marks,count,longest,eligible,gaps}=pressureReplay(dx.rows(),limit,seconds,cooldown)
  const title=T('Rule preview · RAM','Проверка условия · ОЗУ')
  if(!paths.length)return title+' · '+T('Collecting samples…','Собираем замеры…')
  const samples=paths.flat().map(point=>point[1]),peak=Math.max(...samples)
@@ -7023,14 +7789,15 @@ function policyPreview(limit,seconds){
  const unit=T(' s',' с'),time=span<60000?Math.floor(span/1000)+unit:Math.floor(span/60000)+T(' min ',' мин ')+Math.floor(span/1000%60)+unit
  const result=paths.every(row=>row[0][0]-row.at(-1)[0]<seconds*1000)?T('Insufficient continuous data','Мало непрерывных замеров'):T('Episodes · ','Эпизодов · ')+count
  return '<div class="optRow"><b>'+title+' · '+T('Peak ','Пик ')+peak+'%</b><span style="color:#f6bf68">≥ '+limit+'% · '+seconds+unit+'</span></div>'+graph+
-   '<div class="optRow"><span>'+T('Last ','За ')+time+' · '+T('longest above threshold ','максимум подряд ')+longest+unit+'</span><b data-episodes="'+count+'">'+result+'</b></div>'+
+   '<div class="optRow"><span>'+T('Last ','За ')+time+' · '+T('longest above threshold ','максимум подряд ')+longest+unit+'</span><b data-episodes="'+count+'" data-eligible="'+eligible+'" data-gaps="'+gaps+'" data-longest="'+longest+'">'+result+'</b></div>'+
+   '<small>'+T('Eligible alerts · ','Возможные уведомления · ')+eligible+' · '+T('Skipped by cooldown · ','Пропущено из-за паузы · ')+(count-eligible)+' · '+T('Gaps · ','Разрывы · ')+gaps+'</small>'+
    '<small>'+T('Up to 15 min in memory. Preview only. A new episode requires a fall to ','До 15 мин в памяти. Без запуска действий. Для нового эпизода требуется спад до ')+(limit-5)+T('% or less.','% или ниже.')+'</small>'
 }
 function updatePolicyPreview(){
  const panel=$('#policyPreview')
- if(panel)panel.innerHTML=policyPreview($('#threshold').valueAsNumber,$('#duration').valueAsNumber)
+ if(panel){dx.readDraft();dx.update('policyPreview',policyPreview($('#threshold').valueAsNumber,$('#duration').valueAsNumber,$('#cooldown').valueAsNumber))}
 }
-document.addEventListener('input',e=>{if(e.target.matches('#threshold,#duration'))updatePolicyPreview()})
+document.addEventListener('input',e=>{if(e.target.matches('#threshold,#duration,#cooldown'))updatePolicyPreview()})
 function openPage(page){
  // The tray and older shortcuts still address the profiles view as page 8.
  if(page===8||page===9)optimizerTab=page===8?2:0
@@ -7038,27 +7805,11 @@ function openPage(page){
 }
 function optimizer(){
  const tab=(id,icon,label)=>btn('insight:'+id,I(icon,15)+tr(label),optimizerTab===id?'current':'','aria-pressed="'+(optimizerTab===id)+'"')
- const tabs='<div class="subnav optimizerNav">'+tab(0,'bolt','Optimizer')+tab(2,'copies','Profiles')+tab(1,'time','History')+'</div>'
+ const tabs='<div class="subnav optimizerNav">'+tab(0,'resources',T('Diagnostics','Диагностика'))+tab(2,'copies','Profiles')+tab(1,'time','History')+'</div>'
  if(optimizerTab===2)return tabs+modePage()
  if(optimizerTab===1)return tabs+'<div class="about">'+insightPage()+'</div>'
  if(!modes)return tabs
- const field=(title,key,val,max)=>option('time',title,'',numberBox(key,val,max,title,key==='threshold'?50:10))
- return tabs+'<div class="about">'+optionGroup(T('Memory pressure','Нагрузка на память'),'<div id="optSummary">'+optimizerSummary()+'</div>')+
- optionGroup(T('Actions','Действия'),option('resources',tr('Resources'),T('Review processes before taking action.','Проверьте потребителей ресурсов перед изменениями.'),btn('page:1',tr('Resources'),'action'))+
- option('shield',T('Windows background activity','Фоновая активность Windows'),adminState.active?T('Administrator mode is on. Review each change before applying it.','Включён режим администратора. Подтвердите каждое изменение.'):T('Check enabled startup entries or running services. Use the shield for administrator access.','Проверьте автозапуск и работающие службы. Для прав администратора нажмите щит.'),
- '<div class="h wrap">'+btn('optReview:6',tr('Startup'),'action')+btn('optReview:5',tr('Services'),'action')+'</div>')+
- machines.map((m,i)=>{
-    const x=targets.find(t=>t.kind==='machine'&&t.name===m.name)
-    if(!x||!m.running)return ''
-    return option('wsl',m.name,modeLocked(modes,x)?T('Protected by profile or required units','Защищён профилем или обязательными службами'):T('Stop only after reviewing active sessions','Перед остановкой проверьте активные сеансы'),modeLocked(modes,x)?I('lock'):btn('power:'+i,tr('Stop'),'action'))
- }).join(''))+
- optionGroup(T('Sustained pressure','Длительная нагрузка'),
- '<div class="line h wrap">'+[[75,30],[85,60],[92,120]].map(([limit,d],i)=>btn('optPreset:'+i,[T('Early','Заранее'),T('Balanced','Баланс'),T('High load','Высокая нагрузка')][i]+' · '+limit+'% / '+d+T(' s',' с'),'action')).join('')+'</div>'+
- field(T('RAM threshold, %','Порог ОЗУ, %'),'threshold',modes.threshold,99)+field(T('Duration, seconds','Длительность, секунд'),'duration',modes.duration,600)+
- '<div id="policyPreview">'+policyPreview(modes.threshold,modes.duration)+'</div>'+
- optionSwitch('bell',T('Notify me','Уведомления'),T('At most once every 15 minutes.','Не чаще одного раза в 15 минут.'),'modeWarn',modes.warn)+
- optionSwitch('bolt',T('Temporary Eco profile','Временный режим экономии'),T('Return automatically when memory use falls 5 points below the threshold. No services are stopped.','Вернуть профиль при снижении на 5 п. п. ниже порога. Службы продолжат работу.'),'modeAuto',modes.autoEco)+
- '<div class="line h"><span class="grow"></span>'+btn('modePolicy',tr('Save'),'action accent')+'</div>')+profileComparison()+'</div>'
+ return tabs+dx.dashboard()
 }
 function modeMessage(j){
  if(j.modes){
@@ -7068,21 +7819,34 @@ function modeMessage(j){
  }
  if(j.modeStatus){
     const changedMode=modeStatus.temporary!==j.modeStatus.temporary||modeStatus.returnTo!==j.modeStatus.returnTo
-    modeStatus=j.modeStatus
-    const t=Date.now()
-    trend=trend.filter(x=>x.t>t-180000)
-    if(modeStatus.memory>=0&&t-(trend.at(-1)?.t||0)>500)trend.push({t,memory:modeStatus.memory,cpu:modeStatus.cpu})
+    if(s.freeze&&s.page===9&&optimizerTab===0&&modeStatus.series){
+       // A frozen graph must not hide a trial ending or a user-initiated undo.
+       for(const key of ['trial','comparison','active','title','rev','temporary','returnTo','effective','regular','refresh','alarm'])
+         if(key in j.modeStatus)modeStatus[key]=j.modeStatus[key]
+    }else modeStatus=j.modeStatus
     if(changedMode&&s.page===9&&optimizerTab===2)repaint(true)
-    updatePolicyPreview()
-    if($('#optSummary')){$('#optSummary').innerHTML=optimizerSummary();localize($('#optSummary'))}
+    dx.received()
     if($('#liveMode'))$('#liveMode').textContent=modeStatus.title
-    if($('#speedLabel'))$('#speedLabel').textContent=(modeStatus.refresh||s.interval)+T(' s',' с')
+    if($('#speedLabel'))$('#speedLabel').textContent=(modeStatus.trial?.active?modeStatus.effective:modeStatus.refresh||s.interval)+T(' s',' с')
  }
 }
 const content=()=>[overview,resources,centerPage,automations,settings,serviceWindow,startupApps,about,modePage,optimizer][s.page]()
 function footer(){
- return '<span class="h">'+dot(s.freeze?'var(--warn)':'var(--good)')+(s.freeze?'Paused':s.running.filter(Boolean).length+' / '+dist.length+' WSL')+'</span><span class="sep"></span><span>WSL Pulse '+esc(appVersion)+'</span><button id="liveMode" data-a="optProfiles">'+esc(modeStatus.title)+'</button><span class="push"></span><span class="compact-hide" id="sortnote">'+(hover?'Sorting paused':'')+'</span><span class="sep"></span>'+btn('speed',I('time',13)+'<span id="speedLabel">'+(modeStatus.refresh||s.interval)+T(' s',' с')+'</span>'+I('down',12),'muted',tip('Refresh interval'))+ib('pause',s.freeze?'play':'pause',s.freeze?'Resume':'Pause updates','',14)
+ return '<span class="h">'+dot(s.freeze?'var(--warn)':'var(--good)')+(s.freeze?'Paused':s.running.filter(Boolean).length+' / '+dist.length+' WSL')+'</span><span class="sep"></span><span>WSL Pulse '+esc(appVersion)+'</span><button id="liveMode" data-a="optProfiles">'+esc(modeStatus.title)+'</button><button id="dxRunning" data-a="dxTimer" '+tip(T('Temporary settings','Временные настройки'))+(modeStatus.trial?.active?'':' hidden')+'></button><span class="push"></span><span class="compact-hide" id="sortnote">'+(hover?'Sorting paused':'')+'</span><span class="sep"></span>'+btn('speed',I('time',13)+'<span id="speedLabel">'+(modeStatus.trial?.active?modeStatus.effective:modeStatus.refresh||s.interval)+T(' s',' с')+'</span>'+I('down',12),'muted',tip('Refresh interval'))+ib('pause',s.freeze?'play':'pause',s.freeze?'Resume':'Pause updates','',14)
 }
+function releaseGuestRows(){
+ let released=false
+ for(const guest of linux.values()){
+    const list=guest.procs
+    if(!list)continue
+    const top=list.reduce((best,p)=>num(p.mem)&&(!best||p.mem>best.mem)?p:best,null)
+    guest.totals={mem:sum(list,'mem'),cpu:sum(list,'cpu'),count:list.length,
+       leader:top?{mem:top.mem,exe:top.exe}:null}
+    guest.brief=true;delete guest.procs;released=true
+ }
+ return released
+}
+let hasDetailedView=false
 function render(){
  if(s.page!==0){homeDraft=null;dragWidget=''}
  R.style.setProperty('--row',[28,34,42][s.density]+'px')
@@ -7090,9 +7854,22 @@ function render(){
  hover=false
  processesPending=false;drawnProcesses.clear()
  const p=s.page
- if(p!==1){processView=[];observed.clear();fresh.clear()}
+ if(p!==5){displayed=[];servicePending=false}
+ if(p!==6){listedApps=[];treeRows=[];treePending=false}
+ const detail=p===1||p===2
+ const trimmed=hasDetailedView&&!detail&&!s.freeze&&releaseGuestRows()
+ if(!s.freeze)hasDetailedView=detail
+ if(p!==1){
+    processView=[];observed.clear();fresh.clear()
+    // A user pause intentionally keeps the current snapshot. Otherwise drop
+    // old rows, artwork and miniature charts as soon as the tab is left.
+    if(!s.freeze&&(trimmed||processState||winRows.length||series.size||liveIcons.size)){
+       processState=0;winRows=[];liveIcons.clear();series.clear();pickedProcesses.clear();procAnchor=''
+       rebuild()
+    }
+ }
  R.innerHTML='<header class="top"><div class="brand h">'+logo('pulse',24)+'<b>WSL Pulse</b></div>'+(p===1?'<label class="search h">'+I('search',15)+'<input type="search" aria-label="Search processes" placeholder="Search name, PID or service" value="'+esc(query)+'"></label>':tableHeader(p))+'<div class="frame">'+btn('urgent:both',I('emergency',17),'hotStop',tip(T('Force stop WSL and Docker · Shift+click for WSL only','Завершить WSL и Docker · Shift + ЛКМ — только WSL')))+adminButton()+btn('frame:pin',I('pin',17),'',tip('Always on top')+' aria-pressed="'+windowPinned+'"')+[['min','Minimize'],['max','Maximize or restore'],['close','Close']].map(([k,t])=>btn('frame:'+k,I(k,16),'',tip(t))).join('')+'</div></header><nav class="h nav">'+[0,2,1,5,6,3,9,4,7].map(i=>(i===4?'<span class="sep"></span>':'')+ib('page:'+i,icons[i],pages[i],i===p?'current':'',19)).join('')+'<span class="push"></span><span class="multiTools"></span>'+(p===1?ib('peOpen','time',eventTitleText())+ib('heat','bolt',T('Resource heatmap','Тепловая карта нагрузки'),s.heat)+'<span class="sep"></span>'+ib('tree','tree','Group processes',s.tree)+ib('flat','list','Flat list',!s.tree)+'<span class="sep"></span>'+ib('panel','panel','Details pane',s.panel):tableTools(p))+'</nav><div id="main">'+content()+'</div><footer class="h status">'+footer()+'</footer><div id="overlay"></div><div id="notice" role="status"></div>'
- localize(R);markActivity();sendView();labVisit();wbBoot();bpBoot();drawSelection()
+ localize(R);dx.showTimer();markActivity();sendView();labVisit();wbBoot();bpBoot();drawSelection()
  if(studioReturn&&[5,6].includes(s.page))$('.nav').insertAdjacentHTML('beforeend',btn('studioHome',I('back',15)+T('Back to board','К доске'),'action'))
  hover=!!$('.list')?.matches(':hover')
  if(hover&&$('#sortnote'))$('#sortnote').textContent=tr('Sorting paused')
@@ -7178,6 +7955,21 @@ function profileStamp(){
  const m=machines[s.d]
  return JSON.stringify([s.login,s.pulse,s.profileName,hasProfile,report,m?.name,m?.running,m?.managed,m?.linked,m?.keep,m?.start,m?.boot,m?.revision,m?.paused])
 }
+// The dictionary is bounded by the current list. It never keeps closed apps.
+let liveIcons=new Map(),processState=0
+function receiveProcesses(data){
+ processState=1
+ const incoming=data.icons||{},previous=data.iconDelta?liveIcons:null
+ const icons=new Map()
+ winRows=data.rows.map(item=>{
+    const path=item.path
+    const png=path&&(Object.hasOwn(incoming,path)?incoming[path]:previous?.get(path))
+    if(!png)return item
+    icons.set(path,png)
+    return {...item,png}
+ })
+ liveIcons=icons
+}
 function configure(c){
  stopPrefs={confirm:c.confirmEmergency!==false,manual:c.manualStop!==false,logical:c.logical||1,stopping:!!c.stopping}
  const wasRunning=s.running,wasService=serviceJob;serviceJob=c.serviceJob||null
@@ -7202,13 +7994,22 @@ function configure(c){
  const startupChanged=JSON.stringify(startup)!==JSON.stringify(c.startup||[])||s.pulse!==c.pulse
  startup=c.startup||[]
  const old=machines.map(x=>x.name).join('|'),prev=raw(s.d),oldRules=JSON.stringify(s.rules)
+ const guestAccess=new Map(machines.map(m=>[m.name,guestReadable(m)]))
  if(c.known){
  machines=c.machines;dist=machines.map(m=>esc(m.name));ds=machines.map(m=>iconFor(m.name));did=machines.map((_,i)=>'d'+i)
+ for(const name of linux.keys())if(!machines.some(m=>m.name===name)){linux.delete(name);trajectory.delete(name)}
  s.d=Math.max(0,machines.findIndex(m=>m.name===(prev||c.selected)))
  s.running=machines.map(m=>m.running);s.keep=machines.map(m=>m.keep);s.autostart=machines.map(m=>m.start)
- for(const m of machines)if(!m.running){
-    if(observed.has(m.name))observeProcesses(m.name,true)
+ for(const m of machines){
+    if(guestReadable(m)){
+       // The next sample after a hold is a fresh baseline, not a series
+       // of arrivals and exits for the whole time the guest was off limits.
+       if(guestAccess.get(m.name)===false)observed.delete(m.name)
+       continue
+    }
     linux.delete(m.name);trajectory.delete(m.name)
+    if(m.running)continue
+    if(observed.has(m.name))observeProcesses(m.name,true)
     for(const tab of fileTabs.get(m.name)?.all||[]){
        tab.pages.clear();tab.requested='';tab.queue=[];tab.open=new Set([tab.anchor]);tab.pane='tree'
     }
@@ -7241,14 +8042,40 @@ function configure(c){
     }else render()
     return
  }
- if(s.page===1&&s.running.some((on,i)=>on!==wasRunning[i]))repaint()
+ const guestChanged=machines.some((m,i)=>m.running!==wasRunning[i]||guestReadable(m)!==guestAccess.get(m.name))
+ if(guestChanged){
+    if(s.page===1)repaint()
+    if(s.page===5&&scope)refreshRows()
+    if(s.page===9&&dx.scope()===1)dx.refresh()
+ }
  if(s.page===6&&startupChanged){refreshApps();post('sources')}
  else if(s.page===6&&(flowChanged||previousStartup!==JSON.stringify(machines)))refreshApps()
  const preserveTiles=s.page===4&&category===4&&!layoutChanged&&!langChanged
  if((s.page===4&&!preserveTiles)||s.page===3&&(langChanged||s.auto===6&&(canvasChanged||pulseChanged||flowChanged||previousStartup!==JSON.stringify(machines))&&!holdHover()||s.auto===3&&oldHistory!==JSON.stringify(s.history)||!drag&&!routeWire&&(s.auto===1&&oldProfile!==profileStamp()||[2,4].includes(s.auto)&&(flowChanged||pulseChanged)))||s.page===2&&!storePage||s.page===0)repaint(langChanged)
- if($('.status')&&!$('.status').matches(':hover')){$('.status').innerHTML=footer();localize($('.status'))}
+ if($('.status')&&!$('.status').matches(':hover')){$('.status').innerHTML=footer();localize($('.status'));dx.showTimer()}
 }
 window.chrome.webview.addEventListener('message',({data:j})=>{
+ const measure=!j.init&&!document.hidden&&(j.metrics||j.linux||j.config||j.windows||j.windowsDelta||j.modeStatus||
+   j.sources||j.studio||j.timeline||j.lab||j.equipment||j.diskSamples)
+ if(!measure)return applyUpdate(j)
+ const page=s.page===9&&optimizerTab===2?8:s.page,start=performance.now()
+ try{return applyUpdate(j)}
+ finally{uiTiming.note(page,performance.now()-start)}
+})
+function applyUpdate(j){
+ if(!j.config&&('pressure' in j||j.diskSamples)){
+    if('pressure' in j)s.pressure=j.pressure
+    let changed=false
+    for(const delta of j.diskSamples||[]){
+       const disk=machines.find(m=>m.name===delta.machine)?.disk
+       if(!disk)continue
+       for(const key of ['vhdMB','freeMB'])if(num(delta[key])&&delta[key]>=0){
+          disk[key]=delta[key];changed=true
+       }
+    }
+    if(changed&&(s.page===0||s.page===2&&!storePage&&!setupOpen))repaint()
+    return
+ }
  if(j.recording){refreshRecording(j.recording);return}
  if(j.localApps){cxPickApps(j.localApps);return}
  if(j.pickResult){cxPickPrompt(j.pickResult);return}
@@ -7369,7 +8196,18 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  if(j.config){const before=machines.find(m=>m.name===scope)?.running;configure(j.config);if(s.page===5&&scope&&before!==machines.find(m=>m.name===scope)?.running)repaint()}
  if(j.sources){sources=j.sources;if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
  if(j.catalog){catalog=j.catalog;if($('#sqname')&&editSeq?.kind==='app'){readFlow();editFlow()}if($('#choices'))choices();if(s.page===6)refreshApps()}
- if('windows' in j){serviceIcons=j.serviceIcons||{};winServices=j.windows;if($('#sqname')&&editSeq?.kind==='service'){readFlow();editFlow()}if(picker?.win)choices();if(s.page===5&&!scope)refreshRows();if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
+ const serviceChanges=j.windowsDelta
+ if(serviceChanges){
+    const next=winServices?.slice()
+    if(!next||next.length!==j.serviceCount||j.windowsDelta.some(([i,x])=>!next[i]||next[i].id!==x.id||next[i].image!==x.image)){
+       post('listWindows');return
+    }
+    for(const [i,x] of j.windowsDelta)next[i]=x
+    j={windows:next,serviceIcons}
+ }
+ const startupServicesVisible=!serviceChanges||treeSearch()||sourceFilter||startupState||
+    treeOpen('windows',true)&&treeOpen('winservices',false)
+ if('windows' in j){serviceIcons=j.serviceIcons||{};winServices=j.windows;if($('#sqname')&&editSeq?.kind==='service'){readFlow();editFlow()}if(picker?.win)choices();if(s.page===5&&!scope&&!updateServiceChanges(serviceChanges))refreshRows();if(s.page===6&&startupServicesVisible)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
  if('studioResult' in j&&studio?.pending())studio.answer(j.studioResult,j.studioError)
  else if(studio&&$('#studioMount')&&(j.catalog||j.sources||'windows' in j||j.config||j.linux))studio.refresh()
  if(j.page>=0){if(initialized)close();if(j.page===3&&!j.startupPage&&s.page!==3){s.auto=6;ax.inline=false}openPage(j.page)}
@@ -7381,15 +8219,27 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  else if(j.app)pickedApp(j.app,appField)
  if(j.processActivity)processActivity(j.processActivity)
  if(j.metrics){
-   live=j.metrics;homeSample();if(s.page===1)winRows=live.rows.map(x=>({...x,png:live.icons?.[x.path]||x.png}))
-   rebuild();if(s.page===1)observeProcesses('');recordSamples()
+   if(j.metrics.view!=null&&j.metrics.view!==s.page)return
+   const frame=j.metrics
+   if(s.page===1){
+      if(frame.processScanFailed)processState=-1
+      else receiveProcesses(frame)
+   }
+   // Keep counters for charts, not a second copy of every process and PNG.
+   const {rows:ignoredRows,icons:ignoredArt,...counters}=frame
+   live=counters;homeSample()
+   if(s.page===1){
+      if(!frame.processScanFailed){rebuild();observeProcesses('')}
+      if($('#sortnote'))$('#sortnote').textContent=frame.processScanFailed?T('Snapshot unavailable','Нет свежего замера'):hover?tr('Sorting paused'):''
+   }
+   recordSamples()
    const perf=$('#perf')
    if(perf){perf.innerHTML=performanceBody(+perf.dataset.index);localize(perf)}
    if(s.page<=1)repaint()
  }
  if(j.linux?.[0]?.diskOnly){
    const d=j.linux[0]
-   if(!d.totalMB)return
+   if(!d.totalMB||!machines.some(m=>m.name===d.machine&&guestReadable(m)))return
    linux.set(d.machine,{...linux.get(d.machine),usedMB:d.usedMB,totalMB:d.totalMB})
    const drive=$('.wbDrive')
    if(drive&&raw(s.d)===d.machine)drive.innerHTML=driveSummary(machines[s.d],d)
@@ -7399,20 +8249,26 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
    for(const d of j.linux){
      const i=machines.findIndex(m=>m.name===d.machine)
      // A guest scan can finish after the distribution has already stopped.
+     if(!guestReadable(machines[i]))continue
+     if(d.brief&&s.page!==0&&s.page!==9&&s.page!==2)continue
      if(d.processScanFailed)delete d.procs
-     if(d.procs&&!machines[i]?.running)continue
-     linux.set(d.machine,{...linux.get(d.machine),...d})
-     if(i>=0&&d.procs){
+     const value={...linux.get(d.machine),...d}
+     if(d.brief){delete value.procs;value.totals=d.totals||null}
+     else if(d.procs){value.brief=false;delete value.totals}
+     if(d.procs||d.brief)value.processScanFailed=!!d.processScanFailed
+     linux.set(d.machine,value)
+     if(d.procs||d.totals){
         const a=trajectory.get(d.machine)||[],prev=a.at(-1),now=Date.now(),net=prev&&d.bytes>=prev[4]?(d.bytes-prev[4])*1000/1048576/Math.max(1,now-prev[5]):null
         linux.get(d.machine).net=net
-        a.push([sum(d.procs||[],'cpu'),sum(d.procs||[],'mem'),machines[i].disk?.vhdMB,net,d.bytes,now]);trajectory.set(d.machine,a.slice(-36))
+        a.push([d.totals?d.totals.cpu:sum(d.procs,'cpu'),d.totals?d.totals.mem:sum(d.procs,'mem'),machines[i].disk?.vhdMB,net,d.bytes,now]);trajectory.set(d.machine,a.slice(-36))
      }
      if(i>=0&&d.units)services[i]=[...new Set([...(machines[i].plan||[]).map(u=>u.id),...d.units.map(u=>u.id)])]
    }
    rebuild()
-   if(s.page===1||s.page===2&&s.sub===2)for(const d of j.linux)if(d.procs&&machines.some(m=>m.name===d.machine&&m.running))observeProcesses(d.machine)
+   if(s.page===1||s.page===2&&s.sub===2)for(const d of j.linux)if(d.procs&&machines.some(m=>m.name===d.machine&&guestReadable(m)))observeProcesses(d.machine)
    if($('#choices')&&!picker.apps)choices()
    if(s.page===5&&scope)refreshRows()
+   if(s.page===9&&dx.scope()===1&&!s.freeze)dx.refresh()
    if(s.page===6)refreshApps()
    if(s.page<3)repaint()
    if(s.page===3&&s.auto===1)for(const card of R.querySelectorAll('[data-plan]')){
@@ -7421,7 +8277,7 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
    }
    else if(s.page===3&&!s.auto&&draft&&!$('#main').matches(':focus-within'))repaint()
  }
-})
+}
 function toast(t){
  $('#notice').innerHTML='<div class="toast">'+esc(t)+'</div>';localize($('#notice'));clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('#notice').innerHTML=''},2600)
 }
@@ -7433,13 +8289,24 @@ function close(){
  picker=null;$('#overlay').innerHTML=''
  if(processesPending&&s.page===1)requestAnimationFrame(()=>{if(processesPending&&s.page===1)repaint()})
  if(treePending&&s.page===6)refreshApps()
+ if(servicePending&&s.page===5)refreshRows()
  if(delayedPaint)hideHint()
  if(hubDirty){hubDirty=false;if(s.page===2&&!$('#termBox'))repaint(true)}
  if(changed)repaint(true)
 }
 function refreshRows(){
- const rows=$('#serviceRows');if(!rows||$('#overlay')?.children.length||holdHover())return
- rows.innerHTML=serviceRows();localize(rows);$('#svcCount').textContent=serviceCountText()
+ const rows=$('#serviceRows');if(!rows)return
+ if($('#overlay')?.children.length||holdHover()){servicePending=true;return}
+ servicePending=false
+ const area=rows.parentElement,top=area.scrollTop
+ const previous=document.activeElement?.closest('[data-svcindex]')
+ const focus=previous&&displayed[+previous.dataset.svcindex]?.id
+ rows.innerHTML=serviceRows(area);localize(rows);area.scrollTop=top
+ if(focus){
+    const index=displayed.findIndex(x=>x.id===focus)
+    rows.querySelector('[data-svcindex="'+index+'"] button')?.focus({preventScroll:true})
+ }
+ $('#svcCount').textContent=serviceCountText()
 }
 function menuTitle(ic,name,sub=''){
  return '<div class="h menuTitle">'+I(ic,18)+'<div><b>'+esc(name)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div></div>'
@@ -7868,14 +8735,14 @@ function handle(a,e){
  }
  if(k==='logFilter'||k==='logMore'){if(k==='logFilter'){logFilter=i;logLimit=30}else logLimit+=30;repaint(true);return}
  if(k==='insight'){optimizerTab=i;$('#main').scrollTop=0;repaint(true);sendView();if(i===1)post('timeline',{op:'read'});return}
- if(k==='baseline'){baseline=baseline?null:{...modeStatus,t:Date.now()};$('#optSummary').innerHTML=optimizerSummary();localize($('#optSummary'));return}
+ if(k==='baseline'||k==='optProcess'||k.startsWith('dx'))return dx.handle(k,i,e)
  if(k==='optPreset'){const [limit,d]=[[75,30],[85,60],[92,120]][i];$('#threshold').value=limit;$('#duration').value=d;updatePolicyPreview();return}
  if(k==='optReview'){
    if(i===6){treeState.clear();appFilter='';sourceFilter=2;startupState=1}
    else{scope='';filterText='';stateFilter=1}
    return navigateTable(i,'')
  }
- if(k==='optProcess'){const name=modeStatus.top?.[i]?.name;if(!name)return;query=name;s.filters={};s.page=1;render();return}
+ if(k==='insightMetric'){insightMetric=[2,1,3,4][i];pickedMinute=null;repaint(true);return}
  if(k==='peak'){pickedMinute=buckets[i]?.[0];repaint(true);return}
  if(k==='insightRange'){pickedMinute=null;insightRange=i;repaint(true);return}
  if(k==='insightClear')return post('timeline',{op:'clear'})
@@ -8252,6 +9119,7 @@ R.addEventListener('input',e=>{
 
 R.addEventListener('change',e=>{
  const f=e.target,k=f.dataset.field
+ if(dx.field(e))return
  if(f.id==='cxApps'){clearPicks();return}
  if(f.hasAttribute('data-cxop')){
     const row=f.closest('.cxRow')

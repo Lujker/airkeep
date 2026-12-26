@@ -167,8 +167,9 @@ void tick(ULONGLONG clock,bool visible){
             auto time=graphs::now();auto p=graphs::capture(j,time);
             if(p.valid(time)&&local->rows[graphs::slot(time)].time/graphs::spacing!=time/graphs::spacing)save(p);
         }
-        if(activeView&&ready&&j.value("view",-1)==view)primary.send({{"metrics",std::move(j)}});
+        if(activeView&&ready&&j.value("view",-1)==view)primary.deliver(std::move(j));
     }
+    if(!snapshot.valid()&&sampler&&(!activeView||view!=1))sampler->releaseDetails(clock);
     if(!activeView&&enabled&&!boot&&clock>=nextIdle&&!snapshot.valid()){
         if(!sampler)sampler=std::make_shared<Sampler>();
         nextIdle=clock+5000;

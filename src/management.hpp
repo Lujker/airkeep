@@ -32,23 +32,46 @@ inline wstring executableOf(wstring command){
 }
 struct ServiceImages {
     std::map<wstring,string> images;
-    std::map<string,string> batch;
+    std::set<wstring> active;
+    J icons()const{
+        J result=J::object();
+        for(auto& [path,png]:images)if(!png.empty())result[utf(path)]=png;
+        return result;
+    }
+    void trim(){
+        std::erase_if(images,[&](const auto& entry){return !active.contains(entry.first);});
+        active.clear();
+    }
     void append(J& row,const wstring& path){
         if(path.empty())return;
         auto name=std::filesystem::path(path).filename().wstring();
         row["exe"]=utf(name);
         if(!_wcsicmp(name.c_str(),L"svchost.exe"))return;
         if(!images.contains(path)&&images.size()<512)images[path]=appIcon(path);
-        if(auto it=images.find(path);it!=images.end()&&!it->second.empty()){
-            auto id=utf(path);
-            row["image"]=id;batch[id]=it->second;
+        if(auto it=images.find(path);it!=images.end()){
+            active.insert(path);
+            if(!it->second.empty())row["image"]=utf(path);
         }
     }
 };
-inline J windowsServices(){
+// A cached service list is display data, never proof that an action is
+// allowed. Additions, removals and changed icon references need a full row set.
+inline J serviceDelta(const J& previous,const J& rows){
+    if(!previous.is_array()||!rows.is_array()||previous.size()!=rows.size())return nullptr;
+    J changes=J::array();
+    for(size_t i=0;i<rows.size();++i){
+        const auto& before=previous[i];
+        const auto& after=rows[i];
+        if(before==after)continue;
+        if(before.at("id")!=after.at("id")||before.value("image","")!=after.value("image",""))return nullptr;
+        changes.push_back(J::array({i,after}));
+        if(changes.size()*2>rows.size())return nullptr;
+    }
+    return changes;
+}
+inline J windowsServices(ServiceImages& icons){
     Apartment thread;
-    static ServiceImages icons;
-    icons.batch.clear();
+    icons.active.clear();
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_ENUMERATE_SERVICE|SC_MANAGER_CONNECT)};
     if(!scm.h)return nullptr;
     J rows=J::array();
@@ -89,7 +112,7 @@ inline J windowsServices(){
             }
             icons.append(rows.back(),path);
         }
-        if(complete)return {{"rows",std::move(rows)},{"icons",icons.batch}};
+        if(complete){icons.trim();return rows;}
     }
 }
 inline wstring windowsControl(wstring name,bool start,bool ru,bool restart=false){

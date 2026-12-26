@@ -226,12 +226,6 @@ void modeTests(){
     assert(win.observe(80000,99,95,20)&&!win.observe(81000,-1,95,20));
     assert(!win.observe(91000,99,95,10)&&!win.observe(101000,99,90,10));
     assert(win.observe(111000,99,90,10));
-    env::MemoryTrace trace;
-    for(int i=0;i<400;++i)trace.append(i*3000,70);
-    auto recent=trace.snapshot(399*3000);
-    assert(recent.size()==301&&recent.front()[0]==900000&&recent.back()[0]==0);
-    assert(trace.snapshot(400*3000).size()==300);
-    trace.append(3000000,80);assert(trace.points.size()==1);
     assert(desk::linuxPeriod(2,11,true)==0&&desk::linuxPeriod(2,4,true)==30000);
     assert(desk::linuxPeriod(2,3,true)==10000&&desk::linuxPeriod(1,-1,false)==5000);
     assert(desk::linuxPeriod(6,-1,false)==30000&&desk::linuxPeriod(5,-1,false)==0);
@@ -413,6 +407,7 @@ void adminRoundTrip(){
     std::cout<<"Manual action transport and disconnect passed"<<std::endl;
 }
 #include "connection.cpp"
+#include "diagnostics.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
     HKEY testRoot{};
@@ -912,7 +907,7 @@ int isolatedMigration(bool pipe=false){
     }
     if(pipe){
         remember(desk::agent::accessKey,2);
-        int result=desk::agent::run();
+        int result=desk::diagnosis::fixturePublisher?readOptimizationFixture():desk::agent::run();
         assert(!RegOverridePredefKey(HKEY_CURRENT_USER,nullptr));RegCloseKey(testRoot);
         assert(!RegDeleteTreeW(HKEY_CURRENT_USER,branch.c_str()));
         return result;
@@ -926,8 +921,8 @@ int isolatedMigration(bool pipe=false){
         remember(api::accessKey,1);assert(client.respond(init)["result"].contains("serverInfo"));
         J msg={{"jsonrpc","2.0"},{"method","notifications/initialized"}};
         assert(client.respond(msg).is_null());
-        msg["id"]=2;msg["method"]="tools/list";assert(client.respond(msg)["result"]["tools"].size()==1);
-        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==9);
+        msg["id"]=2;msg["method"]="tools/list";assert(client.respond(msg)["result"]["tools"].size()==2);
+        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==10);
         auto token=api::stamp();
         J args={{"name","Demo"},{"requestId","test-1"},{"revision",token},{"budgetMiB",512}};
         msg["method"]="tools/call";msg["params"]={{"name","pulse_propose_profile"},{"arguments",args}};
@@ -1100,6 +1095,7 @@ int isolatedMigration(bool pipe=false){
         auto stale=env::data;env::change(0);
         bool rejected=false;try{env::persist(stale);}catch(...){rejected=true;}
         assert(rejected&&env::active()==0&&stored(L"Sequence.v1").empty());
+        checkOptimization();
     }
     {
         using dashboard::J;
@@ -1369,7 +1365,15 @@ int stopTests(const wstring& distro){
     std::cout<<"Stop controls passed"<<std::endl;return 0;
 }
 #include "packaged.cpp"
+#include "efficiency.cpp"
 int main(int argc,char** argv) {
+    if(argc==3&&std::string(argv[1])=="--test-optimization-reader"){
+        desk::diagnosis::fixturePublisher=std::strtoul(argv[2],nullptr,10);
+        return desk::diagnosis::fixturePublisher?isolatedMigration(true):1;
+    }
+    if(argc==2&&std::string(argv[1])=="--test-optimization")return checkOptimizationCases();
+    if(argc==2&&std::string(argv[1])=="--efficiency-test")return efficiencyTests();
+    if(argc==3&&std::string(argv[1])=="--bench-guest")return guestReadingCheck(dashboard::wide(argv[2]));
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
     if(argc==2&&std::string(argv[1])=="--download-fixture"){
         char block[8192]{};DWORD written=0;

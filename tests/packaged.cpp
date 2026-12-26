@@ -114,7 +114,72 @@ int packagedDashboard(){
     assert(pump([&]{return std::any_of(surface.inbox.begin(),surface.inbox.end(),[](auto& item){return item.at("cmd")=="studio";});}));
     for(auto& item:surface.inbox)assert(item.at("cmd")!="oversized");
     assert(command("studio").at("text").get<std::string>().size()==356000);
-    assert(!IsWindowVisible(surface.window));
+    assert(!IsWindowVisible(surface.window)&&!surface.visible());
+    auto costOfRenderer=[&]{
+        pulse::PulseCosts local;
+        local.web=desk::meter::webProcesses(surface.web.Get());
+        if(!desk::meter::available)return pulse::PulseCosts::Part{};
+        assert(std::find(local.web.begin(),local.web.end(),GetCurrentProcessId())==local.web.end());
+        local.begin(GetCurrentProcessId(),0,GetTickCount64(),1);
+        assert(pulse::resident(nullptr,&local).has_value()&&local.good);
+        assert(local.parts[pulse::PulseCosts::MonitorApp].count==1);
+        return local.parts[pulse::PulseCosts::Web];
+    };
+    J fake={{"memory",69},{"cpu",12},{"total",16384},{"free",5079},{"vm",1080},{"active",0},{"title","Original"},
+        {"series",J::array({J::array({3000,70,23,4782,1004,311,65,41}),J::array({0,69,12,5079,1080,304,62,18})})},
+        {"details",{{"ready",true},{"pulse",304},{"appCpu",18}}},{"trial",{{"active",false},{"serial",0}}},{"comparison",nullptr}};
+    // Some runtimes treat a hidden parent as a hidden document even when
+    // the controller is active. Such documents intentionally skip UI timings.
+    assert(SUCCEEDED(surface.controller->put_IsVisible(TRUE)));
+    surface.send({{"modes",desk::modes::defaults()},{"targets",J::array()},{"modeStatus",fake}});
+    assert(evaluate(LR"((()=>{
+        document.querySelector('[data-a="page:9"]').click();
+        document.querySelector('[data-a="dxScope:2"]').click();
+        document.querySelector('#dxCompare [data-a="dxPlan"]').click();
+        const sel=document.querySelector('#dxChoice');
+        sel.value='s10';sel.dispatchEvent(new Event('change',{bubbles:true}));
+        return document.querySelector('#dxScopes').innerText.includes('304 MiB')
+            &&document.querySelectorAll('#dxTable > .dxRow.dxParts:not(.dxCol)').length===3
+            &&(document.hidden||document.querySelectorAll('#dxTiming > .dxRow.dxTiming:not(.dxCol)').length>0)
+    })())")==true);
+    ComPtr<ICoreWebView2_19> modern;
+    if(SUCCEEDED(surface.web.As(&modern))){
+        auto settle=[&](DWORD ms){
+            auto began=GetTickCount64();
+            assert(pump([&]{return GetTickCount64()-began>=ms;}));
+        };
+        for(int run=0;run<3;++run){
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level{};
+            assert(SUCCEEDED(surface.controller->put_IsVisible(TRUE)));
+            surface.economize(false);
+            assert(SUCCEEDED(modern->get_MemoryUsageTargetLevel(&level))&&level==COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            // Warm the same document, tab, data and settings before each pair.
+            for(int i=0;i<5;++i){
+                fake["memory"]=65+i;
+                surface.send({{"modeStatus",fake}});
+                settle(100);
+            }
+            settle(1500);
+            auto normal=costOfRenderer();
+            if(desk::meter::available)assert(normal.count>0&&normal.working&&normal.privateBytes);
+            surface.message(surface.window,WM_SHOWWINDOW,FALSE,0);
+            assert(SUCCEEDED(modern->get_MemoryUsageTargetLevel(&level))&&level==COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            settle(2000);
+            auto quietCost=costOfRenderer();
+            if(normal.count&&quietCost.count)std::cout<<"Isolated WebView2 before/hidden "<<run+1<<" (MiB): private "<<normal.privateBytes/1048576.<<" / "
+                <<quietCost.privateBytes/1048576.<<", summed working sets "<<normal.working/1048576.<<" / "<<quietCost.working/1048576.
+                <<", count "<<normal.count<<" / "<<quietCost.count<<std::endl;
+            surface.message(surface.window,WM_SHOWWINDOW,TRUE,0);
+            assert(SUCCEEDED(modern->get_MemoryUsageTargetLevel(&level))&&level==COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            assert(evaluate(LR"(document.querySelector('#dxChoice').value==='s10')")==true);
+            assert(evaluate(LR"(typeof createPulseStudio==='function'&&qaErrors.length===0)")==true);
+        }
+        std::cout<<"Dashboard memory target restored over three cycles without reloading the document."<<std::endl;
+    }
+    // Hidden test parent. Stale generations must not install a dictionary.
+    surface.invalidateFrames();
+    surface.deliver(J{{"generation",0},{"iconKeys",J::array({4})}});
+    assert(surface.knownIcons.empty());
     surface.controller->Close();surface.web.Reset();surface.controller.Reset();
     DestroyWindow(surface.window);surface.window=nullptr;
     std::cout<<"Packaged WebView2 navigation, Studio, 48 library entries and bridge budgets passed."<<std::endl;

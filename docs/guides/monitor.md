@@ -24,6 +24,10 @@ Open **Event list** with the clock in the upper toolbar. Filter by Windows or a 
 
 The last 1,000 observations stay in memory for the dashboard session. This is a sampled view, not a complete OS audit. The first snapshot establishes a baseline. Brief processes between samples can be missed. Times show detection. A close request and an observed exit are separate events. If no cause is known, Pulse says so.
 
+## Service navigation
+
+In the 1.13.1 preview, search and sort apply to the entire Windows or Linux service list. Focus an actions button and use the arrow keys, Page Up, Page Down, Home or End to navigate. Pulse draws the visible range plus a few extra rows. Collapsed groups in Startup apps keep their counts and remain searchable.
+
 ## Inspect performance
 
 **Overview** shows a horizontal hardware summary under the graphs. Select the CPU, RAM, a disk, a network adapter or a GPU for the corresponding system-wide graph. Hardware details are read locally in the background. Disk and network charts combine the devices.
@@ -75,7 +79,7 @@ Right-click the tray icon for **Keep awake** or **Keep display on**. Each menu s
 
 ## Measure changes
 
-In **Optimizer**, set a baseline and watch the change in free RAM and WSL usage. The graph covers up to three minutes. Select a leading process to locate it in Resources. Threshold presets take effect after Save. Compare what each profile would skip or restore before applying it. In **History**, select a bar for its RAM peak, CPU, network, WSL and leading processes. The initial selection is the highest recorded RAM reading for the period.
+In the 1.13.1 preview, open **Optimizer → Diagnostics**. Select the PC, WSL or Pulse. Inspect the readings and try a temporary change to compare results at 30 and 120 seconds. [Read the counters and restore settings](diagnostics.md).
 
 **Automations → Activity log** supports text search, sources and result filters. Categories are inferred from the local event text. Requests that were merely accepted do not count as completed.
 

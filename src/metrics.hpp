@@ -5,12 +5,15 @@
 #include <windows.h>
 #include <winternl.h>
 #include <iphlpapi.h>
+#include <psapi.h>
+#pragma comment(lib,"psapi.lib")
 #include <array>
 #include <map>
 #include <memory>
 #include <utility>
 #include <atomic>
 #include <mutex>
+#include <functional>
 
 namespace pulse {
 struct Handle {
@@ -149,17 +152,29 @@ struct App {
     Number ram=0;
     double cpu=-1;
 };
+// A detailed sample can read I/O and metadata while the same verified
+// process handle is open. The callback never owns or retains the handle.
+using ProcessVisitor=std::function<void(DWORD,Number,HANDLE)>;
 struct Processes {
     bool summary=false;
     std::map<DWORD,std::pair<Number,Number>> times;
     std::vector<App> items;
     Number last=0;
-    void add(const SYSTEM_PROCESS_INFORMATION& p,const Processes& before,Number elapsed) {
+    void add(const SYSTEM_PROCESS_INFORMATION& p,const Processes& before,Number elapsed,const ProcessVisitor& visit={}) {
         DWORD pid=DWORD(ULONG_PTR(p.UniqueProcessId));
         App row{std::wstring(p.ImageName.Buffer,p.ImageName.Length/sizeof(wchar_t)),pid,1,p.WorkingSetSize};
         Handle h(before.summary?nullptr:OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));
         FILETIME birth{},end{},kernel{},user{};
         bool read=h.value && GetProcessTimes(h.value,&birth,&end,&kernel,&user);
+        if(read&&visit){
+            // A PID can be reused between the snapshot and OpenProcess.
+            // Discard the mixed row; the next snapshot will show the new app.
+            static_assert(offsetof(SYSTEM_PROCESS_INFORMATION,ImageName)==56);
+            Number capturedBirth{};
+            memcpy(&capturedBirth,reinterpret_cast<const BYTE*>(&p)+32,8);
+            if(capturedBirth&&capturedBirth!=value(birth))return;
+            visit(pid,value(birth),h.value);
+        }
         if(!read&&(before.summary||!_wcsicmp(row.name.c_str(),L"vmmemWSL")||!_wcsicmp(row.name.c_str(),L"vmmem"))){
             // The x64 NT process snapshot includes creation/user/kernel times immediately before ImageName.
             static_assert(offsetof(SYSTEM_PROCESS_INFORMATION,ImageName)==56);
@@ -200,13 +215,24 @@ struct Processes {
         return result;
     }
 };
-inline std::optional<Number> resident(Processes* detail=nullptr) {
-    std::vector<unsigned char> data(512 * 1024);
+#include "process_budget.hpp"
+inline std::optional<Number> resident(Processes* detail=nullptr,PulseCosts* costs=nullptr,ULONG* hint=nullptr,const ProcessVisitor& visit={}) {
+    // Reuse the last successful size, not the snapshot itself. On a busy PC
+    // a fixed 512 KiB allocation often needs an immediate second NT query.
+    // Sampling the monitor inside this allocation would charge the NT query
+    // buffer to its steady usage. Read its own counters before that allocation.
+    PROCESS_MEMORY_COUNTERS_EX own{};
+    const bool captured=costs&&costs->client==GetCurrentProcessId()&&
+        GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&own),sizeof(own));
+    std::vector<unsigned char> data(hint&&*hint?*hint:512 * 1024);
     for (;;) {
         ULONG required{};
         auto rc = NtQuerySystemInformation(SystemProcessInformation,
             data.data(), ULONG(data.size()), &required);
-        if (rc >= 0) break;
+        if (rc >= 0) {
+            if(hint&&required)*hint=std::clamp<ULONG>(required+131072,524288,8388608);
+            break;
+        }
         if (required <= data.size() || required > 64 * 1024 * 1024) return {};
         data.resize(required + 65536);
     }
@@ -220,7 +246,8 @@ inline std::optional<Number> resident(Processes* detail=nullptr) {
     for (size_t pos=0; pos+sizeof(SYSTEM_PROCESS_INFORMATION)<=data.size();) {
         auto p = reinterpret_cast<const SYSTEM_PROCESS_INFORMATION*>(data.data()+pos);
         auto& n = p->ImageName;
-        if(detail && n.Buffer && n.Length && p->UniqueProcessId) current.add(*p,*detail,elapsed);
+        if(costs)costs->observe(*p);
+        if(detail && n.Buffer && n.Length && p->UniqueProcessId) current.add(*p,*detail,elapsed,visit);
         if (n.Buffer && p->SessionId == 0) {
             if (n.Length == 16 && !_wcsnicmp(n.Buffer,L"vmmemWSL",8)) specific += p->WorkingSetSize;
             if (n.Length == 10 && !_wcsnicmp(n.Buffer,L"vmmem",5)) legacy += p->WorkingSetSize;
@@ -229,6 +256,11 @@ inline std::optional<Number> resident(Processes* detail=nullptr) {
         pos += p->NextEntryOffset;
     }
     if(detail) *detail=std::move(current);
+    if(costs){
+        auto& self=costs->parts[PulseCosts::MonitorApp];
+        if(captured&&self.count==1){self.privateBytes=own.PrivateUsage;self.working=own.WorkingSetSize;}
+        costs->finish(!specific&&legacy);
+    }
     return specific ? specific : legacy;
 }
 
@@ -276,8 +308,9 @@ class Monitor {
     Network network;
     Pressure pressure;
     std::optional<Ticks> previous;
+    ULONG hint{};
 public:
-    Sample read(Processes* detail=nullptr) {
+    Sample read(Processes* detail=nullptr,PulseCosts* costs=nullptr,const ProcessVisitor& visit={}) {
         Sample s;
         auto t = readCpu();
         if (previous && t) s.cpu = utilization(*previous,*t).value_or(-1);
@@ -289,7 +322,7 @@ public:
             s.available = m.ullAvailPhys;
             s.total = m.ullTotalPhys;
         }
-        s.vm = resident(detail);
+        s.vm = resident(detail,costs,&hint,visit);
         s.network = network.sample();
         s.advice = pressure.update(s.cpu, s.memory);
         return s;

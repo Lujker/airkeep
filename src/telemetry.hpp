@@ -41,9 +41,9 @@ inline J linesJson(const Output& o) {
     J a=J::array();if(o) for(auto& x:*o) a.push_back(utf(x));return a;
 }
 inline wstring pathOf(HANDLE h) {
-    wchar_t file[32768]{};DWORD len=32768;
+    wchar_t file[32768];DWORD len=32768;
     if(!QueryFullProcessImageNameW(h,0,file,&len)) return {};
-    return file;
+    return {file,len};
 }
 inline string appName(const wstring& path,const wchar_t* field=L"FileDescription") {
     DWORD unused{},len=GetFileVersionInfoSizeW(path.c_str(),&unused);
@@ -97,8 +97,54 @@ struct Sampler {
     Processes processes;
     Monitor monitor;
     std::unique_ptr<Counters> counters;
-    struct Meta{string name,icon;};
+    // Tokens are scoped to this sampler, never to a PID. Only an acknowledged
+    // Resources frame can make the next frame omit an unchanged PNG.
+    using IconKeys=std::set<uint64_t>;
+    struct Meta{string name,icon;uint64_t token{};};
+    uint64_t nextToken{};
+    ULONGLONG detailUsed{};
+    void releaseDetails(ULONGLONG now){
+        if(!detailUsed||now<detailUsed||now-detailUsed<60000)return;
+        detailUsed=0;meta.clear();extra.clear();lastIO.clear();lastBytes.clear();
+        if(!processes.summary)processes={};
+    }
+    static void attachIcon(J& out,IconKeys& visible,const IconKeys& known,const string& path,const Meta& item){
+        if(item.icon.empty()||!visible.insert(item.token).second||known.contains(item.token))return;
+        out["icons"][path]=item.icon;
+    }
+    struct Extra {
+        Number birth{};
+        wstring path;
+        std::optional<Number> io;
+    };
+    // Only the most recent process set is eligible for path reuse.
+    std::map<DWORD,Extra> extra;
+    size_t handleReads{},pathReads{};
+    void enrich(std::map<DWORD,Extra>& next,DWORD pid,Number birth,HANDLE h){
+        ++handleReads;
+        auto& current=next[pid];current.birth=birth;
+        auto old=extra.find(pid);
+        if(birth&&old!=extra.end()&&old->second.birth==birth&&!old->second.path.empty())
+            current.path=old->second.path;
+        else{
+            ++pathReads;
+            auto path=pathOf(h);
+            if(path.size()>3&&path[1]==L':'&&GetDriveTypeW(path.substr(0,3).c_str())==DRIVE_FIXED)
+                current.path=std::move(path);
+        }
+        IO_COUNTERS c{};
+        if(GetProcessIoCounters(h,&c))current.io=c.ReadTransferCount+c.WriteTransferCount;
+    }
+    static constexpr size_t maxImages=600;
     std::map<wstring,Meta> meta;
+    void trimImages(){
+        // Keep artwork for live programs when there is churn. Clearing the
+        // whole cache forced all visible PNGs through the WebView again.
+        if(meta.size()<maxImages)return;
+        std::set<std::wstring_view> used;
+        for(const auto& [pid,entry]:extra)if(!entry.path.empty())used.insert(entry.path);
+        std::erase_if(meta,[&](const auto& entry){return !used.contains(entry.first);});
+    }
     std::map<string,Number> lastIO;
     using Connection=std::array<DWORD,5>;
     std::map<Connection,Number> lastBytes;
@@ -136,10 +182,15 @@ struct Sampler {
     std::map<std::pair<DWORD,Number>,Number> overviewIO;
     J busiestIO;
     J volumes=J::array();
-    J read(bool details,int widgets=0) {
+    J read(bool details,int widgets=0,const IconKeys& known={}) {
         Apartment apartment;
         processes.summary=!details&&(widgets&1);
-        auto m=monitor.read(details||processes.summary?&processes:nullptr);
+        handleReads=pathReads=0;
+        decltype(extra) currentExtra;
+        ProcessVisitor visit;
+        if(details)visit=[&](DWORD pid,Number birth,HANDLE h){enrich(currentExtra,pid,birth,h);};
+        auto m=monitor.read(details||processes.summary?&processes:nullptr,nullptr,visit);
+        if(details&&m.vm)extra.swap(currentExtra);
         J out={{"total",m.total/1073741824.},{"memory",(m.total-m.available)/1073741824.},{"cpu",m.cpu},{"rows",J::array()}};
         out["logical"]=GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
         if(m.vm)out["vmGB"]=*m.vm/1073741824.;
@@ -148,7 +199,8 @@ struct Sampler {
         counters->read(out,processes.summary);
         auto now=GetTickCount64();
         // Overview never requests command lines, executable paths, icons or TCP tables.
-        if(processes.summary){
+        if(details&&!m.vm){out["processScanFailed"]=true;return out;}
+        if(processes.summary&&m.vm){
             J top=J::array();
             for(bool byCpu:{false,true}){
                 int remaining=3;
@@ -209,7 +261,10 @@ struct Sampler {
         auto tcp=details?tcpRates(now-stamp):std::map<DWORD,double>{};
         std::map<string,Number> io;
         int budget=24;
-        if(meta.size()>600)meta.clear();
+        IconKeys visible;
+        if(!details)releaseDetails(now);
+        else detailUsed=now;
+        if(details)trimImages();
         std::map<DWORD,DWORD> parents;
         if(details){
             Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
@@ -228,33 +283,38 @@ struct Sampler {
                processes.times.at(it->second).first<=birth)row["ppid"]=it->second;
             if(p.cpu>=0)row["cpu"]=p.cpu;
             if(tcp.contains(p.pid))row["net"]=tcp.at(p.pid);
-            Handle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,p.pid));
-            if(h.value&&birth){
-                auto path=pathOf(h.value);
-                if(path.size()>3&&path[1]==L':'&&GetDriveTypeW(path.substr(0,3).c_str())==DRIVE_FIXED){
-                    if(!meta.contains(path)&&budget-->0)meta[path]={appName(path),appIcon(path)};
+            if(auto found=extra.find(p.pid);birth&&found!=extra.end()&&found->second.birth==birth){
+                auto& info=found->second;
+                auto& path=info.path;
+                if(!path.empty()){
+                    if(meta.size()<maxImages&&!meta.contains(path)&&budget-->0)meta[path]={appName(path),appIcon(path),++nextToken};
+                    auto pathKey=utf(path);
                     if(auto it=meta.find(path);it!=meta.end()){
-                        row["name"]=it->second.name;out["icons"][utf(path)]=it->second.icon;
+                        row["name"]=it->second.name;attachIcon(out,visible,known,pathKey,it->second);
                     }
-                    row["path"]=utf(path);
+                    row["path"]=std::move(pathKey);
                 }
-                IO_COUNTERS c{};
-                if(GetProcessIoCounters(h.value,&c)){
-                    auto bytes=c.ReadTransferCount+c.WriteTransferCount;io[id]=bytes;
-                    if(lastIO.contains(id)&&bytes>=lastIO[id]&&now>stamp)
+                if(info.io){
+                    auto bytes=*info.io;io[id]=bytes;
+                    if(lastIO.contains(id)&&bytes>=lastIO[id]&&now>stamp&&now-stamp<=30000)
                         row["disk"]=(bytes-lastIO[id])*1000./double(now-stamp)/1048576.;
                 }
             }
             out["rows"].push_back(std::move(row));
         }
+        if(details){out["iconKeys"]=visible;out["iconDelta"]=!known.empty();}
         lastIO.swap(io);stamp=now;return out;
     }
 };
 // Fixed read-only probes, never pass process names or UI strings to a Linux shell.
+inline bool mayReadGuest(const wstring& name){
+    // Recheck the hold after the potentially slow WSL inventory command.
+    return eligible(name)&&!guestBlocked(name)&&runningNow(name)&&!guestBlocked(name);
+}
 inline J startupUnits(const wstring& name){
     J result={{"machine",utf(name)}};
-    if(!eligible(name)||!runningNow(name))return result;
-    auto c=discover(name);
+    if(!eligible(name)||guestBlocked(name))return result;
+    auto c=readCatalog(name,guestBlocked);
     if(c.running&&(c.userOk||c.systemOk)){
         auto& units=result["units"];units=J::array();
         for(auto& u:c.units)if(addressable(u))
@@ -270,7 +330,7 @@ inline void setDiskUsage(J& out,const Output& usage){
 }
 inline J diskUsage(const wstring& name){
     J out={{"machine",utf(name)},{"diskOnly",true}};
-    if(eligible(name)&&runningNow(name))
+    if(mayReadGuest(name))
         setDiskUsage(out,capture(systemFile(L"wsl.exe"),prefix(name)+L"df -Pk /",true,true,5500));
     return out;
 }
@@ -288,18 +348,70 @@ inline void parseCounters(J& out,const std::vector<wstring>& lines){
     }
     out["bytes"]=total;
 }
-inline J linuxData(const wstring& name,bool wantUnits,bool wantInfo) {
-    J out={{"machine",utf(name)},{"procs",J::array()}};
-    if(!eligible(name))return out;
-    auto exe=systemFile(L"wsl.exe");
-    auto probe=[&](const wstring& args)->Output{
-        if(!runningNow(name))return {};
-        return capture(exe,prefix(name)+args,true,true,5500);
-    };
-    // Read the kernel start tick before ps. A PID reused during sampling
-    // will fail the independent check immediately before the action.
-    auto ticks=runningNow(name)?capture(exe,L"wsl.exe -d "+name+L" --exec /bin/sh -c \"for f in /proc/[0-9]*/stat; do read -r x < $f || continue; p=${x%% *}; x=${x##*) }; set -- $x; u=-; if read -r g < /proc/$p/cgroup; then case $g in *.service) u=${g##*/};; esac; fi; echo $p ${20} $2 ${22} $u; done\"",true,true,5500):Output{};
-    std::map<unsigned,string> born,units;
+// Overview and Diagnostics need only totals. One read-only guest call
+// replaces the PID/cgroup, ps and counter scans. Keep process identities
+// and usernames out of these frames; actions always use the detailed path.
+inline J summarizeGuest(const Output& reading,bool includeLeader){
+    J result={{"brief",true}};
+    if(!reading){result["processScanFailed"]=true;return result;}
+    std::vector<wstring> counters;
+    bool kernel=false,system=false;
+    int count=0;
+    double sum=0,cpu=0,peak=-1;
+    wstring leader;
+    for(auto& line:*reading){
+        if(line==L"::system::"){system=true;continue;}
+        if(system){counters.push_back(line);continue;}
+        if(line==L"::pages::"){kernel=true;count=0;sum=cpu=0;peak=-1;leader.clear();continue;}
+        std::wistringstream in(line);
+        double rss{},percent{};
+        if(!(in>>rss)||rss<0||!std::isfinite(rss)||rss>1e14)continue;
+        if(!kernel&&(!(in>>percent)||!std::isfinite(percent)||percent<0||percent>1e6))continue;
+        double memory=kernel?rss/256.:rss/1024.;
+        sum+=memory;cpu+=percent;++count;
+        if(includeLeader&&memory>peak&&!kernel){
+            peak=memory;std::getline(in>>std::ws,leader);
+            if(leader.size()>128)leader.resize(128);
+        }
+    }
+    if(!counters.empty())parseCounters(result,counters);
+    if(!count||!system){result["processScanFailed"]=true;return result;}
+    J brief={{"count",count},{"mem",sum},{"cpu",kernel?J(nullptr):J(cpu)}};
+    if(includeLeader&&!leader.empty())brief["leader"]={{"exe",utf(leader)},{"mem",peak}};
+    result["totals"]=std::move(brief);
+    return result;
+}
+inline constexpr wchar_t summaryProbe[]=
+    L"export LC_ALL=C; /usr/bin/ps -eo rss=,pcpu=,comm= 2>/dev/null || { echo ::pages::; "
+    L"for f in /proc/[0-9]*/stat; do read -r x < $f || continue; x=${x##*) }; set -- $x; echo ${22}; done; }; "
+    L"echo ::system::; cat /proc/net/dev /proc/uptime 2>/dev/null || :";
+inline J guestSummary(const wstring& name,bool wantUnits,bool wantLeader){
+    J out={{"machine",utf(name)},{"brief",true}};
+    if(!mayReadGuest(name)){out["processScanFailed"]=true;return out;}
+    auto cmd=L"wsl.exe -d "+name+L" --exec /bin/sh -c \""+summaryProbe+L"\"";
+    out.update(summarizeGuest(capture(systemFile(L"wsl.exe"),cmd,true,true,5500),wantLeader));
+    if(wantUnits&&out.contains("totals")&&!guestBlocked(name))out.update(startupUnits(name));
+    return out;
+}
+inline Output guestProbe(const wstring& name,const wstring& args){
+    if(!mayReadGuest(name))return {};
+    return capture(systemFile(L"wsl.exe"),prefix(name)+args,true,true,5500);
+}
+inline void guestFacts(J& out,const wstring& name,int panel){
+    auto probe=[&](const wstring& args){return guestProbe(name,args);};
+    if(panel==0||panel<0){
+        setDiskUsage(out,probe(L"df -Pk /"));
+        out["kernel"]=linesJson(probe(L"uname -r"));
+    }
+    if(panel==0||panel==3||panel<0)out["ip"]=linesJson(probe(L"hostname -I"));
+    if(panel==3||panel<0)out["ports"]=linesJson(probe(L"ss -H -lntu"));
+    if(panel==5||panel<0)out["logs"]=linesJson(probe(L"journalctl --no-pager -n 40 -p warning -o short-iso"));
+}
+inline Output processTicks(const wstring& name){
+    if(!mayReadGuest(name))return {};
+    return capture(systemFile(L"wsl.exe"),L"wsl.exe -d "+name+L" --exec /bin/sh -c \"for f in /proc/[0-9]*/stat; do read -r x < $f || continue; p=${x%% *}; x=${x##*) }; set -- $x; u=-; if read -r g < /proc/$p/cgroup; then case $g in *.service) u=${g##*/};; esac; fi; echo $p ${20} $2 ${22} $u; done\"",true,true,5500);
+}
+inline void readIdentities(const Output& ticks,std::map<unsigned,string>& born,std::map<unsigned,string>& units){
     if(ticks)for(auto& line:*ticks){
         unsigned pid{};unsigned long long time{};std::wistringstream in(line);
         if(in>>pid>>time){
@@ -308,6 +420,32 @@ inline J linuxData(const wstring& name,bool wantUnits,bool wantInfo) {
             if(in>>ppid>>pages>>svc&&svc.ends_with(L".service"))units[pid]=utf(svc);
         }
     }
+}
+inline void addUnitPids(J& out,const std::map<unsigned,string>& units){
+    if(out.contains("units")){
+        std::map<string,unsigned> first;
+        for(auto& [pid,id]:units)if(!id.empty()&&!first.contains(id))first[id]=pid;
+        for(auto& item:out["units"]){
+            auto nameOfUnit=item.at("id").get<string>();nameOfUnit.erase(0,nameOfUnit.find('/')+1);
+            if(first.contains(nameOfUnit))item["pid"]=first[nameOfUnit];
+        }
+    }
+}
+inline void guestServices(J& out,const wstring& name){
+    std::map<unsigned,string> born,units;
+    readIdentities(processTicks(name),born,units);
+    out.update(startupUnits(name));
+    addUnitPids(out,units);
+}
+inline J linuxData(const wstring& name,bool wantUnits,bool wantInfo,int panel=-1) {
+    J out={{"machine",utf(name)},{"procs",J::array()}};
+    if(!eligible(name)||guestBlocked(name))return out;
+    auto probe=[&](const wstring& args){return guestProbe(name,args);};
+    // Read the kernel start tick before ps. A PID reused during sampling
+    // will fail the independent check immediately before the action.
+    auto ticks=processTicks(name);
+    std::map<unsigned,string> born,units;
+    readIdentities(ticks,born,units);
     auto data=probe(L"env LC_ALL=C /usr/bin/ps -eo pid=,ppid=,user:32=,rss=,pcpu=,lstart=,comm= --sort=-rss");
     if(data)for(auto& line:*data){
         std::wistringstream in(line);unsigned pid{},ppid{};double rss{},cpu{};wstring comm,owner;
@@ -319,8 +457,8 @@ inline J linuxData(const wstring& name,bool wantUnits,bool wantInfo) {
         out["procs"].push_back({{"pid",pid},{"ppid",ppid},{"user",utf(owner)},{"unit",units[pid]},{"token",born.contains(pid)?born[pid]:utf(token)},{"exe",utf(comm)},{"mem",rss/1024.},{"cpu",cpu}});
     }
     // Minimal distributions often ship BusyBox ps without GNU columns.
-    if(out["procs"].empty()&&ticks&&runningNow(name)){
-        auto names=capture(exe,L"wsl.exe -d "+name+L" --exec /bin/sh -c \"for f in /proc/[0-9]*/comm; do read -r c < $f || continue; x=${f%/*}; echo ${x##*/} $c; done\"",true,true);
+    if(out["procs"].empty()&&ticks&&mayReadGuest(name)){
+        auto names=capture(systemFile(L"wsl.exe"),L"wsl.exe -d "+name+L" --exec /bin/sh -c \"for f in /proc/[0-9]*/comm; do read -r c < $f || continue; x=${f%/*}; echo ${x##*/} $c; done\"",true,true);
         std::map<unsigned,string> commands;
         if(names)for(auto& line:*names){
             unsigned pid{};wstring comm;std::wistringstream in(line);
@@ -337,23 +475,9 @@ inline J linuxData(const wstring& name,bool wantUnits,bool wantInfo) {
     if(auto counters=probe(L"cat /proc/net/dev /proc/uptime"))parseCounters(out,*counters);
     if(wantUnits){
         out.update(startupUnits(name));
-        if(out.contains("units")){
-            std::map<string,unsigned> first;
-            for(auto& [pid,id]:units)if(!id.empty()&&!first.contains(id))first[id]=pid;
-            for(auto& item:out["units"]){
-                auto nameOfUnit=item.at("id").get<string>();nameOfUnit.erase(0,nameOfUnit.find('/')+1);
-                if(first.contains(nameOfUnit))item["pid"]=first[nameOfUnit];
-            }
-        }
+        addUnitPids(out,units);
     }
-    if(wantInfo){
-        setDiskUsage(out,probe(L"df -Pk /"));
-        out["kernel"]=linesJson(probe(L"uname -r"));
-        out["ip"]=linesJson(probe(L"hostname -I"));
-        out["ports"]=linesJson(probe(L"ss -H -lntu"));
-        out["storage"]=linesJson(probe(L"df -h /"));
-        out["logs"]=linesJson(probe(L"journalctl --no-pager -n 40 -p warning -o short-iso"));
-    }
+    if(wantInfo)guestFacts(out,name,panel);
     return out;
 }
 }

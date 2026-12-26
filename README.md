@@ -25,6 +25,7 @@ Already using Pulse? Open **About → WSL Pulse updates**. If you use the option
 - [Install and update](docs/guides/install.md)
 - [WSL, files and terminal](docs/guides/wsl.md)
 - [Widgets, processes and taskbar](docs/guides/monitor.md)
+- [Diagnostics, trials and measurements · preview](docs/guides/diagnostics.md)
 - [Startup and automation](docs/guides/automation.md)
 - [Connections, browser steps and Windows recording · preview](docs/guides/connections.md)
 - [Permissions and privacy](docs/guides/access.md)

@@ -60,6 +60,7 @@ bool valid(const J& cfg){
            !integer(cfg.at("active"),0,int(all.size())-1)||!integer(cfg.at("previous"),0,int(all.size())-1)||
            !cfg.at("hotkeys").is_boolean()||!tokens(cfg.at("protected"))||!cfg.at("warn").is_boolean()||
            !cfg.at("autoEco").is_boolean()||!integer(cfg.at("threshold"),50,99)||!integer(cfg.at("duration"),10,600)||
+           (cfg.contains("cooldown")&&!integer(cfg.at("cooldown"),60,3600))||
            all[0]!=defaults()["profiles"][0]||cfg.dump().size()>180000)return false;
         std::set<wstring> names;
         for(auto& p:all){
@@ -114,7 +115,8 @@ bool enabled(const string& kind,const J& row){
         (kind=="r"&&(row.at("a")==3||row.at("next")==3));
     return !omit(id,app&&selectedMode().at("apps")==true);
 }
-int refresh(int normal){auto r=selectedMode().at("refresh").get<int>();return r?r:normal;}
+int regularRate(int normal){auto r=selectedMode().at("refresh").get<int>();return r?r:normal;}
+int refresh(int normal){return diagnosis::trial.delay(regularRate(normal),GetTickCount64());}
 ULONGLONG blockedSince{};
 bool defer(ULONGLONG now){
     int budget=selectedMode().at("budget");
@@ -125,9 +127,7 @@ bool defer(ULONGLONG now){
 int temporary=-1,returnTo=-1;
 bool memorySwitch=false;
 bool alarm=false,muted=false;
-ULONGLONG nextCheck{},snooze{},measureUntil{};
-long long beforeMiB{},changeMiB{};
-bool measured=false;
+ULONGLONG nextCheck{},snooze{};
 std::set<int> unavailable;
 std::set<string> runningApps;
 string lastMinute;
@@ -160,31 +160,40 @@ J targets(){
 void publish(){
     if(view==4||view==8||view==9)send({{"modes",data},{"targets",targets()},{"unavailable",unavailable}});
 }
-// Keep only aggregate RAM usage in memory. A missing sample breaks continuity.
-struct MemoryTrace {
-    std::deque<std::pair<ULONGLONG,int>> points;
-    void append(ULONGLONG now,int ram){
-        while(!points.empty()&&(points.size()>=301||now-points.front().first>900000))points.pop_front();
-        points.emplace_back(now,ram);
-    }
-    J snapshot(ULONGLONG now) const {
-        J result=J::array();
-        for(auto [at,ram]:points)if(now-at<=900000)result.push_back(J::array({now-at,ram}));
-        return result;
-    }
-} memoryTrace;
-void status(){
+diagnosis::Signal signal(){
+    return {data.at("threshold"),data.at("duration"),data.value("cooldown",900)};
+}
+J leaders(bool cpu){
     J top=J::array();
-    if(view==9){
-        for(auto& row:processes.ranked(true,false)){
-            if(!row.ram||row.name.empty())continue;
-            top.push_back({{"name",utf(row.name)},{"ram",row.ram/1048576}});
-            if(top.size()==4)break;
-        }
+    for(auto& row:processes.ranked(true,cpu)){
+        if(row.name.empty()||!_wcsicmp(row.name.c_str(),L"vmmemWSL")||!_wcsicmp(row.name.c_str(),L"vmmem"))continue;
+        if(cpu?row.cpu<=0:!row.ram)continue;
+        top.push_back({{"name",utf(row.name)},{"ram",row.ram/1048576},{"cpu",row.cpu<0?J(nullptr):J(std::round(row.cpu*10)/10)},{"count",row.count}});
+        if(top.size()==4)break;
     }
-    send({{"modeStatus",{{"active",active()},{"title",utf(title(active()))},{"alarm",alarm},{"measured",measured},
-        {"delta",changeMiB},{"measuring",measureUntil!=0},{"memory",sample.memory},{"cpu",sample.cpu},
-        {"total",sample.total/1048576},{"free",sample.available/1048576},{"recentRam",view==9?memoryTrace.snapshot(GetTickCount64()):J::array()},{"top",top},{"vm",sample.vm.value_or(0)/1048576},{"rev",data.at("rev")},{"returnTo",returnTo},{"refresh",selectedMode().at("refresh")},{"temporary",temporary>=0}}}});
+    return top;
+}
+void status(){
+    if(!primary.ready)return;
+    const auto now=GetTickCount64();
+    J s={{"active",active()},{"title",utf(title(active()))},{"alarm",alarm},
+        {"memory",sample.memory},{"cpu",sample.cpu},
+        {"total",sample.total/1048576},{"free",sample.total?J(sample.available/1048576):J(nullptr)},
+        {"vm",sample.vm?J(*sample.vm/1048576):J(nullptr)},{"rev",data.at("rev")},{"returnTo",returnTo},
+        {"refresh",selectedMode().at("refresh")},{"temporary",temporary>=0},{"trial",diagnosis::trial.state(now)},
+        {"interval",interval},{"regular",regularRate(interval)},{"effective",refresh(interval)}};
+    if(view==9&&primary.diagnosticScope!=3){
+        if(!primary.diagnosticScope){
+            s["top"]=leaders(false);
+            s["cpuTop"]=leaders(true);
+        }
+        s["details"]=diagnosis::detailReport(now);
+        s["analysis"]=diagnosis::trace.report(signal());
+        s["series"]=diagnosis::trace.plot();
+        s["comparison"]=diagnosis::comparison.state(now);
+        s["snooze"]=snooze>now?(snooze-now+999)/1000:0;
+    }
+    J packet;packet["modeStatus"]=std::move(s);send(packet);
 }
 void persist(J updated){
     require(!IsUserAnAdmin()&&updated.at("rev")==data.at("rev")&&rawState==stored(storage));
@@ -196,11 +205,6 @@ void persist(J updated){
     rawState=text;data=std::move(updated);blockedSince=0;
 }
 bool blocked(){return flow::running||flow::work.valid()||center::task.valid()||job.valid()||busyRuntime()||operation.valid()||unitBusy();}
-void measure(ULONGLONG now){
-    measured=false;
-    if(sample.memory<0)return;
-    beforeMiB=static_cast<long long>(sample.available/1048576);measureUntil=now+30000;
-}
 void change(int n,bool automatic=false,bool transient=false){
     require(n>=0&&size_t(n)<data["profiles"].size()&&!blocked());
     if(n==active()&&(temporary<0||automatic))return;
@@ -213,16 +217,89 @@ void change(int n,bool automatic=false,bool transient=false){
         auto next=data;next["previous"]=temporary>=0?returnTo:active();next["active"]=n;
         persist(next);temporary=returnTo=-1;
     }
-    if(!automatic){muted=true;alarm=false;snooze=GetTickCount64()+900000;}
-    blockedSince=0;measure(GetTickCount64());
+    const bool finishingTrial=!transient&&diagnosis::trial.index>=0;
+    if(finishingTrial)diagnosis::trial.clear();
+    if(!automatic){muted=true;alarm=false;snooze=GetTickCount64()+1000ull*signal().cooldown;}
+    blockedSince=0;
+    if(!(finishingTrial&&automatic))diagnosis::measure(GetTickCount64());
     recordEvent(L"Pulse",tr(L"Profile · ",L"Профиль · ")+title(active()));
     publish();status();sync();
+}
+// Temporary cadence never goes into Desktop.v1. A temporary profile uses
+// the existing transient slot so closing Pulse also restores the saved choice.
+bool canStartTrial(const J& j){
+    using diagnosis::trial;
+    try{
+        if(!integer(j.at("minutes"),5,60)||!integer(j.at("pace"),0,10)||
+           !integer(j.at("index"),-1,int(data.at("profiles").size())-1)||
+           j.at("serial")!=trial.serial||j.at("rev")!=data.at("rev")||j.at("active")!=active())return false;
+        int n=j.at("index"),pace=j.at("pace");
+        auto probe=trial;
+        return probe.begin(GetTickCount64(),j.at("minutes"),pace,n)&&
+            (n<0?pace>regularRate(interval):(temporary<0&&n!=active()))&&!blocked()&&
+            rawState==stored(storage)&&(rawState.empty()||valid(J::parse(utf(rawState),nullptr,false)));
+    }catch(...){return false;}
+}
+wstring describeTrial(const J& j){
+    int n=j.at("index"),pace=j.at("pace");
+    auto text=n>=0?tr(L"Profile · ",L"Профиль · ")+title(n):
+        tr(L"Refresh the dashboard every ",L"Обновлять интерфейс раз в ")+std::to_wstring(pace)+tr(L" s",L" с");
+    text+=L" · "+std::to_wstring(j.at("minutes").get<int>())+tr(L" min",L" мин");
+    if(n>=0){
+        auto& p=profileAt(n);
+        text.append(L"\n")+=tr(L"Return to ",L"Вернуться к профилю «")+title(active())+tr(L" at the end of the timer.",L"» в конце проверки.");
+        text.append(L"\n")+=tr(L"Exclusions in this profile · ",L"Исключений в профиле · ")+std::to_wstring(p.at("skip").size());
+        text.append(L"\n")+=tr(L"The profile can filter future launches. Missed launches will not be replayed.",
+            L"Профиль может пропустить будущие запуски. Пропущенные действия не будут выполнены задним числом.");
+    }else text.append(L"\n")+=tr(L"Process and overview updates may be less frequent. Monitoring and timers continue.",
+        L"Списки процессов и обзор будут обновляться реже. Мониторинг и таймеры продолжат работу.");
+    return text+L"\n"+tr(L"Running tasks stay active. No preferences will be saved.",
+        L"Запущенные задачи продолжат работу. Настройки не изменятся.");
+}
+void startTrial(const J& j,bool confirmed=false){
+    using diagnosis::trial;
+    require(canStartTrial(j));
+    if(!confirmed)require(approve(describeTrial(j)));
+    int n=j.at("index");
+    auto now=GetTickCount64();
+    require(trial.begin(now,j.at("minutes"),j.at("pace"),n));
+    nextMetrics=nextLinux=0;
+    if(n>=0){
+        memorySwitch=false;
+        try{change(n,false,true);}catch(...){trial.clear();throw;}
+    }else{
+        diagnosis::measure(now);
+        recordEvent(L"Pulse",tr(L"Temporary refresh · ",L"Временный интервал · ")+std::to_wstring(trial.seconds)+tr(L" s",L" с"));
+        status();
+    }
+}
+void endTrial(bool automatic){
+    using diagnosis::trial;
+    if(!trial.active())return;
+    if(trial.index>=0&&temporary==trial.index&&returnTo>=0){
+        if(blocked()){
+            trial.until=GetTickCount64();status();return;
+        }
+        change(returnTo,true);
+    }
+    trial.clear();
+    nextMetrics=nextLinux=0;
+    recordEvent(L"Pulse",automatic?tr(L"Temporary settings ended",L"Временные настройки сняты"):
+        tr(L"Temporary settings canceled",L"Временные настройки отменены"));
+    status();
 }
 void handle(const J& j){
     string op=j.at("op");
     if(op=="read"){publish();status();return;}
-    if(op=="later"){alarm=false;snooze=GetTickCount64()+900000;status();return;}
+    if(op=="later"){alarm=false;snooze=GetTickCount64()+1000ull*signal().cooldown;status();return;}
+    if(op=="compare"){diagnosis::measure(GetTickCount64());status();return;}
+    if(op=="clearComparison"){diagnosis::comparison.open=false;status();return;}
+    if(op=="undoTrial"){
+        require(j.at("serial")==diagnosis::trial.serial&&diagnosis::trial.active());
+        endTrial(false);return;
+    }
     require(j.at("rev")==data.at("rev")&&j.at("active")==active()&&!blocked());
+    if(op=="trial"){startTrial(j);return;}
     if(op=="apply"){change(j.at("index"));return;}
     require(op=="save"&&temporary<0);
     auto next=j.at("data");
@@ -242,19 +319,8 @@ void handle(const J& j){
     recordEvent(L"Pulse",tr(L"Profiles saved",L"Профили сохранены"));
     publish();status();sync();
 }
-struct PressureWindow {
-    ULONGLONG since{},last{};
-    int limit{},duration{};
-    bool high{};
-    bool observe(ULONGLONG now,int ram,int threshold,int seconds){
-        if(now-last>15000||limit!=threshold||duration!=seconds||ram<0){since=0;high=false;}
-        limit=threshold;duration=seconds;last=now;
-        if(ram<threshold){since=0;if(ram<threshold-4)high=false;}
-        else if(!since)since=now;
-        else if(now-since>=1000ull*seconds)high=true;
-        return high;
-    }
-} pressureWindow;
+using PressureWindow=diagnosis::PressureWindow;
+PressureWindow pressureWindow;
 // All application triggers share one process snapshot. Keep the prior match if enumeration fails.
 std::set<string> matchingApps(const J& profiles){
     std::set<string> matches;
@@ -279,16 +345,18 @@ std::set<string> matchingApps(const J& profiles){
 void pollModes(ULONGLONG now){
     if(now<nextCheck||IsUserAnAdmin())return;
     nextCheck=now+3000;
-    if(measureUntil&&now>=measureUntil&&sample.memory>=0){
-        changeMiB=static_cast<long long>(sample.available/1048576)-beforeMiB;measured=true;measureUntil=0;
-    }
-    memoryTrace.append(now,sample.memory);
-    const bool high=pressureWindow.observe(now,sample.memory,data["threshold"],data["duration"]);
+    if(diagnosis::trial.active()&&now>=diagnosis::trial.until&&(diagnosis::trial.seconds||!blocked()))endTrial(true);
+    diagnosis::capture(now);
+    auto policy=signal();
+    bool latched=pressureWindow.high&&now>=pressureWindow.last&&now-pressureWindow.last<=diagnosis::gap&&
+        pressureWindow.limit==policy.threshold&&pressureWindow.duration==policy.duration;
+    const bool high=pressureWindow.observe(now,diagnosis::trace.rows.back().ram,policy.threshold,policy.duration);
     if(!high){alarm=false;muted=false;}
     if(active()==4)alarm=false;
-    bool notify=high&&data["warn"]==true&&!muted&&now>=snooze&&active()!=4;
-    if(notify&&!alarm){alarm=true;snooze=now+900000;balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
-    if(primary.visible())status();
+    bool notify=high&&!latched&&data["warn"]==true&&!muted&&now>=snooze&&active()!=4;
+    if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
+    diagnosis::share(now);
+    if(primary.visible()&&!primary.freeze&&view==9&&primary.diagnosticScope!=3)status();
     if(blocked()||!initialized||!schedulesKnown)return;
     SYSTEMTIME t;GetLocalTime(&t);
     string clock=std::format("{:02}:{:02}",t.wHour,t.wMinute);
@@ -303,6 +371,7 @@ void pollModes(ULONGLONG now){
     }
     lastMinute=clock;runningApps=std::move(apps);
     if(temporary>=0){
+        if(diagnosis::trial.index>=0)return;
         if((memorySwitch?!high:
               !runningApps.contains(profileAt(temporary)["value"].get<string>())))change(returnTo,true);
         return;

@@ -77,6 +77,14 @@ Use `probe` with `sensor` and `out` to name a value. A `compare` node takes `arg
 
 **Action requests** is a separate opt-in under **Settings → MCP**. With both permissions, `pulse_request_action` can ask to run an enabled manual workflow, cancel the matching agent-requested run or restore the last saved board. Use `action` of `run`, `cancel` or `restore`, a fresh revision and a new request ID. Include `index` only for run or cancel. Each request waits for the user's confirmation in Pulse. The tool cannot approve its own changes. Read the updated summary and trace to verify the outcome. Restoring a plan cannot reverse completed external actions.
 
+### Diagnostics in the 1.13.1 preview
+
+With **Summary only**, call `pulse_check_optimization` with no arguments to use the current settings. Optional fields are `threshold` (50–99%), `duration` (10–600 s) and `cooldown` (60–3600 s). The numeric report estimates episodes over the last 15 minutes. It omits process names and paths. Missing values use −1, `appCpu` uses hundredths of one percent and memory uses MiB. A missing monitor or stale reading returns `available: false`.
+
+To use `pulse_propose_optimization`, enable **Summary and drafts** and **Action requests**. Supply the current `revision` from `pulse_summary`, `sampleToken` from the check, a fresh `requestId`, `action: "trial"`, `pace` (5 or 10 seconds, longer than the current interval) and `minutes` (5, 15, 30 or 60). Review and confirm in Pulse. Call the check again to see comparison results. To request an early return for an MCP-initiated trial, refresh both tokens and the request ID, send `action: "undoTrial"` without `pace` or `minutes` and confirm locally. Only the user can end a manually initiated trial.
+
+[Read the forecast and comparison](diagnostics.md)
+
 ## Privacy and integration
 
 The chart cache in %LOCALAPPDATA%\WSL Pulse\graph-cache-v1.dat contains timestamps and aggregate readings only, with no names or commands. The separate optional Optimizer history can include process names. The app sends no telemetry. The optional Tribute link opens a donation page in the browser. Every 30 seconds by default it queries `wsl.exe --list --quiet` and `wsl.exe --list --running --quiet`. These can contact the WSL service. These list queries run no commands inside distributions. A question mark means the query failed. A dash means a reading is unavailable.

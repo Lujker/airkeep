@@ -6,14 +6,15 @@ const requests=[
  rpc('initialize',1,{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Pulse-Test',version:'1'}}),
  rpc('notifications/initialized'),rpc('tools/list',2),
  rpc('tools/call',3,{name:'pulse_summary',arguments:{}}),
- rpc('tools/call',4,{name:'invalid',arguments:{}}),rpc('ping',5)
+ rpc('tools/call',4,{name:'invalid',arguments:{}}),rpc('ping',5),
+ rpc('tools/call',6,{name:'pulse_check_optimization',arguments:{}})
 ]
 const child=spawnSync('build/widget.exe',['--test-stdio'],{input:requests.map(j=>JSON.stringify(j)+'\n').join(''),encoding:'utf8',timeout:15000})
 assert.equal(child.status,0,child.stderr)
 const res=child.stdout.trim().split('\n').map(line=>JSON.parse(line))
-assert.deepEqual(res.map(j=>j.id),[1,2,3,4,5])
+assert.deepEqual(res.map(j=>j.id),[1,2,3,4,5,6])
 assert.equal(res[0].result.protocolVersion,'2025-11-25')
-assert.equal(res[1].result.tools.length,9)
+assert.equal(res[1].result.tools.length,10)
 assert.equal(res[1].result.tools.at(-5).name,'pulse_propose_workflow')
 const summary=JSON.parse(res[2].result.content[0].text)
 assert.ok(summary.revision&&summary.profiles.length===6)
@@ -21,6 +22,7 @@ assert.deepEqual(summary.profiles.map(p=>p.preset),['Original','Work','Developme
 assert.equal(summary.profiles[3].index,3)
 assert.equal(res[3].result.isError,true)
 assert.deepEqual(res[4].result,{})
+assert.deepEqual(JSON.parse(res[5].result.content[0].text),{available:false,queued:false})
 // Replay the documented branch through the isolated stdio fixture.
 const example=JSON.parse(require('node:fs').readFileSync('docs/guides/access.md','utf8').split('```json')[1].split('```')[0])
 example.revision=summary.revision

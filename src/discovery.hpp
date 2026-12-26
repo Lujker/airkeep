@@ -75,26 +75,30 @@ inline bool runningNow(const std::wstring& name) {
 }
 // Only an explicit inspection (or an opted-in refresh on the visible page).
 // No shell, sudo, arbitrary service commands, or writes inside the distribution.
-inline Catalog discover(std::wstring name) {
+inline Catalog readCatalog(std::wstring name,bool (*blocked)(const std::wstring&)) {
     Catalog result;
     result.machine=name;
     if(!validMachine(name)) return result;
+    const auto allowed=[&]{return runningNow(name)&&(!blocked||!blocked(name));};
     auto exe=systemFile(L"wsl.exe");
     for(bool user:{true,false}) {
         // Some WSL versions treat quotes around the distro as literal characters.
         auto cmd=L"wsl.exe -d "+name+L" --exec /usr/bin/systemctl "+
             (user?L"--user ":L"")+L"--no-legend --no-pager --plain --full --type=service,timer ";
-        if(!runningNow(name)) return result;
+        if(!allowed()) return result;
         auto loaded=capture(exe,cmd+L"list-units --all",true,true);
-        if(!runningNow(name)) return result;
+        if(!allowed()) return result;
         auto files=capture(exe,cmd+L"list-unit-files",true,true);
         mergeUnits(result,user,loaded,files);
     }
-    result.running=runningNow(name);
+    result.running=allowed();
     std::stable_sort(result.units.begin(),result.units.end(),[](auto& a,auto& b){
         auto score=[](const Unit& u){return u.active==L"failed"?0:u.active==L"active"?1:2;};
         return score(a)<score(b);
     });
     return result;
+}
+inline Catalog discover(std::wstring name) {
+    return readCatalog(std::move(name),nullptr);
 }
 }

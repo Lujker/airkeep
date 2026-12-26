@@ -15,6 +15,10 @@
 !/src/studio.js
 !/tests/studio.js
 !/tests/automation.js
+!/tests/efficiency.js
+!/tests/heap.js
+!/tests/turnover.js
+!/tests/diagnostics.js
 !/tests/compatibility.js
 !/tests/parity.js
 !/tests/transport.js
@@ -27,6 +31,7 @@
 !/src/linux_inspect.py
 !/src/linux_storage.py
 !/tests/linux_inspect.py
+!/tests/linux_summary.py
 !/tests/linux_storage.py
 !/tests/workspace.js
 !/tests/board.js

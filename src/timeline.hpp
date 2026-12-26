@@ -9,6 +9,7 @@ bool valid(const J& row){
     if(!row.is_array()||row.size()!=10)return false;
     for(int k=0;k<10;++k){
         if(k==5||k==6||k==8){if(!row.at(k).is_string()||row.at(k).get_ref<const string&>().size()>192)return false;}
+        else if((k==3||k==4)&&row.at(k).is_null())continue;
         else if(!row.at(k).is_number_integer()||row.at(k)<0||row.at(k)>1000000000000LL)return false;
     }
     return row[1]<=100&&row[2]<=100;
@@ -57,8 +58,8 @@ void update(ULONGLONG now){
         return s.size()<=192?s:string("…");
     };
     auto t=minute();
-    entries.push_back(J::array({t,sample.cpu,sample.memory,sample.vm.value_or(0)/1048576,
-        sample.network?(sample.network->up+sample.network->down)/1024:0,label(modes::title(modes::active())),
+    entries.push_back(J::array({t,sample.cpu,sample.memory,sample.vm?J(*sample.vm/1048576):J(nullptr),
+        sample.network?J((sample.network->up+sample.network->down)/1024):J(nullptr),label(modes::title(modes::active())),
         ram.empty()?"":label(ram[0].name),ram.empty()?0:ram[0].ram/1048576,
         cpu.empty()||cpu[0].cpu<0?"":label(cpu[0].name),cpu.empty()?0:std::max(0,int(cpu[0].cpu))}));
     prune(entries,t);dirty=true;
@@ -83,5 +84,5 @@ void handle(const J& req){
 void historyTick(){timeline::update(GetTickCount64());}
 bool needsRanking(){
     timeline::init();
-    return (primary.visible()&&(view==9||(view==4&&previewTile>=0)))||(timeline::enabled&&GetTickCount64()+3500>=timeline::nextSample);
+    return (primary.visible()&&!primary.freeze&&((view==9&&!primary.diagnosticScope)||(view==4&&previewTile>=0)))||(timeline::enabled&&GetTickCount64()+3500>=timeline::nextSample);
 }
