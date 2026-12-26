@@ -25,7 +25,7 @@ const settingsLabel=()=>pageName('settings')
 const layoutLabel=()=>L('Layout','Раскладка')
 const prefsTabs=()=>[desktopLabel(),visuals(),L('Applications','Приложения'),L('Access','Доступ')]
 const switchNames=()=>({glass:L('Transparency','Прозрачность'),motion:L('Motion','Анимация'),high:L('High contrast','Высокий контраст'),privacy:L('Hide private content','Скрыть личные данные'),
- zoom:L('Enlarge on hover','Увеличение при наведении'),top:L('Place at top','Расположение сверху'),crowd:L('More applications','Больше приложений'),quiet:L('Do not disturb','Не беспокоить'),
+ zoom:L('Enlarge on hover','Увеличение при наведении'),top:L('Place at top','Расположение сверху'),autoHide:L('Hide panel until hover','Скрывать до наведения'),separators:L('Dividers','Разделители'),crowd:L('More applications','Больше приложений'),quiet:L('Do not disturb','Не беспокоить'),
  eco:L('Save energy','Экономия заряда'),rate:L('Keep awake','Не засыпать'),wifi:'Wi-Fi',bluetooth:'Bluetooth',sound:L('Sound','Звук')})
 const applyTheme=()=>{
  const c=cfg(),root=document.documentElement
@@ -147,18 +147,23 @@ function eventRow(e,where=''){
  '<span class="eventMeta"><small>'+e.time+'</small>'+(e.unread?dot('sky'):'')+'</span>',S.pin===e.id&&where!=='summary'?'on':'')
 }
 function drawDock(){
+ drawBarContents()
+ decorateBar()
+ showPanelPreview()
+}
+function drawBarContents(){
  const elDock=el('desktop')
  if(S.original){
   elDock.innerHTML='<div class="native">'+I('start',20)+I('search')+ib('page:'+S.screen,'pulse','WSL Pulse')+'<span>'+L('Windows · simulation','Windows · имитация')+'</span>'+btn('origin','Pulse Desktop','pulse','primary')+'</div>'
   return
  }
- const c=cfg(),small=innerWidth<1180||c.layout==='Minimal',tiny=innerWidth<880
+ const c=cfg(),widthAvailable=availableWidth(),small=widthAvailable<1180||c.layout==='Minimal',tiny=widthAvailable<880
  const show=m=>c.modules.includes(m)
  const current=S.windows.find(w=>w.id===S.active)?.app
  const groups=WindowIndex.windowsIndex(activeWindows(),0).groups
  const opened=w=>groups.get(w)||[]
  const source=visibleApps()
- const count=show('apps')?Math.max(1,Math.floor(((Math.min(1640,innerWidth-24)-Math.min(270,Math.max(196,innerWidth*.18)))/2-(tiny?146:small?219:286))/40)):0
+ const count=show('apps')?Math.max(1,Math.floor(((Math.min(1640,widthAvailable-24)-Math.min(270,Math.max(196,widthAvailable*.18)))/2-(tiny?146:small?219:286))/40)):0
  const overflow=source.length>count
  const visible=source.slice(0,Math.max(count,1))
  const priority=S.min&&S.apps.includes('pulse')?'pulse':current
@@ -179,12 +184,14 @@ function drawDock(){
  const [t,d]=e?eventText(e):[activityTitle(),L('All caught up','Пока тихо')]
  const aux=e?.progress&&!privacy()?progress(e.progress):'<small>'+esc(!e||privacy()?d:e.answer?L('Replied','Ответ отправлен'):e.id==='ask'?L('Agent A · waiting','Агент A · ждёт ответа'):d)+'</small>'
  const middle='<div class="island" id="middle">'+cmd('pop:visits',(e?eventIcon(e,26):glyph('bell','sky',26))+'<span class="label"><strong>'+esc(t)+'</strong>'+aux+'</span>'+I('up',12),'',activityTitle())+'</div>'
- let width=innerWidth-(c.layout==='Minimal'?350:510)
- const metrics=show('metrics')&&!tiny&&c.layout!=='Minimal'?'<div class="island miniMeters">'+c.widgets.slice(0,width<640?1:width<830?2:3).map(k=>{
+ let width=widthAvailable-(c.layout==='Minimal'?350:510)
+ const countMeters=width<640?1:width<830?2:3
+ const hiddenMeters=show('metrics')&&(tiny||c.layout==='Minimal'||c.widgets.length>countMeters)
+ const metrics=show('metrics')&&c.widgets.length&&!tiny&&c.layout!=='Minimal'?'<div class="island miniMeters">'+c.widgets.slice(0,countMeters).map(k=>{
   const i=baseDials().findIndex(a=>a[0]===k),[id,t,n,,desc,shade]=baseDials()[i]
-  return cmd('metric:'+id,(!small?chart(i,true):'')+'<b class="tint">'+(S.empty?'—':i===1?'79%':i===3?'1.8 MB/s':n+'%')+'</b>',shade,t+' · '+desc)
+  return cmd('metric:'+id,(!small?chart(i,true):'')+'<b class="tint">'+(S.empty?'—':i===1?'79%':i===3?'1.8 MB/s':i===2?'7.4 MB/s':n+'%')+'</b>',shade,t+' · '+desc)
  }).join('')+'</div>':''
- const sys='<div class="island rightTray">'+(!tiny?ib('pop:tray','up',L('Tray and tools','Трей и инструменты')):'')+
+ const sys='<div class="island rightTray">'+(hiddenMeters&&!tiny?ib('pop:widgets','more',L('More widgets','Ещё виджеты')):'')+(!tiny?ib('pop:tray','up',L('Tray and tools','Трей и инструменты')):'')+
  cmd('pop:settings',(tiny?'':I(c.wifi?'wifi':'globe',16))+I(c.sound?'volume':'mute',16)+(!small?I('battery',17):''),'sysBtn '+chosen(S.panel,'settings'),quickLabel())+
  (!small&&show('tray')?cmd('keys',c.keys,'',L('Keyboard layout · demo','Раскладка клавиатуры · пример')):'')+
  (show('clock')&&!tiny?cmd('pop:clock','<b>14:32</b>'+(!small?'<small>26.12.26</small>':''),'timeBtn',L('Calendar','Календарь')):'')+

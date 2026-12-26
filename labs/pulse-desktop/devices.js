@@ -46,11 +46,11 @@ function volumeSlider(k,i,t){
 }
 function changeSlide(t){
  const k=t.dataset.slide
- if(k==='radius'){
+ if(['radius','gap','blur','opacity'].includes(k)){
   const prefs=draftPanel()
-  prefs.radius=clamp(Number(t.value),6,25)
-  t.nextElementSibling.textContent=prefs.radius+' px'
-  applyTheme()
+  prefs[k]=PanelPlan.shape({...prefs,[k]:Number(t.value)})[k]
+  t.nextElementSibling.textContent=prefs[k]+(k==='opacity'?'%':' px')
+  applyTheme();drawDock()
   const area=$('.pageHead .h')
   if(area)area.innerHTML=editorActions()
   return

@@ -14,7 +14,7 @@ const baseApps=['files','terminal','editor','browser','pulse']
 const paths=['overview','warm','pine']
 const profiles=()=>[L('Work','Работа'),L('Development','Разработка'),L('Gaming','Игра'),L('Presentation','Презентация'),L('Compact','Компактный')]
 const layouts=['Islands','Classic','Minimal']
-const initPanel=()=>({layout:'Islands',theme:'dark',glass:true,motion:true,high:false,zoom:true,top:false,wall:0,volume:54,bright:86,
+const initPanel=()=>({...PanelPlan.shape(),layout:'Islands',theme:'dark',glass:true,motion:true,high:false,zoom:true,top:false,wall:0,volume:54,bright:86,
  sound:true,wifi:true,bluetooth:true,eco:false,quiet:false,rate:false,crowd:false,privacy:false,profile:0,keys:'ENG',radius:22,
  modules:['start','apps','wsl','center','metrics','tray','clock'],widgets:['cpu','ram','net'],where:0,follow:false,wrap:false})
 const apps=()=>({

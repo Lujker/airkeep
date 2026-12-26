@@ -32,6 +32,7 @@ function dismiss(restore=false){
  for(const x of $$('#desktop .on'))x.classList.remove('on')
  for(const x of $$('#desktop [aria-expanded]'))x.setAttribute('aria-expanded','false')
  if(S.refreshDock){S.refreshDock=false;drawDock()}
+ if(cfg().autoHide&&!S.original&&!S.workDraft)el('desktop').classList.add('autohide')
 }
 function popup(name,origin=null,hover=false){
  if(S.panel===name&&!S.hover&&!hover&&name!=='context'&&S.source===origin){dismiss(true);return}
@@ -291,7 +292,7 @@ function dispatch(act,source=null,ev=null){
  if(k==='incoming')return incoming(v)
  if(k==='pop')return popup(v,source)
  if(k==='dismiss')return dismiss(true)
- if(k==='page')return page(v)
+ if(k==='page'){S.prefsSearch='';return page(v)}
  if(k==='return')return previousPage()
  if(k==='mimic'&&v!=='data')return announce(L('Preview only · no changes','Только пример · без изменений'))
  if(k==='reset'){
@@ -320,16 +321,23 @@ function dispatch(act,source=null,ev=null){
  else if(k==='device')return selectDevice(a)
  else if(k==='keys')c.keys=c.keys==='ENG'?'РУС':'ENG'
  else if(k==='profile'){setProfile(a);dismiss()}
- else if(k==='pref'){S.prefsTab=v;el('view').scrollTop=0}
+ else if(planControl(k,v,a)){}
+ else if(k==='pref'){S.prefsSearch='';S.prefsTab=v;el('view').scrollTop=0}
+ else if(k==='updateExample'){
+  const owner=S;S.updateDemo=1
+  setTimeout(()=>{if(owner!==S)return;S.updateDemo=2;if(S.screen==='about')drawWindow()},950)
+ }
+ else if(k==='aboutLinks')S.linksDemo=v
  else if(k==='editLayout')draftPanel()
- else if(k==='saveLayout'){if(S.workDraft)S.cfg=structuredClone(S.workDraft);S.workDraft=null}
+ else if(k==='saveLayout'){if(S.workDraft){S.cfg=structuredClone(S.workDraft);S.plans=PanelPlan.apply(S.plans,S.display||'primary',S.cfg)}S.workDraft=null}
  else if(k==='revertLayout')S.workDraft=null
  else if(k==='resetLayout'){
   const d=draftPanel(),t=initPanel()
-  for(const name of ['modules','widgets','layout','top','radius','crowd'])d[name]=t[name]
+  Object.assign(d,PanelPlan.shape(t))
  }
  else if(k==='module'){
   const d=draftPanel()
+  if(PanelPlan.mandatory.includes(v))return
   if(d.modules.includes(v))d.modules=d.modules.filter(q=>q!==v)
   else d.modules.splice(v==='clock'?d.modules.length:d.modules.includes('center')&&v!=='metrics'?d.modules.indexOf('center'):d.modules.indexOf('tray'),0,v)
  }

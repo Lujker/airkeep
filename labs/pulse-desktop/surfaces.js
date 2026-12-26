@@ -82,7 +82,7 @@ function moreWindows(group=''){
 function settingsTray(){
  return popHeading(L('Tray and tools','Трей и инструменты'))+
  '<div class="actionGrid">'+[['page:feed','pulse','Pulse'],['guest:docker','boxes','Docker'],['pop:visits','bell',activityTitle()],['page:settings','settings',settingsLabel()]].map(([a,k,t])=>cmd(a,I(k,20)+t)).join('')+'</div><hr>'+
- row('pop:settings',I('sliders'),quickLabel())+row('pop:clock',I('calendar'),L('Calendar','Календарь'))+
+ row('pop:settings',I('sliders'),quickLabel())+row('pop:widgets',I('resources'),L('All widgets','Все виджеты'))+row('pop:clock',I('calendar'),L('Calendar','Календарь'))+
  row('origin',I('desk'),L('Use the Windows taskbar','Вернуть панель Windows'),L('Other icons stay available in Windows','Другие значки остаются в Windows'))
 }
 function profilePanel(){
@@ -167,10 +167,12 @@ function resolveAnchor(){
 }
 function fillPopup(reveal=false){
  const n=el('floater'),k=S.panel
- const panels={launch:launchPanel,settings:quickPanel,guests:popGuests,visits:popupFeed,help:helpPanel,context:contextMenu,windows:()=>moreWindows(S.group),more:()=>moreWindows(),tray:settingsTray,profiles:profilePanel}
+ const panels={widgets:extraWidgets,launch:launchPanel,settings:quickPanel,guests:popGuests,visits:popupFeed,help:helpPanel,context:contextMenu,windows:()=>moreWindows(S.group),more:()=>moreWindows(),tray:settingsTray,profiles:profilePanel}
  const pos=reveal?0:n.scrollTop
  n.hidden=false
+ el('desktop').classList.remove('autohide')
  n.className='glass '+k+(reveal?' showing':'')
+ adjustBar(n)
  n.setAttribute('role',k==='context'?'group':'dialog')
  const titles={launch:starts(),settings:quickLabel(),guests:'WSL',visits:activityTitle(),help:'Pulse Desktop',context:L('Actions','Действия'),windows:appNames(S.group),more:L('Windows','Окна'),tray:L('Tray','Трей'),profiles:layoutLabel()}
  n.setAttribute('aria-label',titles[k]||'Pulse Desktop')

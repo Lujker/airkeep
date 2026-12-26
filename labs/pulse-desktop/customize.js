@@ -24,34 +24,51 @@ function preferences(){
     note(L('This demo has no system privileges. No data leaves this window.','У макета нет системных прав. Данные не покидают окно.'))+
     [L('Windows settings','Параметры Windows'),L('System notifications','Уведомления Windows'),L('MCP connections','Подключения MCP'),L('WSL commands','Команды WSL')].map(t=>'<div class="setting">'+glyph('shield')+label(t)+pill(L('Not connected','Нет подключения'),'amber')+'</div>').join('')+'</div>'
  }else{
-  const fixed=['start','tray','center']
-  const all=initPanel().modules
-  const allowedMove=k=>['apps','wsl','start','metrics','tray'].includes(k)
-  const list=c.modules.concat(all.filter(k=>!c.modules.includes(k)))
-  const selected=k=>c.modules.includes(k)
-  const demo='<div class="previewDock"><div class="previewBg">'+
-   '<div class="previewTip">'+I('bell',17)+'<span>'+esc(eventText(selectedEvent()||eventBase()[0])[0])+'</span>'+countBadge()+'</div><div class="h miniature '+c.layout.toLowerCase()+'">'+
-   c.modules.map(k=>'<div class="miniPill">'+I(mIcon(k),17)+(k==='apps'?I('braces',17)+I('folder',17):k==='center'?'<span>Pulse</span>':k==='clock'?'<span>14:32</span>':'')+'</div>').join('')+'</div></div></div>'
-  body='<div class="card">'+titleBar(layoutLabel(),split('layout',layouts,layouts.indexOf(c.layout)))+
-   demo+'<div class="h wrap">'+btn('pop:profiles',profiles()[c.profile],'point')+btn('pop:visits',activityTitle(),'bell')+
-   btn('resetLayout',L('Reset layout','Сбросить раскладку'),'back','push link')+'</div>'+
-   (S.workDraft?note(L('Preview on the desktop. Apply or discard changes here.','Изменения видны на панели. Примените их или отмените здесь.')):'')+'</div>'+
-   '<div class="card">'+titleBar(L('Modules','Модули'))+
-   list.map(k=>'<div class="setting module" data-drop="panel:'+k+'" '+(selected(k)&&allowedMove(k)?'draggable="true" data-order="panel:'+k+'"':'')+'>'+
-    glyph(mIcon(k),'blue',25)+label(moduleLabel(k))+
-    (selected(k)&&allowedMove(k)?ib('modMove:'+k+':-1','left',L('Move left','Сдвинуть влево'))+ib('modMove:'+k+':1','right',L('Move right','Сдвинуть вправо')):'')+
-    (fixed.includes(k)?pill(L('Required','Обязательно'),'sky'):toggle('module:'+k,selected(k),moduleLabel(k)))+'</div>').join('')+
-   '<hr>'+settingRow('top','desk')+settingRow('crowd','stack')+
-   '<div class="slide">'+I('sliders',16)+'<label for="rounding">'+L('Corners','Скругление')+'</label><input id="rounding" type="range" min="6" max="25" data-slide="radius" value="'+c.radius+'"><output>'+c.radius+' px</output></div></div>'
+  body=panelBuilder()
  }
  return head(settingsLabel(),editorActions())+
- '<div class="rail prefPane"><div class="card side">'+prefsTabs().map((t,i)=>row('pref:'+prefsKeys[i],I(['desk','sun','braces','shield'][i],17),t,'','',chosen(key,prefsKeys[i]))).join('')+'</div>'+
+ '<div class="rail prefPane">'+prefSide(key)+
  '<div class="v preferences">'+body+'</div></div>'
 }
+function preferenceMatches(q){
+ const items=[
+  ['pref:layout',desktopLabel(),'layout monitor панель экран виджеты widgets desktop'],
+  ['pref:visual',visuals(),'lang theme dark light contrast язык тема цвет тёмная светлая'],
+  ['pref:apps',L('Applications','Приложения'),'applications sleep awake запуск сон экран запуск'],
+  ['pref:access',L('Permissions','Разрешения'),'service access права служба разрешения uac admin'],
+  ['page:startup',pageName('startup'),'startup автозагрузка autostart'],
+  ['page:services',pageName('services'),'service службы'],
+  ['page:agents','MCP','agents агенты'],
+  ['page:about',pageName('about'),'update version обновление версия канал']
+ ]
+ const f=q.trim().toLowerCase().replace(/ё/g,'е')
+ return items.filter(([,a,b])=>(a+' '+b).toLowerCase().replace(/ё/g,'е').includes(f))
+}
+function preferenceSearch(){
+ const value=S.prefsSearch||''
+ const items=preferenceMatches(value)
+ return (items.map(([a,t])=>row(a,I('right',15),t,'','')).join('')||empty(L('No matches','Совпадений нет')))
+}
+function prefSide(key){
+ const words=prefsTabs()
+ return '<div class="card side prefSide">'+inputSearch('prefsQuery',L('Find a setting','Найти настройку'),S.prefsSearch,'slimField')+
+  '<div id="prefsMatches"'+(S.prefsSearch?'':' hidden')+'>'+preferenceSearch()+'</div><div id="prefsSections"'+(S.prefsSearch?' hidden':'')+'>'+
+   words.map((t,i)=>row('pref:'+prefsKeys[i],I(['desk','sun','braces','shield'][i],17),t,'','',chosen(key,prefsKeys[i]))).join('')+'</div></div>'
+}
 function aboutPage(){
+ const state=S.updateDemo||0
+ const msg=[L('Check for updates','Проверить обновления'),L('Checking files','Проверка файлов'),L('Demo complete','Проверка в макете завершена')][state]
  return '<div class="bounded v">'+head(pageName('about'))+
  '<div class="card about"><div class="h">'+pad('pulse',55)+'<div class="v"><h1>WSL Pulse</h1><p>Pulse Desktop · '+L('Design study','Интерактивный макет')+' · 1.14</p></div></div>'+
  '<p>'+L('Try the panel, Activity and the main window with simulated applications and events. Nothing is installed or saved when you close the page.','Проверьте панель, активность и окно на тестовых приложениях и событиях. После закрытия ничего не устанавливается и не сохраняется.')+'</p>'+
  '<div class="actions">'+btn('pop:help',L('Walkthroughs','Маршруты'),'about','primary')+btn('origin',L('Return to Windows','Вернуть Windows'),'desk')+'</div></div>'+
- '<div class="card">'+titleBar(L('Current build','Текущая сборка'))+row('page:permissions',glyph('shield'),L('Offline demo','Автономный макет'),L('No update service in a mockup','Без подключения к обновлениям'))+'</div></div>'
+ '<div class="card">'+titleBar(L('Reference build','Исходная сборка'),pill('1.13.9-preview.1'))+
+ '<div class="setting">'+glyph('cube')+label(L('Update channel','Канал обновлений'),'Preview · '+L('Offline example','Автономный пример'))+
+ btn('updateExample',msg,state===1?'clock':'search','','',state===1?'disabled':'')+'</div>'+
+ (state===1?progress(62):state===2?note(L('Simulation only. Nothing was downloaded.','Только пример. Загрузки не было.')):'')+
+ row('page:permissions',glyph('shield'),L('Offline demo','Автономный макет'),L('No update service in a mockup','Без подключения к обновлениям'))+'</div>'+
+ '<div class="card v">'+titleBar(L('Project','Проект'))+
+ '<div class="actions">'+btn('aboutLinks:docs',L('Documentation','Документация'),'note')+btn('aboutLinks:fund',L('Support the project','Поддержать проект'),'spark')+
+ btn('aboutLinks:source',L('Source code','Код проекта'),'braces')+'</div>'+
+ (S.linksDemo?note(L('The live links are in the installed app. This demo stays offline.','Ссылки доступны в установленном Pulse. В макете все действия выполняются без сети.')):'')+'</div></div>'
 }

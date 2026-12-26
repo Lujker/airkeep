@@ -1,5 +1,5 @@
 /* Desktop lab. Shared sizes in logical pixels. */
-:root{
+:root,[data-tone=dark]{
  --fg:#f4f6fd;--sub:#aeb6c8;--faint:#8b96ae;--stroke:#edf4ff13;--strong:#ffffff26;--soft:#ffffff0b;
  --hover:#e6eeff12;--surface:#141923e8;--card:#212632;--panel:#1b202b;--base:#171b26;--overlay:#171b29ed;
  --shadow:0 12px 60px #06081855,0 3px 14px #00000028,0 0 0 .5px #0002;
@@ -9,7 +9,7 @@
  font-family:"Segoe UI Variable","Segoe UI",sans-serif;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.42;letter-spacing:.002em;
  color-scheme:dark;user-select:none;--ink:#071b25;
 }
-:root.light{color-scheme:light;--fg:#1a2131;--sub:#535d70;--faint:#667189;--stroke:#27385b1b;--strong:#27385b31;--soft:#283e680b;--hover:#35497b14;
+:root.light,[data-tone=light]{color-scheme:light;--fg:#1a2131;--sub:#535d70;--faint:#667189;--stroke:#27385b1b;--strong:#27385b31;--soft:#283e680b;--hover:#35497b14;
  --surface:#eff4faf0;--card:#fdfdff;--panel:#f8faff;--base:#f1f4fb;--overlay:#f7f9ffe9;--ring:inset 0 1px 0 #fffe;
  --accent:#065d89;--sky:#067aaa;--violet:#7356c9;--green:#077b61;--amber:#965407;--rose:#bb366b;--blue:#286cce;--teal:#038588;
  --fill:#0a93cc19;--shadow:0 18px 48px #07193c33,0 4px 14px #020f2c1f;--ink:#fff}
@@ -611,3 +611,57 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
  .svcLine .svcEntry{padding-left:0;margin-left:0;border-left:0}
  .svcLine .svcTail{font-size:11px}
 }
+
+.previewBg{grid-template-columns:minmax(0,1fr);align-content:center;justify-items:stretch}
+.previewTip{justify-self:center;max-width:100%;overflow:hidden}
+.previewTip span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.previewBg:has(#layoutPreview){display:grid;min-height:147px;gap:3px}
+#layoutPreview{height:60px;width:100%;overflow:hidden;isolation:isolate}
+.panelControls{min-width:0}
+.panelControls .section{flex-wrap:wrap}
+.panelControls .setting select{background:var(--panel);padding:7px 10px;border:1px solid var(--strong);border-radius:8px;max-width:62%}
+.panelControls .slide label{min-width:140px}
+.panelControls .slide input{max-width:330px}
+.panelControls .slide output{width:53px}
+#desktop .island,.classic #desktop #dock,#floater.glass{background:color-mix(in srgb,var(--panel) var(--panel-alpha,92%),transparent)}
+.classic #desktop .island{background:transparent}
+#desktop .island#middle{border-color:color-mix(in srgb,var(--dock-title) 50%,transparent)}
+#desktop .island .startBtn,#desktop .island .bell{color:var(--dock-title)}
+#desktop .cluster,#desktop #dock{gap:var(--panel-gap,8px)}
+.classic #desktop .cluster{gap:0}
+#desktop.separated .island~.island{border-inline-start:1px solid var(--sub)}
+#desktop[data-density=small]{--dockH:39px}
+#desktop[data-density=small] .island button{height:31px}
+#desktop[data-density=large]{--dockH:50px}
+#desktop[data-density=large] .island button{height:42px}
+#desktop[data-density=large] .island .app{width:44px}
+#desktop[data-density=large] .app .pad{width:27px;height:27px}
+#desktop.slim .miniMeters svg,#desktop.slim .timeBtn small,#desktop.slim [data-act="keys"],#desktop.slim .guestStat b{display:none}
+#desktop.slim .island{padding-inline:4px;gap:0}
+#desktop.slim .island .app{width:33px}
+#desktop.slim .island .ib{width:29px}
+#desktop.slim .island button{padding-inline:5px}
+#desktop.slim .island .ib{padding:0}
+#desktop.slim .cluster{gap:min(var(--panel-gap),5px)}
+#desktop.autohide{transition:transform var(--time),opacity var(--time)}
+#desktop.autohide:not(:hover):not(:focus-within){transform:translateY(calc(100% - 3px));opacity:.38}
+.topDock #desktop.autohide:not(:hover):not(:focus-within){transform:translateY(calc(3px - 100%))}
+#desktop.autohide:after{content:"";position:absolute;inset:auto 10% -12px;height:12px;pointer-events:auto}
+.topDock #desktop.autohide:after{top:-12px;bottom:auto}
+@media(max-width:680px){
+ #desktop #dock{gap:4px}
+ .panelControls .slide label{min-width:0}
+ .panelControls .slide input{min-width:30px}
+ .panelControls .slide{padding-inline:7px}
+}
+
+#desktop,#floater{color:var(--fg)}
+.panelDesign>.h+.notice{margin-top:11px}
+
+.slimField{height:33px;padding-inline:8px;gap:4px;font-size:12px;margin:2px 3px 7px}
+.prefSide>div:not([hidden]){min-width:0}
+#prefsSections .row{border:0;border-radius:8px}
+.screen-about .progress{height:5px;border-radius:4px;background:var(--stroke)}
+.screen-about .setting{flex-wrap:wrap}
+.screen-about .setting .label{min-width:160px}
+@media(max-width:920px){.prefSide>div:not([hidden]){display:flex;flex-wrap:wrap}.slimField{margin:0 6px 0 0}}
