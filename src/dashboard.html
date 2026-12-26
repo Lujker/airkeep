@@ -1376,6 +1376,10 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .jumpRow[aria-selected="true"] svg{color:var(--accent)}
 #wpulse .jumpTail{display:block;border-top:1px solid var(--line);padding:9px 6px 0;margin-top:9px}
 #wpulse .jumpEmpty{padding:10px 0;color:var(--sub)}
+#wpulse .jumpKeys{display:flex;flex-wrap:wrap;gap:4px 8px;padding:0 0 7px}
+#wpulse .jumpKeys button{padding:3px 4px;gap:5px;font-size:12px;color:var(--sub)}
+#wpulse .jumpKeys button[aria-pressed=true]{color:var(--text);background:#394550}
+#wpulse .jumpKeys b{font:600 13px Consolas,monospace;color:var(--accent)}
 #wpulse .recoveryBtns{justify-content:flex-end;max-width:43%}
 #wpulse .recoveryFoot{margin:0;padding:10px 14px;color:var(--sub);font-size:12px;line-height:1.55}
 #wpulse .restoreCompare{margin-top:12px;border:1px solid var(--line);background:#232324;border-radius:8px}
@@ -1449,7 +1453,7 @@ const pages=['Overview','Resources','WSL','Automations','Settings','Services','S
 
 let machines=[],dist=[],ds=[],rows=[],services=[],did=[],childrenMap=new Map(),index=new Map(),live={},linux=new Map(),winRows=[],samples=[],series=new Map(),tick=0
 let s={page:1,home:1,heat:true,density:1,chart:1,open:['vm'],sel:'vm',panel:true,tree:true,sort:'mem',rev:true,filters:{},d:0,sub:0,running:[],autostart:[],keep:[],paused:[],pins:[],auto:6,rules:[],ri:-1,interval:2,pace:2,freeze:false,history:[],lang:0}
-let draft=null,query='',toastTimer,hover=false,initialized=false,firstData=true,appField='app',lastView='',serviceSearch=''
+let draft=null,query='',ruleRevision=0,toastTimer,hover=false,initialized=false,firstData=true,appField='app',lastView='',serviceSearch=''
 const post=(cmd,body={})=>window.chrome.webview.postMessage({cmd,...body})
 const raw=i=>machines[i]?.name||''
 const find=id=>index.get(id),children=id=>childrenMap.get(id)||[],alive=r=>!!r
@@ -1527,12 +1531,13 @@ function rebuild(){
  rows=[];childrenMap=new Map();index=new Map()
  function add(r){rows.push(r);index.set(r.id,r);if(!childrenMap.has(r.parent))childrenMap.set(r.parent,[]);childrenMap.get(r.parent).push(r)}
  const groups=new Map(),virtual=[]
- for(let p of winRows){
-   const r={...p,name:esc(p.name||p.exe.replace(/\.exe$/i,'')),exe:esc(p.exe),icon:'win',parent:''}
-   if(p.vm){virtual.push(r);continue}
-   const group=(p.path||p.exe).toLowerCase()
-   if(!groups.has(group))groups.set(group,[])
-   groups.get(group).push(r)
+ // A Windows frame is immutable until a new full frame arrives. Reuse its
+ // derived labels and icon references when only the guest snapshot changed.
+ for(const r of winRows){
+   if(r.vm){virtual.push(r);continue}
+   const key=(r.path||r.rawExe).toLowerCase(),bucket=groups.get(key)
+   if(bucket)bucket.push(r)
+   else groups.set(key,[r])
  }
  for(let [key,list] of groups){
    if(list.length>1){
@@ -1548,7 +1553,7 @@ function rebuild(){
  machines.forEach((m,i)=>{
    if(!m.running)return
    const data=linux.get(m.name)
-   const list=(data?.procs||[]).map(p=>({...p,exe:esc(p.exe),name:esc(({node:'Node.js',dockerd:'Docker Engine',postgres:'PostgreSQL','redis-server':'Redis',sshd:'SSH Server'})[p.exe]||p.exe),d:i,id:'l'+i+'-'+p.pid+'-'+p.token.replace(/[^a-z0-9]/gi,''),parent:did[i],icon:iconFor(p.exe)}))
+   const list=(data?.procs||[]).map(p=>({...p,rawExe:p.exe,exe:esc(p.exe),name:esc(({node:'Node.js',dockerd:'Docker Engine',postgres:'PostgreSQL','redis-server':'Redis',sshd:'SSH Server'})[p.exe]||p.exe),d:i,id:'l'+i+'-'+p.pid+'-'+p.token.replace(/[^a-z0-9]/gi,''),parent:did[i],icon:iconFor(p.exe)}))
    const totals=data?.brief&&data.totals?{mem:data.totals.mem,cpu:data.totals.cpu}:totalsOf(list)
    add({id:did[i],parent:'vm',name:dist[i],exe:'WSL',d:i,icon:ds[i],...totals})
    list.forEach(add)
@@ -1590,8 +1595,9 @@ function sample(r,k,t=tick){
 const stats=(i,t=tick)=>samples.at(t-tick-1)?.[i]
 const limits=[100,16,1,1,100],units=['%',' GB',' MB/s',' MB/s','%']
 let uid=0
-function graph(i,f,limit,large=false,clock=false){
- const id='wpgradient'+(++uid),col=colors[i],points=[]
+function graph(i,f,limit,large=false,clock=false,target=null){
+ const col=colors[i]
+ let count=0
  let line='',area='',prev=-2,stamp=0,origin=0,end=0
  const finish=()=>{if(line)area+='L'+end+' 100H'+origin+'Z'}
  for(let j=0;j<=60;j++){
@@ -1602,45 +1608,77 @@ function graph(i,f,limit,large=false,clock=false){
    const gap=j!==prev+1||clock&&time-stamp>Math.max(15000,s.interval*3500)
    if(gap){finish();origin=x}
    const part=(gap?'M':'L')+x+' '+y
-   line+=part;area+=part;prev=j;stamp=time;end=x;points.push(x)
+   line+=part;area+=part;prev=j;stamp=time;end=x;count++
  }
- if(points.length<2)return ''
+ const current=target?.querySelector('.spark')
+ if(count<2){current?.remove();return ''}
  finish()
+ if(current){
+    const paths=current.querySelectorAll('path')
+    // Keep the gradients and paths. On a level trace there is often no work.
+    for(const [p,d] of [[paths[0],area],[paths[1],line]])if(p.getAttribute('d')!==d)p.setAttribute('d',d)
+    return ''
+ }
+ const id='wpgradient'+(++uid)
  return '<svg class="spark" aria-hidden="true" viewBox="0 0 300 100" preserveAspectRatio="none"><defs><linearGradient id="'+id+'" x1="0" x2="0" y1="0" y2="1"><stop stop-color="'+col+'" stop-opacity=".26"/><stop offset="1" stop-color="'+col+'" stop-opacity=".018"/></linearGradient></defs>'+(large?'<path d="M0 25H300 M0 50H300 M0 75H300 M75 0V100 M150 0V100 M225 0V100" stroke="#ffffff12" fill="none"/>':'')+'<path d="'+area+'" fill="url(#'+id+')"/><path d="'+line+'" stroke="'+col+'" stroke-width="1.55" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/></svg>'
 }
 
-function metric(i){
+function metric(i,el=null){
  const v=stats(i),throughput=i===2||i===3
  limits[1]=Math.max(1,Math.round(live.total||1))
  const high=Math.max(0,...samples.slice(-61).map(x=>x[i]).filter(num))
  if(throughput)limits[i]=Math.max(1/1048576,high*1.12)
  const sub=[(live.logical||navigator.hardwareConcurrency)+T(' logical CPUs',' логич. процессоров'),num(v)?Math.round(v/(live.total||1)*100)+'% used':'','Physical disks','↓ '+rate(live.down)+'  ↑ '+rate(live.up),tr('Peak')+' '+pct(high)][i]
  const [value,suffix]=throughput?rateParts(v):[!num(v)?'—':i===1?v.toFixed(1):Math.round(v),!num(v)?'':i===1?' / '+limits[1]+' GB':units[i]]
- return '<div class="h">'+dot(colors[i])+'<small>'+metrics[i]+'</small><small class="push limit">'+(num(v)?metricText(i,limits[i]):'')+'</small></div><div class="num">'+value+'<span> '+suffix+'</span></div><small class="context">'+(num(v)?sub:'Unavailable')+'</small>'+graph(i,t=>stats(i,t),limits[i],false,true)
+ const limit=num(v)?metricText(i,limits[i]):'',note=num(v)?sub:'Unavailable',spark=graph(i,t=>stats(i,t),limits[i],false,true,el)
+ if(el){
+    const number=el.children[1],label=tr(note)
+    const update=(node,next)=>{if(node.textContent!==next)node.textContent=next}
+    update(el.firstElementChild.lastElementChild,limit)
+    update(number.firstChild,String(value))
+    update(number.lastElementChild,' '+suffix)
+    update(el.children[2],label)
+    if(spark)el.insertAdjacentHTML('beforeend',spark)
+    return
+ }
+ return '<div class="h">'+dot(colors[i])+'<small>'+metrics[i]+'</small><small class="push limit">'+limit+'</small></div><div class="num">'+value+'<span> '+suffix+'</span></div><small class="context">'+note+'</small>'+spark
 }
 const graphs=()=>'<div class="metrics box">'+metrics.map((m,i)=>btn('metric:'+i,metric(i),'metric','aria-label="'+m+'"')).join('')+'</div>'
 // process view
 function visible(rank){
- let flat=!s.tree||query||Object.keys(s.filters).length||px.only()
- const match=r=>{
- if(px.only()&&!px.star(r))return false
- const hay=[r.name,r.exe,r.pid,r.ppid,r.unit,r.path,r.user,r.d!=null?'WSL '+dist[r.d]:'Windows',find(r.parent)?.name].join(' ').toLowerCase()
- if(!hay.includes(query.toLowerCase().trim()))return false
- return Object.entries(s.filters).every(([k,[op,v]])=>{
- if(k==='name')return op===0?hay.includes(v.toLowerCase()):op===1?r.d==null&&r.id!=='vm':r.d!=null||r.id==='vm'
- const n=k==='pid'?r.pid:sample(r,k);if(!num(n))return false
- return op===0?n>=v:op===1?n<=v:Math.round(n)===+v
- })
+ const filters=Object.entries(s.filters),needle=query.toLowerCase().trim()
+ const favorites=px.only(),flat=!s.tree||query||filters.length||favorites
+ function match(r){
+    if(favorites&&!px.star(r))return false
+    if(!needle&&!filters.length)return true
+    const hay=needle||s.filters.name?[r.name,r.exe,r.pid,r.ppid,r.unit,r.path,r.user,r.d!=null?'WSL '+dist[r.d]:'Windows',find(r.parent)?.name].join(' ').toLowerCase():''
+    if(needle&&!hay.includes(needle))return false
+    return filters.every(([k,[op,v]])=>{
+       if(k==='name')return op===0?hay.includes(String(v).toLowerCase()):op===1?r.d==null&&r.id!=='vm':r.d!=null||r.id==='vm'
+       const n=r[k];if(!num(n))return false
+       return op===0?n>=v:op===1?n<=v:Math.round(n)===+v
+    })
  }
- const val=r=>['name','pid'].includes(s.sort)?r[s.sort]??0:sample(r,s.sort)??(s.rev?-1:Infinity)
+ const column=s.sort,direction=s.rev?-1:1,blank=column==='pid'?0:s.rev?-1:Infinity
+ const compare=column==='name'?(a,b)=>direction*a.name.localeCompare(b.name):(a,b)=>direction*((a[column]??blank)-(b[column]??blank))
+ const pins=s.pins.length?new Set(s.pins):null
  function sorted(rr){
- // Under the pointer keep siblings in place, appending newcomers to their own group.
- if(rank)return rr.slice().sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity))
- return rr.filter(alive).sort((a,b)=>s.pins.includes(b.id)-s.pins.includes(a.id)||(s.rev?-1:1)*(s.sort==='name'?a.name.localeCompare(b.name):val(a)-val(b)))
+    // Maintain sibling order under the pointer. New arrivals follow their peers.
+    if(rank)return rr.slice().sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity))
+    return rr.slice().sort(pins?(a,b)=>pins.has(b.id)-pins.has(a.id)||compare(a,b):compare)
  }
- function nest(id,depth){return sorted(children(id)).flatMap(r=>[[r,depth],...s.open.includes(r.id)?nest(r.id,depth+1):[]])}
  if(px.mode())return px.hierarchy(sorted)
- return flat?sorted(rows.filter(r=>procValid(r)&&!children(r.id).length&&match(r))).map(r=>[r,0]):nest('',0)
+ px.dropTree()
+ if(flat)return sorted(rows.filter(r=>procValid(r)&&!childrenMap.has(r.id)&&match(r))).map(r=>[r,0])
+ const output=[]
+ function nest(id,depth){
+    for(const r of sorted(children(id))){
+       output.push([r,depth])
+       if(s.open.includes(r.id))nest(r.id,depth+1)
+    }
+ }
+ nest('',0)
+ return output
 }
 // Session-only observations. A submitted request is not proof of process exit.
 const observed=new Map(),ending=new Map(),fresh=new Map(),processEvents=[]
@@ -1676,10 +1714,11 @@ function observeProcesses(host,stopped=false){
  const at=Date.now(),prev=observed.get(host),batch=[],current=new Map()
  if(!stopped)for(const r of rows){
    if(!procValid(r)||!r.pid||procHost(r)!==host)continue
-   const key=observationId(r),p={key,name:r.name,exe:r.exe,pid:r.pid,host}
+   const key=observationId(r),old=prev?.get(key)
+   const p=old&&old.name===r.name&&old.exe===r.exe?old:{key,name:r.name,exe:r.exe,pid:r.pid,host}
    current.set(key,p)
    // The first complete snapshot is the baseline, not a burst of launches.
-   if(prev&&!prev.has(key)){
+   if(prev&&!old){
       fresh.set(key,at+1600)
       batch.push({...p,at,kind:'start'})
    }
@@ -1822,8 +1861,10 @@ function processSlice(a,list){
  return {start,end,part:a.slice(start,end)}
 }
 function sizeSpacers(list,start,end){
- list.querySelector('.beforeRows').style.height=start*rowSize()+'px'
- list.querySelector('.afterRows').style.height=(processView.length-end)*rowSize()+'px'
+ const h=rowSize(),first=list.querySelector('.beforeRows'),last=list.querySelector('.afterRows')
+ const a=start*h+'px',b=(processView.length-end)*h+'px'
+ if(first.style.height!==a)first.style.height=a
+ if(last.style.height!==b)last.style.height=b
 }
 function scrollProcesses(){
  if(procFrame)return
@@ -1848,7 +1889,7 @@ function pr(r,depth){
  return '<div class="pr '+(s.sel===r.id?'sel ':'')+pulse+'" data-row="'+r.id+'">'+name+'<div class="val muted">'+(r.pid||'—')+'</div>'+['cpu','mem','disk','net'].map((k,i)=>'<div class="val" style="background-color:'+heatStyle(r,k)+'" data-sample="'+k+'">'+[pct,mem,rate,rate][i](sample(r,k))+'</div>').join('')+btn('menu:'+r.id,I('more',14),'more',tip('Actions · '+r.name))+'</div>'
 }
 function processTotals(a){
- const count=query||Object.keys(s.filters).length?a.length:rows.filter(r=>procValid(r)&&!children(r.id).length).length
+ const count=query||Object.keys(s.filters).length||px.only()?a.length:rows.reduce((n,r)=>n+Number(procValid(r)&&!childrenMap.has(r.id)),0)
  const state=processState<0?T('Last snapshot','Прошлый замер'):processState?count+' processes':s.freeze?tr('Paused'):T('Reading…','Получение…')
  return [state,'',pct(stats(0)),pct(stats(1)/(live.total||1)*100),rate(stats(2)),rate(stats(3))]
 }
@@ -1859,16 +1900,45 @@ function listing(a){
  let header=keys.map((k,i)=>'<div><span class="ellipsis" style="font-size:'+(i===0?13:12)+'px">'+totals[i]+'</span><div class="h">'+btn('sort:'+k,labels[i]+(s.sort===k?(s.rev?' ↓':' ↑'):''),'',tip('Sort · '+labels[i]))+btn('filter:'+k,I(s.filters[k]?'filter':'down',13),s.filters[k]?'filtered':'',tip('Filter · '+labels[i]))+'</div></div>').join('')
  return '<div class="pr head">'+header+(filtering?ib('clear','close','Clear filters','',14):'')+'</div><div class="beforeRows" style="height:0px"></div>'+part.map(([r,d])=>pr(r,d)).join('')+'<div class="afterRows" style="height:'+((a.length-end)*rowSize())+'px"></div>'+(!a.length?'<div class="empty">'+(processState<0?T('Snapshot unavailable. Retrying…','Нет свежих данных. Повторяем…'):!processState?(s.freeze?tr('Paused'):T('Reading Windows processes…','Получаем список процессов Windows…')):'No matching processes<br>'+btn('clear','Clear filters','link'))+'</div>':'')
 }
-function details(r){
+function details(r,pane){
  const vm=r.id==='vm',d=r.d,group=children(r.id).length
  let title=vm?'WSL 2':r.name
- const charts=['cpu','mem'].map((k,i)=>{
- const f=t=>sample(r,k,t),max=Math.max(.15,(f(tick)||0)*(i===0?1.8:1.35))
- return '<div class="mini"><small>'+metrics[i]+'</small><div class="number">'+(i?mem(f(tick)):pct(f(tick)))+'</div>'+graph(i,f,max)+'</div>'
- }).join('')
  const data=[['Status',rowPulse(r)==='ending'?dot('var(--red)')+' '+endLabel():dot(s.paused.includes(r.id)?'var(--warn)':'var(--good)')+' '+(s.paused.includes(r.id)?'Paused':'Running')],['Environment',vm?'Windows · WSL 2':d!=null?dist[d]:'Windows'],[group?'Children':'PID',group?children(r.id).filter(alive).length:r.pid],[d==null?'I/O':'CPU · process lifetime',d==null?rate(sample(r,'disk')):pct(r.cpu)],['Network',rate(sample(r,'net'))],...(r.threads?[[T('Threads','Потоки'),r.threads]]:[])]
  const more=vm?'<h3>Distributions</h3>'+dist.map((n,i)=>s.running[i]?btn('distro:'+i,logo(ds[i],16)+'<span>'+n+'</span><small class="push">'+mem(sample(find(did[i]),'mem'))+'</small>'+I('right',13),'block','style="padding:8px 0;justify-content:start"'):'').join(''):'<h3>Details</h3>'+facts([['Executable',r.exe],['Parent',r.ppid?(rows.find(p=>p.pid===r.ppid&&p.d===r.d)?.name||'PID')+' · '+r.ppid:r.parent?find(r.parent)?.name||'—':'Windows'],['Path',esc(r.path||'—')]])
+ // Reuse the focused controls and SVG definitions while the identity, labels
+ // and details stay the same. Never retain a previous process as a target.
+ const stamp=[s.lang,r.id,r.png,r.icon,title,r.exe,more,data[0][1],data[1][1],data[2][0],data.length]
+ const stable=pane?.parts?.every((value,i)=>value===stamp[i])
+ if(pane)pane.parts=stamp
+ const charts=['cpu','mem'].map((k,i)=>{
+    const f=t=>sample(r,k,t),max=Math.max(.15,(f(tick)||0)*(i===0?1.8:1.35))
+    const value=i?mem(f(tick)):pct(f(tick))
+    const element=stable?pane.querySelector('.twins').children[i]:null
+    const svg=graph(i,f,max,false,false,element)
+    if(element){
+       const number=element.querySelector('.number')
+       if(number.textContent!==value)number.textContent=value
+       if(svg)element.insertAdjacentHTML('beforeend',svg)
+       return ''
+    }
+    return '<div class="mini"><small>'+metrics[i]+'</small><div class="number">'+value+'</div>'+svg+'</div>'
+ }).join('')
+ if(stable){
+    const fields=pane.querySelector('.facts').children
+    for(let i=2;i<data.length;i++){
+       const value=String(data[i][1])
+       if(fields[2*i+1].textContent!==value)fields[2*i+1].textContent=value
+    }
+    return null
+ }
  return '<div class="h">'+art(r,32)+'<div class="grow"><h2 class="ellipsis">'+title+'</h2><small>'+r.exe+'</small></div>'+ib('panel','close','Close details','',15)+'</div><div class="twins">'+charts+'</div><h3>Resources</h3>'+facts(data)+'<div class="divider"></div>'+more+'<div class="divider"></div><div class="h">'+(px.real(r)?btn('px:inspect:'+r.id,I('search',15)+T('Inspect','Исследовать'),'action grow'):btn('rulefor:'+r.id,I('auto',16)+'Create rule','action grow'))+ib('menu:'+r.id,'more','More actions')+'</div>'
+}
+function refreshDetails(pane,r){
+ const focused=pane.contains(document.activeElement)?document.activeElement.dataset.a:''
+ const html=details(r,pane)
+ if(html===null)return
+ pane.innerHTML=html;localize(pane)
+ if(focused)Array.from(pane.querySelectorAll('[data-a]')).find(el=>el.dataset.a===focused)?.focus({preventScroll:true})
 }
 // Process tools. PID chains are a view over the immutable application rows.
 // Never use a group, cached PID or diagnostic snapshot as an action target.
@@ -2143,7 +2213,9 @@ const px=(()=>{
     return ' pxCustom'+[0,1,2,3,4].filter(i=>!(cfg.columns&(1<<i))).map(i=>' pxOff'+i).join('')+'" style="--px-cols:'+['54px','65px','78px','76px','72px'].filter((_,i)=>cfg.columns&(1<<i)).join(' ')
  }
  return {cfg:()=>cfg,dockerStatus:()=>({busy:waiting,count:docker?.containers&&Date.now()-dockerAt<120000?docker.containers.filter(x=>['running','paused','restarting'].includes(x.State)).length:-1}),restore,mode,branch,hierarchy,star,only:()=>onlyStars,refreshDocker,banner,syncStrip,handleCommand,receive,mask,real,
-   reset(){cfg.lineage=false;onlyStars=false},
+   dropTree(){links.clear()},
+   showAll(){onlyStars=false},
+   reset(){cfg.lineage=false;onlyStars=false;links.clear()},
    hide(){if(!source()?.running){docker=null;containers=[];dockerAt=0}}}
 })()
 function resources(){
@@ -2323,6 +2395,10 @@ function refreshOverview(form){
     const k=box.dataset.widget
     if(k==='equipment'||homeDraft&&fullWidget(k))continue
     const target=box.querySelector(fullWidget(k)?'.wContent':'.widgetData')
+    if(k==='graphs'){
+       target.querySelectorAll('.metric').forEach((el,i)=>metric(i,el))
+       continue
+    }
     if(k==='dist'&&target.querySelector('button:hover,button:focus-visible'))continue
     const html=fullWidget(k)?widgetContent(k):widgetReadings(k)
     if(target._last!==html){target.innerHTML=html;target._last=html;localize(target)}
@@ -8769,22 +8845,99 @@ const workShell=(()=>{
  },true)
  R.addEventListener('dragend',end,true)
  const paletteLabel=()=>T('Go to…','Перейти…')
- function find(text=''){
-    const q=text.trim().toLowerCase(),items=[],norm=value=>String(value||'').toLowerCase()
-    const add=(icon,label,source,match,go)=>{
-       const hay=norm(label+' '+source+' '+match)
-       if(!q||hay.includes(q))items.push({icon,label,source,go,rank:norm(label).startsWith(q)?0:1})
+ // Build a small index lazily for this visit only. Do not retain image data,
+ // descriptions, commands, full paths or message contents. Search never polls.
+ let catalogRows=null
+ const expired=()=>toast(T('This entry changed. Search again.','Данные изменились. Повторите поиск.'))
+ function lookupSources(){
+    const items=[],add=(type,icon,label,source,tags,target)=>{
+       if(!label)return
+       const row={icon,label,source,target,match:PulseLookup.prepare(type,label,source,tags)}
+       items.push(row)
+    }
+    for(const entry of winServices||[]){
+       add('service','services',entry.name||entry.id,tr('Services')+' · Windows',entry.id+' service',
+          {kind:'unit',id:entry.id,host:''})
+    }
+    for(const m of machines){
+       if(!m.managed||!guestReadable(m))continue
+       const host=m.name
+       for(const entry of linux.get(host)?.units||[]){
+          add('service','services',entry.id,tr('Services')+' · '+host,'service wsl',{kind:'unit',id:entry.id,host})
+       }
+       const used=new Set()
+       for(const [proto,state,local] of inspector.get(labKey('net',host))?.sockets||[]){
+          if(!['LISTEN','UNCONN'].includes(state))continue
+          const port=String(local).match(/:(\d{1,5})$/)?.[1]
+          if(!port||used.has(proto+':'+port))continue
+          used.add(proto+':'+port)
+          add('port','lan',T('Port ','Порт ')+port,proto.toUpperCase()+' · '+host,'port network wsl',
+             {kind:'port',port,proto,host})
+       }
+    }
+    for(const r of rows){
+       if(!px.real(r)||!r.exe||staleReading(r))continue
+       const host=procHost(r),exe=r.rawExe||r.exe
+       add('apps','resources',exe,(host||'Windows')+' · PID '+r.pid,[r.name,r.unit,host?'wsl':'windows','process','процесс'].join(' '),
+          {kind:'process',host,pid:r.pid,id:r.id})
+    }
+    if(studioEnabled()){
+       add('actions','auto',T('Pulse queue','Очередь Pulse'),tr('Automations'),'queue startup автозапуск',{kind:'queue'})
+       s.rules.forEach((rule,i)=>{
+          if(rule?.name)add('actions','auto',rule.name,tr('Automations'),'scenario rule workflow правило',{kind:'rule',i,revision:ruleRevision})
+       })
+    }
+    return items
+ }
+ function staleReading(r){
+    return r.d==null?processState<0:!guestReadable(machines[r.d])||!!linux.get(procHost(r))?.processScanFailed
+ }
+ function openTarget(t){
+    if(t.kind==='queue')return focusStudio({queue:true})
+    if(t.kind==='rule'){
+       if(!s.rules[t.i]||t.revision!==ruleRevision)return expired()
+       return focusStudio({index:t.i})
+    }
+    const guest=t.host?machines.findIndex(x=>x.name===t.host):-1
+    if(t.host&&(!guestReadable(machines[guest])||!machines[guest].managed))return expired()
+    if(t.kind==='process'){
+       const r=index.get(t.id)
+       if(!r||procHost(r)!==t.host||r.pid!==t.pid||staleReading(r))return expired()
+       pickedProcesses.clear();procAnchor='';px.showAll()
+       query='';s.filters={pid:[2,r.pid]};s.sel=r.id;s.page=1;s.panel=true
+       render();return
+    }
+    if(t.kind==='unit'){
+       const units=t.host?linux.get(t.host)?.units:winServices
+       if(!units?.some(u=>u.id===t.id))return expired()
+       scope=t.host;filterText=t.id;stateFilter=0;navigateTable(5,scope)
+       return
+    }
+    if(t.kind==='port'){
+       const sockets=inspector.get(labKey('net',t.host))?.sockets
+       if(!sockets?.some(([proto,state,local])=>proto===t.proto&&['LISTEN','UNCONN'].includes(state)&&String(local).endsWith(':'+t.port)))return expired()
+       s.page=2;s.d=guest;s.sub=3;storePage=false;setupOpen=false
+       Object.assign(labPrefs(),{q:':'+t.port,tab:0,filter:0})
+       render()
+    }
+ }
+ function lookup(text=''){
+    const q=PulseLookup.parse(text),items=[]
+    const add=(icon,label,source,tags,go,type='actions')=>{
+       const rank=text?PulseLookup.rank(q,type,label,source,tags):0
+       if(rank>=0)items.push({icon,label,source,go,rank})
     }
     const setting=i=>{category=i;handle('page:4');handle('category:'+i)}
     const visit=(i,tab=0)=>{handle('page:'+i);if(tab)handle('insight:'+tab)}
-    for(const i of order)add(icons[i],tr(pages[i]),'WSL Pulse',pages[i],()=>visit(i))
-    add('bell',T('Notifications','Уведомления'),'WSL Pulse','inbox mcp',()=>mailOpen())
+    for(const i of order)add(icons[i],tr(pages[i]),'WSL Pulse',pages[i]+(i===3?' scenario automation доска':''),()=>visit(i))
+    add('bell',T('Notifications','Уведомления'),'WSL Pulse','inbox mcp agent notification центр',()=>mailOpen(),'agent')
     for(const m of machines){
        const host=m.name
-       add('wsl',host,'WSL',m.running?'running':'stopped',()=>{
+       add('wsl',host,'WSL',m.running?'running работает':'stopped остановлен',()=>{
           const i=machines.findIndex(x=>x.name===host)
           if(i>=0)handle('distro:'+i)
-       })
+          else expired()
+       },'guest')
     }
     add('copies',tr('Profiles'),tr('Optimizer'),'profiles',()=>visit(9,2))
     add('time',tr('History'),tr('Optimizer'),'history timeline',()=>visit(9,1))
@@ -8801,30 +8954,18 @@ const workShell=(()=>{
        [connectionTitle(),'telegram webhooks']
     ]
     settings.forEach(([label,keys],i)=>add('settings',label,tr('Settings'),keys,()=>setting(i)))
-    if(q){
-       // Only match existing snapshots. Never trigger a process scan by typing.
-       const preferred=machines.filter(m=>m.managed)
-       for(const entry of winServices||[]){
-          if(items.length>=48)break
-          const id=entry.id
-          add('services',entry.name||id,tr('Services')+' · Windows',id,()=>{scope='';filterText=id;stateFilter=0;navigateTable(5,'')})
+    if(text){
+       for(const [i,tags] of ['cpu processor процессор','memory ram озу','disk io диск','network ethernet wifi','gpu graphics видеокарта'].entries()){
+          add('resources',tr(metrics[i]),tr('Resources'),tags,()=>{visit(1);bigMetric(i)},'metric')
        }
-       for(const m of preferred){
-          for(const row of linux.get(m.name)?.units||[]){
-             if(items.length>=48)break
-             add('services',row.id,m.name,'',()=>{if(machines.some(x=>x.name===m.name)){scope=m.name;filterText=row.id;stateFilter=0;navigateTable(5,m.name)}})
-          }
-       }
-       for(const r of rows){
-          if(items.length>=48)break
-          if(!r.pid||!r.exe)continue
-          add('resources',r.exe,(procHost(r)||'Windows')+' · '+r.pid,r.name,()=>{
-             query=String(r.pid);s.filters={};s.page=1;render()
-          })
+       for(const row of (catalogRows??=lookupSources())){
+          const rank=PulseLookup.score(q,row.match)
+          if(rank>=0)items.push({rank,icon:row.icon,label:row.label,source:row.source,target:row.target})
        }
     }
-    results=items.sort((a,b)=>a.rank-b.rank).slice(0,40);active=0
+    results=items.sort((a,b)=>b.rank-a.rank).slice(0,40);active=0
     const box=$('#jumpList')
+    document.querySelectorAll('.jumpKeys button').forEach(button=>button.setAttribute('aria-pressed',String(q.prefix===button.dataset.a.at(-1))))
     box.innerHTML=results.map((r,i)=>btn('shell:go:'+i,I(r.icon,16)+'<b class="cut">'+esc(r.label)+'</b><small class="cut">'+esc(r.source)+'</small>','jumpRow','id="jump'+i+'" role="option" tabindex="-1" aria-selected="'+(i===0)+'"')).join('')||
        '<div class="jumpEmpty">'+T('No matches','Нет совпадений')+'</div>'
     box.scrollTop=0;highlight(0)
@@ -8840,16 +8981,19 @@ const workShell=(()=>{
  function show(){
     if($('#jumpInput'))return $('#jumpInput').focus()
     if($('#overlay')?.children.length||awaiting||mailDrawer)return
-    previous=document.activeElement
-    let label=T('Search tabs, distributions and open lists','Поиск по вкладкам, дистрибутивам и открытым спискам')
-    dialog(paletteLabel(),'<label class="jumpFind h">'+I('search',17)+'<input autofocus id="jumpInput" role="combobox" autocomplete="off" aria-controls="jumpList" maxlength="96" aria-expanded="true" placeholder="'+esc(label)+'" aria-label="'+esc(label)+'"></label><div id="jumpList" role="listbox" aria-label="'+esc(paletteLabel())+'"></div><small class="jumpTail">↑ ↓ &nbsp; '+T('Select','Выбор')+' &nbsp; · &nbsp; Enter &nbsp; '+T('Open','Открыть')+' &nbsp; · &nbsp; Esc</small>')
+    previous=document.activeElement;catalogRows=null
+    let label=T('Find a page, workflow, service or process','Поиск по разделам, сценариям, службам и процессам')
+    dialog(paletteLabel(),'<label class="jumpFind h">'+I('search',17)+'<input autofocus id="jumpInput" role="combobox" autocomplete="off" aria-controls="jumpList" maxlength="96" aria-expanded="true" placeholder="'+esc(label)+'" aria-label="'+esc(label)+'"></label><div class="jumpKeys">'+[
+       ['>',T('Actions','Действия')],['@',T('WSL & agents','WSL и агенты')],['#',T('Metrics & services','Метрики и службы')],['/',T('Processes','Процессы')]
+    ].map(([key,title])=>btn('shell:prefix:'+key,'<b>'+esc(key)+'</b>'+title,'',tip(title))).join('')+'</div><div id="jumpList" role="listbox" aria-label="'+esc(paletteLabel())+'"></div><small class="jumpTail">↑ ↓ &nbsp; '+T('Select','Выбор')+' &nbsp; · &nbsp; Enter &nbsp; '+T('Open','Открыть')+' &nbsp; · &nbsp; Esc</small>')
     const input=$('#jumpInput')
-    find();input.oninput=()=>find(input.value);input.focus()
+    lookup();input.oninput=()=>lookup(input.value);input.focus()
  }
  function command(i){
     const row=results[i]
     if(!row)return
-    close();previous=null;row.go()
+    close();previous=null
+    if(row.target)openTarget(row.target);else row.go()
  }
  window.addEventListener('keydown',e=>{
     if(!initialized||e.defaultPrevented||e.isComposing)return
@@ -8950,6 +9094,13 @@ const workShell=(()=>{
  }
  function handleShell(kind,value){
     if(kind==='palette')return show()
+    if(kind==='prefix'){
+       const input=$('#jumpInput')
+       if(!input||!['>','@','#','/'].includes(value))return
+       const before=input.value
+       input.value=(before[0]===value?'':value)+PulseLookup.parse(before).text
+       input.focus();lookup(input.value);return
+    }
     if(kind==='go')return command(+value)
     if(kind==='jobs'){dialog(opLabel(),'<div id="opSheet"></div>');watch();return}
     if(kind==='reset'){order=defaults.slice();save();render();return}
@@ -8977,7 +9128,7 @@ const workShell=(()=>{
  }
  function dismiss(){
     if(review){review=null;post('recovery',{op:'cancel'})}
-    results=[];previous=null
+    results=[];catalogRows=null;previous=null
  }
  return {init,nav,afterRender,remember,watch,operationButton,prefs,section,handle:handleShell,message,dismiss,paletteLabel}
 })()
@@ -9045,7 +9196,7 @@ function render(){
  const trimmed=hasDetailedView&&!detail&&!s.freeze&&releaseGuestRows()
  if(!s.freeze)hasDetailedView=detail
  if(p!==1){
-    processView=[];observed.clear();fresh.clear()
+    processView=[];observed.clear();fresh.clear();px.dropTree()
     // A user pause intentionally keeps the current snapshot. Otherwise drop
     // old rows, artwork and miniature charts as soon as the tab is left.
     if(!s.freeze&&(trimmed||processState||winRows.length||series.size||liveIcons.size)){
@@ -9066,7 +9217,7 @@ let processesPending=false
 function refreshProcesses(list,scrollOnly=false){
  if(!scrollOnly){px.hide();px.syncStrip()}
  const current=[...list.querySelectorAll('[data-row]')]
- const rank=hover&&!scrollOnly?new Map(processView.map(([r],i)=>[r.id,i])):null
+ const rank=(hover||list.contains(document.activeElement))&&!scrollOnly?new Map(processView.map(([r],i)=>[r.id,i])):null
  const next=scrollOnly?processView:visible(rank)
  if(!current.length||!next.length)return false // enter or leave the empty state
  const pane=$('.pane'),oldSelection=s.sel
@@ -9108,8 +9259,8 @@ function refreshProcesses(list,scrollOnly=false){
  }
  drawSelection()
  if(scrollOnly)return true
- if(pane&&!keepPane){pane.innerHTML=details(find(s.sel));localize(pane)}
- all('.metric').forEach((el,i)=>{el.innerHTML=metric(i);localize(el)})
+ if(pane&&!keepPane)refreshDetails(pane,find(s.sel))
+ all('.metric').forEach((el,i)=>metric(i,el))
  return true
 }
 function repaint(force=false){
@@ -9151,9 +9302,10 @@ function receiveProcesses(data){
  winRows=data.rows.map(item=>{
     const path=item.path
     const png=path&&(Object.hasOwn(incoming,path)?incoming[path]:previous?.get(path))
-    if(!png)return item
-    icons.set(path,png)
-    return {...item,png}
+    if(png)icons.set(path,png)
+    // Do not change the bridge payload. Tests and other consumers may replay it.
+    const exe=String(item.exe||'')
+    return {...item,rawExe:exe,name:esc(item.name||exe.replace(/\.exe$/i,'')),exe:esc(exe),icon:'win',parent:'',png}
  })
  liveIcons=icons
 }
@@ -9214,7 +9366,7 @@ function configure(c){
     else if(recipeIndex<0&&!recipeUndo.length)recipeBase=JSON.stringify(c.rules)
  }
  s.login=c.login;s.pulse=c.pulse;s.widget=c.widget;s.lang=c.lang;s.paused=c.held;s.history=c.history;s.rules=c.rules
- if(oldRules!==JSON.stringify(s.rules)){draft=null;s.ri=s.rules[s.ri]&&!s.rules[s.ri].graph?s.ri:s.rules.findIndex(r=>!r.graph)}
+ if(oldRules!==JSON.stringify(s.rules)){ruleRevision++;draft=null;s.ri=s.rules[s.ri]&&!s.rules[s.ri].graph?s.ri:s.rules.findIndex(r=>!r.graph)}
  rebuild()
  if(!initialized)return
  markActivity()
@@ -9606,7 +9758,13 @@ function chosenProcesses(){
  for(const [id,snap] of pickedProcesses){
    const r=find(id)
    if(!r||procHost(r)!==snap.host){pickedProcesses.delete(id);continue}
-   for(const key of snap.keys){const p=find(key);if(p&&procHost(p)===snap.host&&p.pid)ids.set(procKey(p),p)}
+   let liveCount=0
+   for(const key of snap.keys){
+      const p=find(key)
+      if(!p||procHost(p)!==snap.host||!p.pid)continue
+      ids.set(procKey(p),p);liveCount++
+   }
+   if(!liveCount)pickedProcesses.delete(id)
  }
  return [...ids.values()]
 }
@@ -9646,7 +9804,20 @@ function selectProcess(r,e){
 function rememberProc(list){
  procMenu=list.map(r=>({id:r.id,pid:r.pid,token:r.token||'',exe:r.exe,machine:procHost(r),ppid:r.ppid}))
 }
+function currentMenuTargets(){
+ for(const p of procMenu){
+    const row=find(p.id)
+    if(!row||row.pid!==p.pid||procHost(row)!==p.machine||(row.token||'')!==p.token||row.exe!==p.exe||
+       (p.machine?(!guestReadable(machines[row.d])||linux.get(p.machine)?.processScanFailed):processState<0)){
+       close();procMenu=[]
+       toast(T('Process list changed. Select again.','Список процессов изменился. Повторите выбор.'))
+       return false
+    }
+ }
+ return procMenu.length>0
+}
 function procActions(op){
+ if(!currentMenuTargets())return
  if(op==='tree'){
    procMenu=procMenu.filter(p=>p.pid>(p.machine?1:4)&&!/^WslPulse\.exe$/i.test(p.exe))
    const ids=new Set(procMenu.map(p=>p.machine+':'+p.pid))
@@ -9658,6 +9829,9 @@ function procActions(op){
    }
    for(const p of procMenu)for(const r of byParent.get(p.machine+':'+p.pid)||[]){
      const key=procHost(r)+':'+r.pid
+     // A recycled parent PID must not include an unrelated older child.
+     const a=p.machine?p.token:p.id.split('-').at(-1),b=p.machine?r.token:r.id.split('-').at(-1)
+     if(!/^[1-9]\d*$/.test(a)||!/^[1-9]\d*$/.test(b)||a.length>b.length||a.length===b.length&&a>b)continue
      if(!ids.has(key)){ids.add(key);procMenu.push({id:r.id,pid:r.pid,token:r.token||'',exe:r.exe,machine:procHost(r),ppid:r.ppid})}
    }
    procMenu.reverse();op='kill'
@@ -9957,6 +10131,7 @@ function handle(a,e){
    if(!e?.target?.closest('.menu,.dialog'))rememberProc(chosenProcesses())
    return procActions(v)
  }
+ if(['procCommand','procFolder','procService'].includes(k)&&!currentMenuTargets())return
  if(k==='procCommand'){close();return post('processCommand',procMenu[0])}
  if(k==='procFolder'){close();return post('processFolder',procMenu[0])}
  if(k==='procCopy'||k==='procSummary'){
@@ -10241,7 +10416,7 @@ function handle(a,e){
  if(s.page===1&&s.panel&&$('.pane')&&$('[data-row="'+v+'"]')){
    const old=$('.list .sel'),el=$('[data-row="'+v+'"]'),pane=$('.pane')
    old?.classList.remove('sel');el.classList.add('sel');s.sel=v
-   pane.innerHTML=details(find(v));localize(pane);pane.scrollTop=0
+   refreshDetails(pane,find(v));pane.scrollTop=0
    return
  }
  if(s.page!==1){query='';s.filters={}}s.page=1;s.sel=v;s.panel=true
@@ -10569,8 +10744,20 @@ function tr(t){
 function localize(el){
  if(!s.lang)return
  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT)
- while(w.nextNode()){const n=w.currentNode;if(n.data.trim()&&n.data!==tr(n.data))n.data=tr(n.data)}
- el.querySelectorAll('[data-tooltip],[aria-label],[placeholder]').forEach(n=>['aria-label','data-tooltip','placeholder'].forEach(k=>{if(n.hasAttribute(k))n.setAttribute(k,tr(n.getAttribute(k)))}))
+ while(w.nextNode()){
+    const n=w.currentNode,raw=n.data
+    if(!raw.trim())continue
+    const text=tr(raw)
+    if(raw!==text)n.data=text
+ }
+ el.querySelectorAll('[data-tooltip],[aria-label],[placeholder]').forEach(n=>{
+   for(const k of ['aria-label','data-tooltip','placeholder']){
+      const raw=n.getAttribute(k)
+      if(!raw)continue
+      const value=tr(raw)
+      if(raw!==value)n.setAttribute(k,value)
+   }
+ })
 }
 
 let waitHint,hintAnchor,delayedPaint=false

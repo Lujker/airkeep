@@ -116,7 +116,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     if(benchMode>=0){
 #include "pace.cpp"
     }
-    assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof Terminal==='undefined')")==true);
+    assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
     surface.loadTerminal();
     assert(pump([&]{return !surface.loadingTerminal;}));
     assert(surface.loadedTerminal&&evaluate(LR"(typeof Terminal==='function'&&typeof FitAddon.FitAddon==='function')")==true);

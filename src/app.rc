@@ -31,6 +31,7 @@ END
 111 RCDATA "src\\studio.js"
 112 RCDATA "src\\inbox.js"
 113 RCDATA "src\\peek.html"
+114 RCDATA "src\\lookup.js"
 102 RCDATA "src\\linux_hooks.py"
 104 RCDATA "src\\linux_inspect.py"
 105 RCDATA "src\\linux_storage.py"

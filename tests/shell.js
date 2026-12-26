@@ -31,6 +31,7 @@ async function test(browser,lang,zoom){
       known:true,lang,pulse:true,widget:true,logical:4,login:'Off',history:[],held:[],selected:'Lab A',rules:[],flow:{steps:[]}}
  const load=async(init={},page=-1,config=cfg)=>{
     await p.goto(url)
+    await p.addScriptTag({path:'src/lookup.js'})
     await emit({init,page,config,version:'test',recovery:{available:true,previous:true,result:0}})
  }
  await load({home:0})

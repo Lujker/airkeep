@@ -13,7 +13,8 @@ async function exercise(page){
  // Observe private collections without adding a test hook to the application.
  const ready="post('ready')"
  assert.equal(source.split(ready).length,2)
- const body=source.replace(ready,"window.inspectCounts=()=>({page:s.page,charts:series.size,rows:winRows.length,icons:liveIcons.size,events:processEvents.length,starts:fresh.size,hosts:observed.size,samples:samples.length});"+ready)
+ const body=source.replace('dropTree(){links.clear()}', 'inspectLinks:()=>Array.from(links.values()).reduce((n,a)=>n+a.length,0),dropTree(){links.clear()}')
+   .replace(ready,"window.inspectCounts=()=>({page:s.page,charts:series.size,rows:winRows.length,icons:liveIcons.size,events:processEvents.length,starts:fresh.size,hosts:observed.size,samples:samples.length,tree:px.inspectLinks()});"+ready)
  await page.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html',body}):r.abort())
  await page.addInitScript(()=>{
    window.chrome.webview={postMessage:()=>{},addEventListener:(k,cb)=>window.emit=data=>cb({data})}
@@ -35,8 +36,9 @@ async function exercise(page){
      ctx.fillText(String(i),0,16)
      return c.toDataURL('image/png').split(',')[1]
    })
-   window.cycle=()=>{
+   window.cycle=tree=>{
      select('page:1')
+     select('px:tools');select('px:group:'+(tree?1:0))
      for(let i=0;i<80;i++){
        frame++;clock+=1000
        const icons={}
@@ -59,14 +61,15 @@ async function exercise(page){
  const sizes=[]
  try{
    for(let n=1;n<=16;n++){
-     const {active,after}=await page.evaluate(()=>cycle())
+     const {active,after}=await page.evaluate(i=>cycle(i%2),n)
      assert.equal(active.page,1)
      assert.ok(active.charts>=400&&active.charts<700)
      assert.equal(active.rows,400)
+     assert.equal(active.tree,n%2?400:0)
      assert.equal(active.icons,160)
      assert.equal(active.events,1000)
      assert.ok(active.starts>0&&active.starts<=48)
-     assert.deepEqual(after,{page:7,charts:0,rows:0,icons:0,events:1000,starts:0,hosts:0,samples:Math.min(901,80*n)})
+     assert.deepEqual(after,{page:7,charts:0,rows:0,icons:0,events:1000,starts:0,hosts:0,tree:0,samples:Math.min(901,80*n)})
      await session.send('HeapProfiler.collectGarbage')
      const h=await session.send('Runtime.getHeapUsage')
      sizes.push(Math.round((h.usedSize+h.backingStorageSize)/1024))

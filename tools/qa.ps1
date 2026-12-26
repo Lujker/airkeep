@@ -32,7 +32,7 @@ try {
     }
     .\build\ui-test.exe
     if ($LASTEXITCODE) { throw 'Windows UI Automation test failed' }
-    foreach ($suite in 'dashboard','board','studio','systems','workspace','stop','agent','automation','compatibility','parity','transport','interactive','efficiency','monitor','processes','chronicle','inbox','peek','shell','letterbox','windows-notices','diagnostics','portable','heap','site') {
+    foreach ($suite in 'dashboard','board','studio','systems','workspace','stop','agent','automation','compatibility','parity','transport','interactive','efficiency','monitor','processes','chronicle','inbox','peek','shell','letterbox','windows-notices','diagnostics','portable','heap','site','navigation') {
         Write-Output "Running tests/$suite.js"
         node "tests/$suite.js"
         if ($LASTEXITCODE) { throw "$suite failed" }

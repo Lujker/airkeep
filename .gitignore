@@ -18,6 +18,7 @@
 !/tests/peek.js
 !/tests/inbox.js
 !/tests/shell.js
+!/tests/navigation.js
 !/tests/desktop-windows.js
 !/tests/desktop-census.js
 !/tests/desktop-lookup.js
@@ -43,7 +44,7 @@
 !/labs/pulse-desktop/model.js
 !/labs/pulse-desktop/objects.js
 !/labs/pulse-desktop/window-model.js
-!/labs/pulse-desktop/lookup.js
+!/src/lookup.js
 !/labs/pulse-desktop/display-plan.js
 !/labs/pulse-desktop/session.js
 !/labs/pulse-desktop/view.js
@@ -71,6 +72,7 @@
 !/tests/efficiency.js
 !/tests/heap.js
 !/tests/turnover.js
+!/tests/dashboard-frames.js
 !/tests/pace.py
 !/tests/monitor.js
 !/tests/processes.js

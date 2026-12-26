@@ -52,6 +52,12 @@ For an optional local benchmark, `build\widget.exe --bench-guest <distribution>`
 
 Use [Build and test](build.md) to create the installer and portable ZIP. The hosted runner's install and uninstall test belongs on a disposable Windows machine. Keep it separate from a user's installed copy.
 
+### Rendering costs and retained state
+
+`node tests/dashboard-frames.js` runs five process-list workloads in a local browser on synthetic data. Optionally point `PULSE_FRAME_BASE` at a trusted source snapshot containing dashboard.html and studio.js. The harness then alternates old and new pages in each language over three rounds. See build/frames-measured.json for per-frame JavaScript and layout costs. `--profile --quick` instruments the rendering stages separately. Those measurements include the cost of the probes.
+
+`node tests/turnover.js` cycles through 1,280 incoming frames and 16 visits. Alternate visits use the parent tree. The assertions cover bounded event retention and the release of process records, hierarchy links, metadata and icons. These page tests complement the native timing replay.
+
 ## Desktop lab
 
 Run `node tools/desktop-lab.js` to build both [offline demos](desktop-lab.md). In a regular PowerShell terminal with the UI prerequisites, use `.\tools\qa-desktop.ps1 -Measure`. It includes the isolated MCP exchange with `build/widget.exe`. To test the page without a Windows build, add `-BrowserOnly`. Screenshots use fixtures only. The tests use no Windows shell replacement, AppBar, startup entry, elevated helper or real desktop automation.

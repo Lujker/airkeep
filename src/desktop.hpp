@@ -1559,7 +1559,7 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
         return web->NavigateToString(html.c_str());
     }
     html.insert(at,L"<style>"+resourceText(108)+L"</style>");
-    html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n</script>");
+    html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n;"+resourceText(114)+L"\n</script>");
     return web->NavigateToString(html.c_str());
 }
 bool Surface::show(int target){

@@ -26,6 +26,12 @@ The download buttons on the main page still point to the stable release. A previ
 
 Temporary tests affect the chosen target. Use an expendable process for a priority trial. Compare similar periods and workloads, then verify the rollback. A reduced number in a demo is never a guarantee of savings.
 
+## Search the current snapshots
+
+Press **Ctrl+K** and choose a filter or type it. Try `> build` for a workflow, `@ Ubuntu` for a distribution, `# memory` for a chart or `/ node` for a process. Queries like `service nginx` and `port 8080` use the loaded service lists and listening WSL sockets. Agent questions live in the notification center. The search index excludes message bodies, commands and full paths.
+
+Visit a section first if its data is missing. Typing never polls the system. If Windows reuses a PID or a workflow changes, repeat your search. Selecting a workflow opens it for inspection. Running it takes a separate action.
+
 ## Agents and privacy
 
 Incoming messages use their own [MCP client and permissions](agent-notifications.md). A reply is text. It cannot grant an agent permission to run an action. Access to the automation graph, [outbound channels and browser sessions](connections.md) is configured separately. The preview does not read other apps' Windows notifications.
