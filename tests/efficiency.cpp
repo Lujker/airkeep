@@ -1,5 +1,54 @@
 // Deterministic fixtures plus one read-only cross-check on this test process.
 int efficiencyTests(){
+    {
+        desk::DashboardCadence policy;
+        assert(policy.period(10,100)==10);
+        policy.select(2,100);
+        assert(policy.period(10,30099)==2&&policy.period(10,30100)==5);
+        assert(policy.passive(5000,30100)==10000&&policy.passive(0,30100)==0);
+        policy.engage(30200);assert(policy.period(10,30200)==2);
+        policy.select(1,31000);assert(policy.period(1,31000)==5&&policy.period(1,65000)==10);
+        assert(policy.passive(5000,31000)==10000&&policy.passive(5000,65000)==15000);
+        policy.select(3,66000);assert(policy.period(5,120000)==1);
+        for(int i=0;i<80;i++)policy.sampleCost(true,true,67,211,240);
+        policy.sampleCost(false,true,70,234,222);
+        policy.sampleCost(false,true,-1,234,222);
+        auto costs=policy.costs();
+        assert(costs.size()==8&&costs[7]["n"]==60&&costs[7]["cpu"]==.67&&costs[6].is_null());
+        policy.sampleCost(false,false,1,1,1);
+        policy.sampleCost(false,true,55,1,1);
+        assert(policy.costs()[6].is_null());
+    }
+    {
+        // Only this disposable child may receive CPU changes.
+        wchar_t file[MAX_PATH]{};GetModuleFileNameW(nullptr,file,MAX_PATH);
+        wstring command=L"widget.exe --event-child";
+        STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+        assert(CreateProcessW(file,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi));
+        CloseHandle(pi.hThread);Handle disposable(pi.hProcess);
+        FILETIME birth{},end{},kernel{},user{};
+        assert(GetProcessTimes(disposable.value,&birth,&end,&kernel,&user));
+        auto id=std::format("p{}-{}",pi.dwProcessId,value(birth));
+        using namespace desk::inspector;
+        Identity target(pi.dwProcessId,id,true);
+        assert(target.live());
+        auto original=Tuning::current(target);
+        auto single=original.mask&(~original.mask+1);
+        assert(!change(Identity(pi.dwProcessId,id+"9",true),0,single));
+        assert(change(target,0,single));
+        auto applied=Tuning::current(target);
+        assert(applied.level()==0&&applied.mask==single);
+        assert(!revert(Identity(pi.dwProcessId,id+"5",true)));
+        assert(revert(target)&&undo.empty());
+        auto restored=Tuning::current(target);
+        assert(original.priority==restored.priority&&original.mask==restored.mask);
+        auto diagnostic=inspectWindows(pi.dwProcessId,id,true);
+        assert(diagnostic["locks"].is_array()||diagnostic["locks"].is_null());
+        assert(diagnostic["count"]>=1&&!diagnostic["owner"].get<std::string>().empty());
+        assert(inspectWindows(pi.dwProcessId,id+"2",false)["error"]=="gone");
+        assert(WaitForSingleObject(disposable.value,9000)==WAIT_OBJECT_0&&!target.live());
+        assert(!change(target,0,single));
+    }
     using desk::guestQuery;
     using desk::GuestQuery;
     static_assert(guestQuery(2,2,true)==GuestQuery::processes&&guestQuery(2,3,true)==GuestQuery::processes);

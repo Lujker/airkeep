@@ -28,6 +28,9 @@
 #include <wtsapi32.h>
 #include <powrprof.h>
 #include <aclapi.h>
+#include <restartmanager.h>
+#pragma comment(lib,"rstrtmgr.lib")
+#pragma comment(lib,"ws2_32.lib")
 #include <wbemidl.h>
 #include <winevt.h>
 #pragma comment(lib,"wevtapi.lib")

@@ -47,6 +47,7 @@ auto& failed=primary.failed;
 auto& view=primary.view;
 bool woke=false,initial=true,busy=false;
 int interval=2;
+#include "cadence.hpp"
 bool pinned=setting(L"DeskPinned",0)!=0;
 struct Prompt { wstring text; };
 J pending;
@@ -479,6 +480,7 @@ J canvasState(){
 #include "workspace.hpp"
 #include "emergency.hpp"
 #include "process_batch.hpp"
+#include "inspector.hpp"
 // The per-user sequence retains its original storage and transfer metadata.
 // Only login events participate. No other rule or event is reordered.
 std::vector<int> loginOrder(const J& entries){
@@ -728,6 +730,7 @@ void poll(){
             information(line.empty()?tr(L"Process unavailable",L"Процесс недоступен"):line);
         }
         if(done(batch::worker))batch::report(batch::worker.get());
+        inspector::tick();
         emergency::tick();admin::tick();center::finish();firstRun::tick();workspace::tick();
         connections::poll();
         updates::tick(now);
@@ -745,16 +748,21 @@ void poll(){
         if(done(catalogJob))send({{"catalog",catalogJob.get()}});
         if(done(scmJob))deliverServices(scmJob.get());
         if(primary.visible()&&((view==5&&primary.focus.empty())||(view==6&&nativeServices.is_array()))&&!primary.freeze&&now>=nextScm&&!scmJob.valid()){
-            nextScm=now+(view==6?30000:8000);scanServices();
+            nextScm=now+cadence.passive(view==6?30000:8000,now);scanServices();
         }
         archive::tick(now,primary.visible()&&!primary.freeze);equipment::poll(now);
         if(done(linuxScan))deliverGuests(linuxScan.get(),guestRequest);
         bool mainActive=primary.visible()&&!primary.freeze;
         if(!primary.visible())return;
         syncActivity();
+        const int seconds=modes::refresh(interval);
+        if(cadence.lastPeriod!=seconds||cadence.lastIdle!=cadence.idle(now)){
+            cadence.lastIdle=cadence.idle(now);cadence.lastPeriod=seconds;
+            send({{"cadenceSeconds",seconds}});
+        }
         if(now>=nextMetrics&&!snapshot.valid()){
             const bool forced=!nextMetrics;
-            nextMetrics=now+modes::refresh(interval)*1000;sync(true,forced);
+            nextMetrics=now+seconds*1000;sync(true,forced);
             if(mainActive&&view<=1){
                 if(!sampler)sampler=std::make_shared<Sampler>();
                 snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,id=primary.frameGeneration]{
@@ -764,7 +772,7 @@ void poll(){
             }
         }
         int period=view==9&&primary.diagnosticScope==1?15000:linuxPeriod(view,primary.wslPanel,!primary.focus.empty());
-        if(period&&view<=2)period=diagnosis::trial.delay(period/1000,now)*1000;
+        if(period&&view<=2)period=diagnosis::trial.delay(cadence.passive(period,now)/1000,now)*1000;
         if(mainActive&&period&&now>=nextLinux&&!linuxScan.valid()&&inventory.known&&!busyRuntime()&&!job.valid()&&!center::task.valid()){
             nextLinux=now+period;
             auto type=guestQuery(view,primary.wslPanel,!primary.focus.empty());
@@ -846,6 +854,15 @@ void editRules(const J& request,wstring* preview=nullptr){
 #include "studio.hpp"
 void Surface::dispatch(const J& j){
     string type=j.at("cmd");auto m=wide(j.value("machine",""));
+    if(type=="engaged"){
+        auto now=GetTickCount64();
+        if(visible()&&cadence.idle(now)){
+            nextMetrics=std::min(nextMetrics,now+1000);
+            nextLinux=std::min(nextLinux,now+2000);
+        }
+        if(visible())cadence.engage(now);
+        return;
+    }
     if(type=="cancelDownload"){
         if(center::task.valid()&&center::progress.cancel(j.at("transfer").get<ULONGLONG>()))
             send({{"centerProgress",center::progress.snapshot()}});
@@ -907,6 +924,7 @@ void Surface::dispatch(const J& j){
         }
         return;
     }
+    if(type=="inspector"){inspector::dispatch(j);return;}
     if(type=="processFolder"||type=="processCommand"){batch::inspect(j,type=="processFolder");return;}
     if(type=="emergency"){emergency::stop(j);return;}
     if(type=="stopOptions"){
@@ -933,6 +951,16 @@ void Surface::dispatch(const J& j){
     }
     if(type=="view"){
         int next=std::clamp(j.at("page").get<int>(),0,9);
+        auto now=GetTickCount64();
+        int cadenceMode=std::clamp(j.value("pace",0),0,3);
+        if(cadence.mode!=cadenceMode||interval!=j.at("interval").get<int>()){
+            nextMetrics=nextLinux=nextScm=0;
+            cadence.previous=-1;
+            cadence.lastPeriod=0;
+        }
+        cadence.select(cadenceMode,now);
+        cadence.reporting=next==4&&j.value("costs",false);
+        if(cadence.reporting)send({{"cadenceCosts",cadence.costs()}});
         bool changed=next!=view;
         if(changed||freeze!=j.at("freeze").get<bool>())invalidateFrames();
         if(persistView&&j.contains("prefs")&&diagnosis::trial.active()&&diagnosis::trial.seconds&&
@@ -1231,7 +1259,8 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_SIZE&&!quiet)bounds();
         if(controller&&(quiet!=backgrounded||msg==WM_SHOWWINDOW)){
             if(quiet&&!backgrounded)++guestGeneration;
-            if(!quiet&&ready)nextMetrics=nextLinux=nextInfo=0;
+            if(quiet!=backgrounded)cadence.previous=-1;
+            if(!quiet&&ready){nextMetrics=nextLinux=nextInfo=0;cadence.engage(GetTickCount64());}
             controller->put_IsVisible(!quiet);economize(quiet);
             backgrounded=quiet;
         }

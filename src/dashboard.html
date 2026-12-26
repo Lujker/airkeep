@@ -1272,6 +1272,37 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
  #wpulse .dxTable .dxRow.dxParts{grid-template-columns:minmax(0,1fr) 76px 76px 60px}
  #wpulse .dxStat{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+#wpulse .dialog:has(.pxBox){width:min(730px,96vw);max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
+#wpulse .pxBox{overflow:auto;min-height:0;display:grid;align-content:start;gap:12px;padding:4px 10px 6px 0;scrollbar-width:thin}
+#wpulse #pxInspect{gap:8px}
+#wpulse #pxInspect .twins{margin:0}
+#wpulse #pxInspect .mini{min-height:64px;height:66px;overflow:hidden}
+#wpulse #pxInspect .field{max-width:230px}
+#wpulse .pxBox h3{margin:5px 0 0;font-size:12px;color:var(--sub)}
+#wpulse .pxBox small{display:block;color:var(--sub);line-height:1.55}
+#wpulse .pxBox p{margin:0;color:var(--sub);line-height:1.45}
+#wpulse .pxBox details summary{cursor:pointer;overflow-wrap:anywhere}
+#wpulse .pxBox .pxFact{display:grid;grid-template-columns:125px minmax(0,1fr);gap:8px;overflow-wrap:anywhere;user-select:text}
+#wpulse .pxCells{display:flex;flex-wrap:wrap;gap:4px;user-select:text}
+#wpulse .pxCells code{background:#ffffff08;padding:3px 6px;border-radius:4px;overflow-wrap:anywhere;font-size:11px}
+#wpulse .pxTable{display:grid;grid-template-columns:minmax(90px,1.4fr) 62px minmax(80px,1fr) repeat(2,74px);gap:1px 5px;font-size:12px;font-variant-numeric:tabular-nums}
+#wpulse .pxTable>*{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#wpulse .pxStrip{min-height:29px;font-size:12px;padding:0 6px;overflow:hidden;gap:8px;color:var(--sub)}
+#wpulse .pxStrip button{min-width:0;max-width:160px;font-size:12px}
+#wpulse .body .list.pxCustom .pr{grid-template-columns:minmax(140px,1fr) var(--px-cols) 28px}
+#wpulse .body .list.pxCustom{overflow:auto}
+#wpulse .body .list.pxCustom .pr>:is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6)){display:flex}
+#wpulse .body .list.pxCustom .pr:not(.head)>div.val{justify-content:flex-end}
+#wpulse .body .list.pxCustom.pxOff0 .pr>:nth-child(2){display:none}
+#wpulse .body .list.pxCustom.pxOff1 .pr>:nth-child(3){display:none}
+#wpulse .body .list.pxCustom.pxOff2 .pr>:nth-child(4){display:none}
+#wpulse .body .list.pxCustom.pxOff3 .pr>:nth-child(5){display:none}
+#wpulse .body .list.pxCustom.pxOff4 .pr>:nth-child(6){display:none}
+@media(max-width:820px){#wpulse .nav:has([data-a="px:tools"]) button{padding-inline:3px;min-width:25px}#wpulse .nav:has([data-a="px:tools"]){gap:2px}}
+.paceCosts{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px}
+.paceCosts small{display:block;color:var(--muted);margin:4px 0 8px;line-height:1.5}
+.paceGrid{display:grid;grid-template-columns:minmax(88px,.75fr) repeat(2,minmax(0,1.25fr));gap:5px 10px;font-variant-numeric:tabular-nums;font-size:11px;overflow-wrap:anywhere}
+.paceGrid b{color:var(--muted);font-weight:500}.paceGrid .accentText{color:var(--accent)}
 </style>
 
 <script>
@@ -1333,21 +1364,50 @@ const logo=(k,n=18)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewB
 const pages=['Overview','Resources','WSL','Automations','Settings','Services','Startup apps','About','Profiles','Optimizer'],icons=['overview','resources','wsl','auto','settings','services','startup','about','copies','bolt'],colors=['#52c9f3','#b39bff','#f4bd51','#57d699','#ff87b1'],metrics=['CPU','Memory','Disk','Network','GPU']
 
 let machines=[],dist=[],ds=[],rows=[],services=[],did=[],childrenMap=new Map(),index=new Map(),live={},linux=new Map(),winRows=[],samples=[],series=new Map(),tick=0
-let s={page:1,home:1,heat:true,density:1,chart:1,open:['vm'],sel:'vm',panel:true,tree:true,sort:'mem',rev:true,filters:{},d:0,sub:0,running:[],autostart:[],keep:[],paused:[],pins:[],auto:6,rules:[],ri:-1,interval:2,freeze:false,history:[],lang:0}
+let s={page:1,home:1,heat:true,density:1,chart:1,open:['vm'],sel:'vm',panel:true,tree:true,sort:'mem',rev:true,filters:{},d:0,sub:0,running:[],autostart:[],keep:[],paused:[],pins:[],auto:6,rules:[],ri:-1,interval:2,pace:2,freeze:false,history:[],lang:0}
 let draft=null,query='',toastTimer,hover=false,initialized=false,firstData=true,appField='app',lastView='',serviceSearch=''
 const post=(cmd,body={})=>window.chrome.webview.postMessage({cmd,...body})
 const raw=i=>machines[i]?.name||''
 const find=id=>index.get(id),children=id=>childrenMap.get(id)||[],alive=r=>!!r
 const sendView=(persist=false)=>{
- const prefs=Object.fromEntries(['panel','tree','heat','sort','rev','interval','pins','home','density','chart','motion'].map(k=>[k,s[k]]))
+ const prefs=Object.fromEntries(['panel','tree','heat','sort','rev','interval','pace','pins','home','density','chart','motion'].map(k=>[k,s[k]]))
  prefs.overview=homeLayout
+ prefs.processView=px.cfg()
  if(s.canvas)prefs.canvas=s.canvas
  const machine=s.page===5?scope:s.page===3&&!s.auto?draft?.machine||raw(s.d):raw(s.d)
  // Keep the native profiles channel so profile editing doesn't poll optimizer counters.
- const d={page:s.page===9&&optimizerTab===2?8:s.page,...(s.page===9&&optimizerTab!==2?{diagnosticScope:optimizerTab===1?3:dx.scope()}:{}),machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,freeze:s.freeze,...(s.page===2?{wslPanel:setupOpen||storePage?-2:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
+ const d={page:s.page===9&&optimizerTab===2?8:s.page,...(s.page===9&&optimizerTab!==2?{diagnosticScope:optimizerTab===1?3:dx.scope()}:{}),machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,pace:s.pace,...(s.page===4&&category===1?{costs:true}:{}),freeze:s.freeze,...(s.page===2?{wslPanel:setupOpen||storePage?-2:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
  if(persist||JSON.stringify(d)!==lastView){lastView=JSON.stringify(d);post('view',persist?{...d,prefs}:d)}
 }
 function save(){sendView(true)}
+let engagedAt=-10000,actualPace=0,paceCosts=[]
+function signalInput(){
+ if(!initialized||![1,2].includes(s.pace)||document.hidden)return
+ const now=performance.now()
+ if(now-engagedAt<5000)return
+ engagedAt=now;post('engaged')
+}
+for(const type of ['pointermove','pointerdown','keydown','wheel'])document.addEventListener(type,signalInput,{passive:true,capture:true})
+function selectPace(n){
+ actualPace=0;s.pace=n
+ if(n)s.interval=[0,5,2,1][n]
+}
+function effectivePace(){return modeStatus.trial?.active?modeStatus.effective:modeStatus.refresh||actualPace||s.interval}
+function paceOptions(){return [T('Fixed','Вручную'),T('Economy','Экономичный'),T('Balanced','Сбалансированный'),T('Precision','Точный')]}
+function paceCostText(i){
+ const a=paceCosts[i]
+ if(!a)return '—'
+ const unit=T(' MiB',' МиБ')
+ return a.cpu.toFixed(2)+'% · '+a.private+unit+' · '+a.working+unit+'  ('+a.n+')'
+}
+function pacePanel(){
+ const labels=paceOptions()
+ const details=[T('Keep the selected interval.','Постоянный интервал.'),T('Every 5 s, then 10 s after 30 s idle.','Каждые 5 с, через 30 с простоя — 10 с.'),T('Every 2 s, then 5 s after 30 s idle.','Каждые 2 с, через 30 с простоя — 5 с.'),T('Every second while open.','Каждую секунду, пока окно открыто.')]
+ return optionList('resources',T('Monitoring mode','Режим мониторинга'),details[s.pace]+' '+T('Temporary tests and profile settings take priority.','Временные проверки и параметры профиля имеют приоритет.'),'pace',labels,s.pace)+
+ (s.pace?'':optionList('time',tr('Refresh interval'),T('Chart and process updates','Обновление графиков и процессов'),'interval',[1,2,5,10].map(v=>v+T(' s',' с')),[1,2,5,10].indexOf(s.interval)))+
+ '<div class="paceCosts"><strong>'+T('Pulse · measured this session','Pulse · замеры в этом сеансе')+'</strong><small>'+T('CPU · private memory · working set (samples). Rolling mean of up to 60 readings per cell.','CPU · частная память · рабочий набор (замеров). Среднее по последним 60 замерам для каждой ячейки.')+'</small><div class="paceGrid"><span></span><b>'+T('Window','Окно')+'</b><b>'+T('Background','Фон')+'</b>'+
+ labels.map((name,i)=>'<span class="'+(s.pace===i?'accentText':'')+'">'+name+'</span>'+[i*2+1,i*2].map(j=>'<span data-pace-cost="'+j+'">'+paceCostText(j)+'</span>').join('')).join('')+'</div></div>'
+}
 const triggers=['Windows sign-in','On a schedule','Service stopped','Memory pressure','App started','Resume from sleep','Distro started','Manual run'],conds=['Always','Distro is stopped','Memory above','Service is inactive','Distro is running'],acts=['Start distro','Start service','Show notification','Launch app','Run script','Run health check','Stop distro']
 function rule(name,t,c,a,extra={}){return {name,t,c,a,d:0,svc:0,triggerApp:'',time:'09:00',limit:85,app:'',script:0,on:true,next:-1,...extra}}
 const tip=l=>' aria-label="'+esc(l)+'" data-tooltip="'+esc(l)+'"'
@@ -1476,9 +1536,10 @@ function metric(i){
 const graphs=()=>'<div class="metrics box">'+metrics.map((m,i)=>btn('metric:'+i,metric(i),'metric','aria-label="'+m+'"')).join('')+'</div>'
 // process view
 function visible(rank){
- let flat=!s.tree||query||Object.keys(s.filters).length
+ let flat=!s.tree||query||Object.keys(s.filters).length||px.only()
  const match=r=>{
- const hay=[r.name,r.exe,r.pid,r.d!=null?'WSL '+dist[r.d]:'Windows',find(r.parent)?.name].join(' ').toLowerCase()
+ if(px.only()&&!px.star(r))return false
+ const hay=[r.name,r.exe,r.pid,r.ppid,r.unit,r.path,r.user,r.d!=null?'WSL '+dist[r.d]:'Windows',find(r.parent)?.name].join(' ').toLowerCase()
  if(!hay.includes(query.toLowerCase().trim()))return false
  return Object.entries(s.filters).every(([k,[op,v]])=>{
  if(k==='name')return op===0?hay.includes(v.toLowerCase()):op===1?r.d==null&&r.id!=='vm':r.d!=null||r.id==='vm'
@@ -1493,6 +1554,7 @@ function visible(rank){
  return rr.filter(alive).sort((a,b)=>s.pins.includes(b.id)-s.pins.includes(a.id)||(s.rev?-1:1)*(s.sort==='name'?a.name.localeCompare(b.name):val(a)-val(b)))
  }
  function nest(id,depth){return sorted(children(id)).flatMap(r=>[[r,depth],...s.open.includes(r.id)?nest(r.id,depth+1):[]])}
+ if(px.mode())return px.hierarchy(sorted)
  return flat?sorted(rows.filter(r=>procValid(r)&&!children(r.id).length&&match(r))).map(r=>[r,0]):nest('',0)
 }
 // Session-only observations. A submitted request is not proof of process exit.
@@ -1694,10 +1756,10 @@ window.addEventListener('resize',scrollProcesses)
 const drawnProcesses=new Map()
 function pr(r,depth){
  const pulse=rowPulse(r)
- drawnProcesses.set(r.id,{r,depth,pulse,count:children(r.id).length})
- const group=s.tree&&!query&&!Object.keys(s.filters).length&&children(r.id).length,open=s.open.includes(r.id)
- const count=group?children(r.id).filter(alive).length:0
- const name='<div class="proc" style="--depth:'+depth+'">'+(group?btn('expand:'+r.id,I(open?'down':'right',14),'twist',tip((open?'Collapse ':'Expand ')+r.name)+' aria-expanded="'+open+'"'):'<span class="twist"></span>')+btn('inspect:'+r.id,art(r)+'<b class="ellipsis">'+r.name+'</b>'+(count?'<span class="count">'+count+'</span>':'')+(s.paused.includes(r.id)?I('pause',13):'')+(s.pins.includes(r.id)?I('pin',13):'')+'<small class="ellipsis">'+(pulse==='ending'?endLabel():r.exe)+'</small>','app',tip(r.name+' · '+r.exe+(r.d!=null?' · '+dist[r.d]:'')))+'</div>'
+ drawnProcesses.set(r.id,{r,depth,pulse,count:px.branch(r).length})
+ const group=s.tree&&!px.only()&&!query&&!Object.keys(s.filters).length&&px.branch(r).length,open=s.open.includes(r.id)
+ const count=group?px.branch(r).filter(alive).length:0
+ const name='<div class="proc" style="--depth:'+depth+'">'+(group?btn('expand:'+r.id,I(open?'down':'right',14),'twist',tip((open?'Collapse ':'Expand ')+r.name)+' aria-expanded="'+open+'"'):'<span class="twist"></span>')+btn('inspect:'+r.id,art(r)+'<b class="ellipsis">'+r.name+'</b>'+(count?'<span class="count">'+count+'</span>':'')+(s.paused.includes(r.id)?I('pause',13):'')+(s.pins.includes(r.id)||px.star(r)?I('pin',13):'')+'<small class="ellipsis">'+(pulse==='ending'?endLabel():r.exe)+'</small>','app',tip(r.name+' · '+r.exe+(r.d!=null?' · '+dist[r.d]:'')))+'</div>'
  return '<div class="pr '+(s.sel===r.id?'sel ':'')+pulse+'" data-row="'+r.id+'">'+name+'<div class="val muted">'+(r.pid||'—')+'</div>'+['cpu','mem','disk','net'].map((k,i)=>'<div class="val" style="background-color:'+heatStyle(r,k)+'" data-sample="'+k+'">'+[pct,mem,rate,rate][i](sample(r,k))+'</div>').join('')+btn('menu:'+r.id,I('more',14),'more',tip('Actions · '+r.name))+'</div>'
 }
 function processTotals(a){
@@ -1719,14 +1781,284 @@ function details(r){
  const f=t=>sample(r,k,t),max=Math.max(.15,(f(tick)||0)*(i===0?1.8:1.35))
  return '<div class="mini"><small>'+metrics[i]+'</small><div class="number">'+(i?mem(f(tick)):pct(f(tick)))+'</div>'+graph(i,f,max)+'</div>'
  }).join('')
- const data=[['Status',rowPulse(r)==='ending'?dot('var(--red)')+' '+endLabel():dot(s.paused.includes(r.id)?'var(--warn)':'var(--good)')+' '+(s.paused.includes(r.id)?'Paused':'Running')],['Environment',vm?'Windows · WSL 2':d!=null?dist[d]:'Windows'],[group?'Children':'PID',group?children(r.id).filter(alive).length:r.pid],[d==null?'I/O':'CPU · process lifetime',d==null?rate(sample(r,'disk')):pct(r.cpu)],['Network',rate(sample(r,'net'))]]
+ const data=[['Status',rowPulse(r)==='ending'?dot('var(--red)')+' '+endLabel():dot(s.paused.includes(r.id)?'var(--warn)':'var(--good)')+' '+(s.paused.includes(r.id)?'Paused':'Running')],['Environment',vm?'Windows · WSL 2':d!=null?dist[d]:'Windows'],[group?'Children':'PID',group?children(r.id).filter(alive).length:r.pid],[d==null?'I/O':'CPU · process lifetime',d==null?rate(sample(r,'disk')):pct(r.cpu)],['Network',rate(sample(r,'net'))],...(r.threads?[[T('Threads','Потоки'),r.threads]]:[])]
  const more=vm?'<h3>Distributions</h3>'+dist.map((n,i)=>s.running[i]?btn('distro:'+i,logo(ds[i],16)+'<span>'+n+'</span><small class="push">'+mem(sample(find(did[i]),'mem'))+'</small>'+I('right',13),'block','style="padding:8px 0;justify-content:start"'):'').join(''):'<h3>Details</h3>'+facts([['Executable',r.exe],['Parent',r.ppid?(rows.find(p=>p.pid===r.ppid&&p.d===r.d)?.name||'PID')+' · '+r.ppid:r.parent?find(r.parent)?.name||'—':'Windows'],['Path',esc(r.path||'—')]])
- return '<div class="h">'+art(r,32)+'<div class="grow"><h2 class="ellipsis">'+title+'</h2><small>'+r.exe+'</small></div>'+ib('panel','close','Close details','',15)+'</div><div class="twins">'+charts+'</div><h3>Resources</h3>'+facts(data)+'<div class="divider"></div>'+more+'<div class="divider"></div><div class="h">'+btn('rulefor:'+r.id,I('auto',16)+'Create rule','action grow')+ib('menu:'+r.id,'more','More actions')+'</div>'
+ return '<div class="h">'+art(r,32)+'<div class="grow"><h2 class="ellipsis">'+title+'</h2><small>'+r.exe+'</small></div>'+ib('panel','close','Close details','',15)+'</div><div class="twins">'+charts+'</div><h3>Resources</h3>'+facts(data)+'<div class="divider"></div>'+more+'<div class="divider"></div><div class="h">'+(px.real(r)?btn('px:inspect:'+r.id,I('search',15)+T('Inspect','Исследовать'),'action grow'):btn('rulefor:'+r.id,I('auto',16)+'Create rule','action grow'))+ib('menu:'+r.id,'more','More actions')+'</div>'
 }
+// Process tools. PID chains are a view over the immutable application rows.
+// Never use a group, cached PID or diagnostic snapshot as an action target.
+const px=(()=>{
+ let cfg={lineage:false,columns:31,stars:[],views:[]},links=new Map(),onlyStars=false
+ let before=null,after=null,request=0,picked=null,info=null,tuning={presets:[],undo:[]},docker=null,containers=[],waiting=false,dockerAt=0
+ const baseName=r=>r.d==null?'win|'+String(r.path||r.exe).toLowerCase():'guest|'+JSON.stringify([procHost(r),r.exe])
+ const real=r=>procValid(r)&&r.pid>0
+ const star=r=>cfg.stars.includes(baseName(r))
+ const cfgView=()=>({columns:cfg.columns,tree:s.tree,lineage:cfg.lineage,sort:s.sort,rev:s.rev,filters:structuredClone(s.filters)})
+ function validView(v){
+  return v&&typeof v.name==='string'&&v.name.length<=36&&keys.includes(v.sort)&&Number.isInteger(v.columns)&&v.columns>0&&v.columns<32&&
+    typeof v.rev==='boolean'&&typeof v.tree==='boolean'&&typeof v.lineage==='boolean'&&v.filters&&Object.entries(v.filters).every(([k,p])=>
+       keys.includes(k)&&Array.isArray(p)&&[0,1,2].includes(p[0])&&['string','number'].includes(typeof p[1])&&String(p[1]).length<=64)
+ }
+ function restore(v){
+  if(v&&typeof v==='object'){
+    cfg.columns=Number.isInteger(v.columns)&&v.columns>0&&v.columns<32?v.columns:31
+    cfg.lineage=!!v.lineage
+    cfg.stars=Array.isArray(v.stars)?v.stars.filter(x=>typeof x==='string'&&x.length<=260).slice(0,20):[]
+    cfg.views=Array.isArray(v.views)?v.views.filter(validView).slice(0,5):[]
+  }
+ }
+ const mode=()=>cfg.lineage&&s.tree&&!query&&!Object.keys(s.filters).length&&!onlyStars
+ function branch(r){return mode()?links.get(r.id)||[]:children(r.id)}
+ function hierarchy(sorted){
+  const chain=rows.filter(real),byPid=new Map(chain.map(r=>[(r.d??-1)+'/'+r.pid,r]))
+  const parentOf=r=>byPid.get((r.d??-1)+'/'+r.ppid)
+  const birth=r=>r.d==null?r.id.split('-').at(-1):r.token
+  links=new Map()
+  function link(parent,child){if(!links.has(parent))links.set(parent,[]);links.get(parent).push(child)}
+  for(const r of rows)if(r.id==='vm'||r.parent==='vm')link(r.parent,r)
+  for(const r of chain){
+    const p=parentOf(r),a=birth(r),b=p&&birth(p)
+    const valid=p&&p!==r&&/^[1-9]\d*$/.test(a)&&/^[1-9]\d*$/.test(b)&&(a.length>b.length||a.length===b.length&&a>=b)
+    link(valid?p.id:r.d==null?'':did[r.d],r)
+  }
+  const output=[],open=new Set(s.open),seen=new Set()
+  // Keep bad parent data from hiding an entire branch or causing recursion.
+  const visited=new Set()
+  for(const r of chain){
+    if(visited.has(r.id))continue
+    let x=r;const path=new Set()
+    while(x&&!visited.has(x.id)&&!path.has(x.id)){path.add(x.id);x=parentOf(x)}
+    if(x&&path.has(x.id)){
+        const owner=parentOf(x),peers=links.get(owner?.id)
+        if(peers?.includes(x)){peers.splice(peers.indexOf(x),1);link(x.d==null?'':did[x.d],x)}
+    }
+    for(const id of path)visited.add(id)
+  }
+  const stack=sorted(links.get('')||[]).reverse().map(x=>[x,0])
+  while(stack.length){
+    const [r,depth]=stack.pop()
+    if(seen.has(r.id))continue
+    seen.add(r.id);output.push([r,Math.min(depth,8)])
+    if(open.has(r.id))for(const child of sorted(branch(r)).reverse())stack.push([child,depth+1])
+  }
+  return output
+ }
+ const source=()=>machines.find(m=>m.name.toLowerCase()==='docker-desktop')
+ function refreshDocker(force=false){
+  if(!source()?.running){docker=null;containers=[];return}
+  if((!force&&!query)||waiting||(!force&&Date.now()-dockerAt<15000))return
+  waiting=true;dockerAt=Date.now();post('inspector',{op:'containers',request:0})
+ }
+ function banner(){
+   if(!query&&!onlyStars&&!mode())return ''
+   const off=machines.filter(m=>!m.running&&m.name.toLowerCase().includes(query.trim().toLowerCase())).map(x=>x.name)
+   const needle=query.trim().toLowerCase()
+   containers=source()?.running?(docker?.containers||[]).filter(x=>['Docker',x.Image,x.Names,x.ID,x.State].join(' ').toLowerCase().includes(needle)):[]
+   return '<div class="pxStrip h">'+
+     (mode()?I('tree',14)+T('Parent PID','Родительский PID')+' '+btn('px:expand',T('Expand all','Раскрыть всё'),'link')+btn('px:collapse',T('Collapse','Свернуть'),'link'):'')+
+     (onlyStars?btn('px:favorites',I('close',13)+T('Favorites','Избранное'),'action'):'')+
+     (query&&off.length?'<small class="ellipsis">'+T('Stopped','Остановлено')+' · '+esc(off.join(', '))+'</small>':'')+
+     (query&&source()?.running?btn('px:docker',I('wsl',14)+'Docker · '+(waiting?'…':docker?.error?'—':containers.length),'action')+
+       containers.slice(0,2).map((x,i)=>btn('px:container:'+i,'<span class="ellipsis">'+esc(x.Names)+'</span>','link')).join(''):'')+
+     '<span class="push"></span>'+btn('px:tools',I('filter',13)+T('Views','Виды'),'link')+'</div>'
+ }
+ function syncStrip(){
+    const where=$('#pxStrip')
+    if(!where)return
+    const markup=banner()
+    if(where.last!==markup){where.innerHTML=markup;where.last=markup}
+ }
+ function snapshot(){
+    const list=new Map()
+    for(const r of rows)if(real(r)){
+       list.set(observationId(r),{host:procHost(r),pid:r.pid,name:r.exe,cpu:num(r.cpu)?r.cpu:null,mem:num(r.mem)?r.mem:null,threads:num(r.threads)?r.threads:null,id:r.id})
+    }
+    return {list,at:Date.now(),offline:new Set(machines.filter(m=>!m.running).map(m=>m.name)),failed:processState<0}
+ }
+ function compare(){
+    const changes=[]
+    if(!before||!after)return changes
+    const byPid=new Map([...before.list].map(([id,r])=>[r.host+'|'+r.pid,id]))
+    for(const id of new Set([...after.list.keys(),...before.list.keys()])){
+      const a=before.list.get(id),b=after.list.get(id),r=a||b
+      const prior=byPid.get(r.host+'|'+r.pid)
+      const delta=k=>num(a?.[k])&&num(b?.[k])?b[k]-a[k]:null
+      const status=r.host&&after.offline.has(r.host)?'offline':!r.host&&(before.failed||after.failed)?'gap':!a?prior?'reused':'new':!b?'exit':'same'
+      const valid=status==='same'
+      changes.push({r,status,cpu:valid?delta('cpu'):null,mem:valid?delta('mem'):null})
+    }
+    return changes.sort((a,b)=>Number(a.status==='same')-Number(b.status==='same')||Math.abs(b.mem||0)-Math.abs(a.mem||0))
+ }
+ const action=(act,text,icon='right',cl='action')=>btn('px:'+act,I(icon,14)+esc(text),cl)
+ const back=()=>action('tools',T('Process tools','Инструменты процессов'),'back')
+ const stamp=t=>new Date(t).toLocaleTimeString()
+ function differences(){
+    const list=compare()
+    const states={offline:T('Source stopped','Источник остановлен'),gap:T('No data','Нет данных'),reused:T('PID reused','PID использован повторно'),new:T('Started','Запущен'),exit:T('Exited','Завершён'),same:T('Running','Работает')}
+    const fmt=(n,unit)=>num(n)?(n>0?'+':'')+n.toFixed(1)+unit:'—'
+    const counts=Object.entries(states).map(([k,t])=>[t,list.filter(r=>r.status===k).length]).filter(x=>x[1]).map(x=>x.join(' · ')).join('   ')
+    const summary=before?stamp(before.at)+' → '+(after?stamp(after.at):'…'):''
+    dialog(T('Compare snapshots','Сравнение снимков'),'<div class="pxBox"><p>'+summary+' · '+T('Session only. A dash means no comparable data.','Только в этом сеансе. Прочерк означает, что сравнить данные нельзя.')+'</p>'+
+      '<div class="h wrap">'+action('capture',before?T('Replace first','Заменить первый'):T('Take first snapshot','Первый снимок'),'copies')+
+      (before?action('compare',T('Compare with now','Сравнить с текущим'),'resources')+action('clear',T('Clear','Очистить'),'close'):'')+'</div>'+
+      (list.length?'<p>'+counts+'</p><div class="pxTable"><b>'+tr('Name')+'</b><b>PID</b><b>'+tr('Status')+'</b><b>Δ CPU</b><b>Δ MiB</b>'+
+      list.slice(0,350).map(({r,status,cpu,mem})=>'<span class="ellipsis">'+r.name+' · '+esc(r.host||'Windows')+'</span><span>'+r.pid+'</span><span>'+states[status]+'</span><span>'+fmt(cpu,' pp')+'</span><span>'+fmt(mem,'')+'</span>').join('')+'</div>'+
+      (list.length>350?'<small>'+T('First 350 changes','Первые 350 изменений')+'</small>':''):'')+'</div>',
+      back()+(list.length?action('export',T('Copy anonymized data','Скопировать без имён'),'copies'):''))
+ }
+ function exportDiff(){
+    // Explicit allowlist. No name, PID, path, host ID, owner, port, time or command.
+    const list=compare().map(({r,status,cpu,mem})=>({source:r.host?'WSL':'Windows',status,cpuPoints:cpu,memoryMiB:mem}))
+    pickedText=JSON.stringify(list);labCopy()
+ }
+ const levels=()=>[T('Idle','Низкий'),T('Below normal','Ниже обычного'),T('Normal','Обычный'),T('Above normal','Выше обычного'),T('High','Высокий')]
+ function tools(){
+   dialog(T('Process tools','Инструменты процессов'),'<div id="pxTools" class="pxBox">'+
+   '<h3>'+T('Group by','Группировка')+'</h3><div class="h wrap">'+[T('Application','Приложение'),T('Parent PID','Родительский PID'),tr('Flat list')].map((x,i)=>action('group:'+i,x,['apps','tree','list'][i],'action '+((!s.tree?2:cfg.lineage?1:0)===i?'accent':''))).join('')+
+   action('favorites',T('Favorites','Избранное')+' · '+cfg.stars.length,'pin',onlyStars?'action accent':'action')+'</div>'+
+   '<h3>'+T('Visible columns','Видимые столбцы')+'</h3><div class="h wrap">'+labels.slice(1).map((t,i)=>'<label class="h"><input type="checkbox" data-pxcol="'+i+'" '+(cfg.columns&(1<<i)?'checked':'')+'>'+tr(t)+'</label>').join('')+action('columns',tr('Apply'),'tick')+'</div>'+
+   '<h3>'+T('Saved views','Сохранённые виды')+'</h3><small>'+T('Save grouping, columns and filters locally. Search text stays temporary.','Сохраняются группировка, столбцы и фильтры. Текст поиска не сохраняется.')+'</small>'+
+   '<div class="h"><input id="pxName" class="field grow" maxlength="36" placeholder="'+T('View name','Название вида')+'">'+action('saveView',tr('Save'),'plus')+'</div>'+
+   cfg.views.map((v,i)=>'<div class="h">'+btn('px:view:'+i,esc(v.name),'link grow')+ib('px:dropView:'+i,'close',tr('Remove'))+'</div>').join('')+
+   (cfg.stars.length?'<h3>'+T('Favorites','Избранное')+'</h3>'+cfg.stars.map((v,i)=>'<div class="h"><span class="ellipsis grow">'+esc(v.slice(v.indexOf('|')+1))+'</span>'+ib('px:dropStar:'+i,'close',tr('Remove'))+'</div>').join(''):'')+
+   '<h3>'+T('Inspect and compare','Анализ и сравнение')+'</h3><div class="h wrap">'+action('diff',T('Snapshots','Снимки'),'copies')+action('docker','Docker','wsl')+action('rules',T('CPU presets and undo','Настройки CPU и возврат'),'chip')+'</div></div>')
+ }
+ function rules(){
+   dialog(T('CPU presets and undo','Настройки CPU и возврат'),'<div id="pxRules" class="pxBox"><small>'+T('Windows · manual, per exact executable. Undo is available in this session for the original instance while its settings still match.','Windows · ручное применение к точному пути. Возврат доступен в этом сеансе для исходного экземпляра, пока настройки совпадают.')+'</small>'+
+    '<h3>'+T('Changed instances','Изменённые процессы')+'</h3>'+
+    (tuning.undo.map((v,i)=>'<div class="h"><span class="grow ellipsis">'+esc(v.path)+' · PID '+v.pid+'</span>'+action('undo:'+i,T('Restore','Вернуть'),'back')+'</div>').join('')||'—')+
+    '<h3>'+T('Saved presets','Сохранённые настройки')+'</h3>'+
+    (tuning.presets.map((v,i)=>'<div class="h"><div class="grow ellipsis">'+esc(v.path)+'<small>'+esc(levels()[v.priority]||'—')+' · CPU '+esc(v.cpus?.join?.(', ')||'—')+'</small></div>'+ib('px:delete:'+i,'close',tr('Remove'))+'</div>').join('')||
+    T('Right-click a Windows process and choose Inspect.','Нажмите ПКМ по процессу Windows и выберите «Исследовать».'))+'</div>',back())
+ }
+ function containerView(){
+    const list=docker?.containers||[]
+    dialog('Docker · '+T('Containers','Контейнеры'),'<div class="pxBox" id="pxDocker">'+
+      (!source()?.running?T('Docker Desktop is stopped or not installed.','Docker Desktop остановлен или не установлен.'):waiting?T('Reading…','Получение…'):docker?.error?T('Engine unavailable','Движок недоступен'):list.map((c,i)=>'<div class="h"><span class="grow ellipsis">'+esc(c.Names)+'<small>'+esc(c.Image)+'</small></span><span>'+esc(c.Status||c.State)+'</span>'+ib('px:openContainer:'+i,'right',tr('Open'))+'</div>').join('')||T('No containers','Нет контейнеров'))+'</div>',back()+(source()?.running?action('rescan',tr('Refresh'),'refresh'):''))
+ }
+ function inspect(r,locks=false){
+    if(!real(r))return toast(T('Select one process','Выберите один процесс'))
+    picked={id:r.id,pid:r.pid,machine:procHost(r),token:r.token||'',exe:r.exe}
+    info=null;ticket(r);post('inspector',{...picked,op:'read',locks,request:++request})
+ }
+ function ticket(r){
+    const data=info||{},t=data.threads||[],sockets=data.tcp||[]
+    const liveRow=r&&procHost(r)===picked.machine&&r.pid===picked.pid
+    const timings=['cpu','mem'].map((k,i)=>{
+      const values=Array.from({length:61},(_,n)=>sample(r,k,tick-n)).filter(num)
+      return '<div class="mini"><small>'+metrics[i]+' · '+T('samples','замеров')+' '+values.length+'</small><div class="number">'+(i?mem(r?.mem):pct(r?.cpu))+'</div>'+graph(i,x=>sample(r,k,x),Math.max(1,...values))+'</div>'
+    }).join('')
+    const fact=(title,text)=>'<div class="pxFact"><small>'+esc(title)+'</small><span>'+esc(text||'—')+'</span></div>'
+    const table=(title,body)=>'<h3>'+title+'</h3><div class="pxCells">'+(body||'—')+'</div>'
+    const missing=T('Unavailable or process has ended','Недоступно или процесс завершён')
+    const loading=!liveRow?missing:!info?T('Reading…','Получение…'):info.error?(info.error==='busy'?T('Previous request in progress','Предыдущий запрос ещё выполняется'):missing):''
+    const status=['','CLOSED','LISTEN','SYN SENT','SYN RECV','ESTABLISHED','FIN WAIT 1','FIN WAIT 2','CLOSE WAIT','CLOSING','LAST ACK','TIME WAIT','DELETE']
+    const cells=table(T('Threads · ID / base priority','Потоки · ID / базовый приоритет')+(data.count?' · '+data.count:''),t.map(x=>'<code>'+x.id+' / '+x.base+'</code>').join(''))+
+      table(T('TCP connections','TCP-соединения'),sockets.map(x=>'<code>'+esc(x.local)+' → '+esc(x.remote||'—')+' · '+esc(status[x.state]||x.state)+'</code>').join(''))+
+      (picked.machine?table(T('File locks · type and device','Блокировки · тип и устройство'),(data.fileLocks||[]).map(x=>'<code>'+esc(x)+'</code>').join('')):
+       table(T('Processes using the executable','Кто использует исполняемый файл'),!Object.hasOwn(data,'locks')?action('locks',T('Check file','Проверить файл'),'file'):data.locks?.map(x=>'<code>PID '+x.pid+' · '+esc(x.name)+'</code>').join('')||(data.locks?T('No users reported','Никто не обнаружен'):missing)))
+    const cpu=!picked.machine&&data.level>=0?'<h3>'+T('Windows · this instance','Windows · этот процесс')+'</h3>'+
+      select('pxPriority',levels(),data.level,tr('Priority'))+
+      (data.cpus?.length?'<details><summary>CPU · '+data.cpus.join(', ')+'</summary><div class="cpuPick">'+Array.from({length:Math.min(64,stopPrefs.logical)},(_,n)=>'<label><input type="checkbox" data-pxcpu="'+n+'" '+(data.cpus.includes(n)?'checked':'')+'> CPU '+n+'</label>').join('')+'</div></details>':'')+
+      '<div class="h wrap">'+action('apply',tr('Apply'),'tick')+action('save',T('Save preset','Сохранить набор'),'plus')+
+      (tuning.presets.some(x=>x.path===data.path)?action('reuse',T('Use saved','Применить набор'),'play'):'')+
+      (data.undo?action('restore',T('Undo','Отменить изменение'),'back'):'')+'</div>':''
+    dialog(T('Inspect','Исследовать')+' · PID '+picked.pid,'<div class="pxBox" id="pxInspect"><b>'+picked.exe+' · '+esc(picked.machine||'Windows')+'</b><div class="twins">'+timings+'</div>'+
+      (loading?'<p>'+loading+'</p>':fact(tr('Path'),data.path)+fact(T('File owner','Владелец файла'),data.owner)+fact(T('Parent PID','Родительский PID'),String(r?.ppid||'—'))+
+       '<small>'+T('Snapshot · up to 64 per list. A dash indicates missing data.','Снимок · до 64 в каждом списке. Прочерк означает отсутствие данных.')+'</small>'+cells+cpu)+'</div>',
+       action('rules',T('CPU presets','Настройки CPU'),'chip')+(liveRow?action('command',T('Command line','Командная строка'),'terminal')+action('read',tr('Refresh'),'refresh'):''))
+ }
+ function receive(j){
+  if(j.tuning){
+    tuning=j.tuning
+    if($('#pxRules'))rules()
+    return
+  }
+  const value=j.inspection
+  if(!value.request){
+    waiting=false;docker=source()?.running?value:null
+    if($('#pxDocker'))containerView()
+    syncStrip();return
+  }
+  if(value.request!==request||!picked||!$('#pxInspect'))return
+  info=value;ticket(find(picked.id))
+ }
+ function handleCommand(k,val){
+    const i=+val,refresh=()=>{pickedProcesses.clear();procAnchor='';close();render();save()}
+    if(k==='tools')return tools()
+    if(k==='rules'){post('inspector',{op:'list'});return rules()}
+    if(k==='group'){
+      s.tree=i!==2;cfg.lineage=i===1;query='';s.filters={};onlyStars=false
+      return refresh()
+    }
+    if(k==='expand'||k==='collapse'){s.open=k==='expand'?[...links.keys()].filter(Boolean):[];return refresh()}
+    if(k==='favorites'){onlyStars=!onlyStars;query='';return refresh()}
+    if(k==='columns'||k==='saveView'){
+      const mask=all('[data-pxcol]:checked').reduce((n,x)=>n|(1<<Number(x.dataset.pxcol)),0)
+      if(!mask)return toast(T('Choose a column','Выберите столбец'))
+      if(k==='columns'){cfg.columns=mask;return refresh()}
+      const name=$('#pxName').value.trim(),v={...cfgView(),columns:mask,name}
+      if(!name||!validView(v))return toast(T('Check the name and filters','Проверьте название и фильтры'))
+      if(cfg.views.length>=5&&!cfg.views.some(x=>x.name===name))return toast(T('Remove a view first','Сначала удалите другой вид'))
+    cfg.views=[v,...cfg.views.filter(x=>x.name!==name)].slice(0,5);save();return tools()
+    }
+    if(k==='view'){
+      const v=cfg.views[i];if(!validView(v))return
+      cfg.columns=v.columns;cfg.lineage=v.lineage;query='';onlyStars=false
+      Object.assign(s,{tree:v.tree,sort:v.sort,rev:v.rev,filters:structuredClone(v.filters)})
+      return refresh()
+    }
+    if(k==='dropView'||k==='dropStar'){cfg[k==='dropView'?'views':'stars'].splice(i,1);save();return tools()}
+    if(k==='star'){
+      const r=find(val);if(!real(r))return close()
+      const name=baseName(r)
+      if(name.length>260)return toast(T('Path too long','Слишком длинный путь'))
+      if(!star(r)&&cfg.stars.length>=20)return toast(T('Remove a favorite first','Сначала удалите другое избранное'))
+      cfg.stars=star(r)?cfg.stars.filter(x=>x!==name):[name,...cfg.stars]
+      return refresh()
+    }
+    if(k==='capture'){before=snapshot();after=null;return differences()}
+    if(k==='compare'){after=snapshot();return differences()}
+    if(k==='clear'){after=before=null;return differences()}
+    if(k==='diff')return differences()
+    if(k==='export')return exportDiff()
+    if(k==='docker'||k==='rescan'){refreshDocker(true);return containerView()}
+    if(k==='container'||k==='openContainer'){
+      const c=(k==='container'?containers:docker?.containers)?.[i],m=source()
+      if(!m?.running||!c)return close()
+      close();s.d=machines.indexOf(m);s.page=2;s.sub=9;storePage=setupOpen=false
+      Object.assign(labPrefs(),{q:c.Names||'',tab:0,limit:70});return render()
+    }
+    if(k==='inspect'){post('inspector',{op:'list'});return inspect(find(val))}
+    if(k==='delete'||k==='undo'){
+       const item=k==='delete'?tuning.presets[i]:tuning.undo[i]
+       if(item){close();post('inspector',{op:k,path:item.path,id:item.id,pid:item.pid})}
+       return
+    }
+    if(!picked)return
+    const r=find(picked.id)
+    if(!real(r)||r.pid!==picked.pid||procHost(r)!==picked.machine){close();return toast(T('Process ended','Процесс завершён'))}
+    if(k==='read'||k==='locks')return inspect(r,k==='locks')
+    if(k==='command'){close();return post('processCommand',picked)}
+    if(['apply','save','reuse','restore'].includes(k)){
+       const cpus=all('[data-pxcpu]:checked').map(x=>+x.dataset.pxcpu)
+       if((k==='apply'||k==='save')&&!cpus.length&&info?.cpus?.length)return toast(T('Choose a CPU','Выберите процессор'))
+       const priority=+($('[data-field=pxPriority]')?.value??2)
+       close();post('inspector',{...picked,op:k==='restore'?'undo':k,priority,cpus})
+    }
+ }
+ function mask(){
+    if(cfg.columns===31)return ''
+    return ' pxCustom'+[0,1,2,3,4].filter(i=>!(cfg.columns&(1<<i))).map(i=>' pxOff'+i).join('')+'" style="--px-cols:'+['54px','65px','78px','76px','72px'].filter((_,i)=>cfg.columns&(1<<i)).join(' ')
+ }
+ return {cfg:()=>cfg,restore,mode,branch,hierarchy,star,only:()=>onlyStars,refreshDocker,banner,syncStrip,handleCommand,receive,mask,real,
+   reset(){cfg.lineage=false;onlyStars=false},
+   hide(){if(!source()?.running){docker=null;containers=[];dockerAt=0}}}
+})()
 function resources(){
  let r=find(s.sel),v=visible()
  if(!r||!v.some(([p])=>p.id===s.sel)){r=v[0]?.[0];if(r)s.sel=r.id}
- return graphs()+'<section class="body box '+(s.panel&&r?'':'single')+'"><div class="list">'+listing(v)+'</div>'+(s.panel&&r?'<aside class="pane">'+details(r)+'</aside>':'')+'</section>'
+ return graphs()+'<div id="pxStrip">'+px.banner()+'</div><section class="body box '+(s.panel&&r?'':'single')+'"><div class="list'+px.mask()+'">'+listing(v)+'</div>'+(s.panel&&r?'<aside class="pane">'+details(r)+'</aside>':'')+'</section>'
 }
 let stopPrefs={confirm:true,manual:true,logical:1}
 function status(i){
@@ -6966,7 +7298,7 @@ function settings(){
      T('Startup','Автозапуск'))
  }
  if(category===1){
-   content=group(optionList('time','Refresh interval',T('Update charts and the process list','Частота обновления графиков и списка процессов'),'interval',[1,2,5,10].map(v=>v+T(' s',' с')),[1,2,5,10].indexOf(s.interval))+
+   content=group(pacePanel()+
      optionSwitch('pause','Pause updates','Freeze all charts and values','freeze',s.freeze)+
      optionList('resources',T('Chart height','Высота графиков'),T('Resource graphs above the table','Графики ресурсов над таблицей'),'chart',[T('Compact','Компактная'),T('Standard','Обычная'),T('Tall','Увеличенная')],s.chart),T('Monitoring','Мониторинг'))+
    group(optionSwitch('time',T('Background chart history','Фоновая история графиков'),T('Aggregate readings every 5 seconds. The service starts at Windows boot. Without it, recording starts with Pulse. Turning off clears the local cache.','Общие показатели каждые 5 секунд. Со службой сбор начинается при загрузке Windows, без неё — при запуске Pulse. Выключение очищает локальный кэш.'),'chartCache',cacheInfo.enabled)+
@@ -7827,12 +8159,12 @@ function modeMessage(j){
     if(changedMode&&s.page===9&&optimizerTab===2)repaint(true)
     dx.received()
     if($('#liveMode'))$('#liveMode').textContent=modeStatus.title
-    if($('#speedLabel'))$('#speedLabel').textContent=(modeStatus.trial?.active?modeStatus.effective:modeStatus.refresh||s.interval)+T(' s',' с')
+    if($('#speedLabel'))$('#speedLabel').textContent=effectivePace()+T(' s',' с')
  }
 }
 const content=()=>[overview,resources,centerPage,automations,settings,serviceWindow,startupApps,about,modePage,optimizer][s.page]()
 function footer(){
- return '<span class="h">'+dot(s.freeze?'var(--warn)':'var(--good)')+(s.freeze?'Paused':s.running.filter(Boolean).length+' / '+dist.length+' WSL')+'</span><span class="sep"></span><span>WSL Pulse '+esc(appVersion)+'</span><button id="liveMode" data-a="optProfiles">'+esc(modeStatus.title)+'</button><button id="dxRunning" data-a="dxTimer" '+tip(T('Temporary settings','Временные настройки'))+(modeStatus.trial?.active?'':' hidden')+'></button><span class="push"></span><span class="compact-hide" id="sortnote">'+(hover?'Sorting paused':'')+'</span><span class="sep"></span>'+btn('speed',I('time',13)+'<span id="speedLabel">'+(modeStatus.trial?.active?modeStatus.effective:modeStatus.refresh||s.interval)+T(' s',' с')+'</span>'+I('down',12),'muted',tip('Refresh interval'))+ib('pause',s.freeze?'play':'pause',s.freeze?'Resume':'Pause updates','',14)
+ return '<span class="h">'+dot(s.freeze?'var(--warn)':'var(--good)')+(s.freeze?'Paused':s.running.filter(Boolean).length+' / '+dist.length+' WSL')+'</span><span class="sep"></span><span>WSL Pulse '+esc(appVersion)+'</span><button id="liveMode" data-a="optProfiles">'+esc(modeStatus.title)+'</button><button id="dxRunning" data-a="dxTimer" '+tip(T('Temporary settings','Временные настройки'))+(modeStatus.trial?.active?'':' hidden')+'></button><span class="push"></span><span class="compact-hide" id="sortnote">'+(hover?'Sorting paused':'')+'</span><span class="sep"></span>'+btn('speed',I('time',13)+'<span id="speedLabel">'+effectivePace()+T(' s',' с')+'</span>'+I('down',12),'muted',tip('Refresh interval'))+ib('pause',s.freeze?'play':'pause',s.freeze?'Resume':'Pause updates','',14)
 }
 function releaseGuestRows(){
  let released=false
@@ -7868,7 +8200,7 @@ function render(){
        rebuild()
     }
  }
- R.innerHTML='<header class="top"><div class="brand h">'+logo('pulse',24)+'<b>WSL Pulse</b></div>'+(p===1?'<label class="search h">'+I('search',15)+'<input type="search" aria-label="Search processes" placeholder="Search name, PID or service" value="'+esc(query)+'"></label>':tableHeader(p))+'<div class="frame">'+btn('urgent:both',I('emergency',17),'hotStop',tip(T('Force stop WSL and Docker · Shift+click for WSL only','Завершить WSL и Docker · Shift + ЛКМ — только WSL')))+adminButton()+btn('frame:pin',I('pin',17),'',tip('Always on top')+' aria-pressed="'+windowPinned+'"')+[['min','Minimize'],['max','Maximize or restore'],['close','Close']].map(([k,t])=>btn('frame:'+k,I(k,16),'',tip(t))).join('')+'</div></header><nav class="h nav">'+[0,2,1,5,6,3,9,4,7].map(i=>(i===4?'<span class="sep"></span>':'')+ib('page:'+i,icons[i],pages[i],i===p?'current':'',19)).join('')+'<span class="push"></span><span class="multiTools"></span>'+(p===1?ib('peOpen','time',eventTitleText())+ib('heat','bolt',T('Resource heatmap','Тепловая карта нагрузки'),s.heat)+'<span class="sep"></span>'+ib('tree','tree','Group processes',s.tree)+ib('flat','list','Flat list',!s.tree)+'<span class="sep"></span>'+ib('panel','panel','Details pane',s.panel):tableTools(p))+'</nav><div id="main">'+content()+'</div><footer class="h status">'+footer()+'</footer><div id="overlay"></div><div id="notice" role="status"></div>'
+ R.innerHTML='<header class="top"><div class="brand h">'+logo('pulse',24)+'<b>WSL Pulse</b></div>'+(p===1?'<label class="search h">'+I('search',15)+'<input type="search" aria-label="Search processes" placeholder="Search name, PID or service" value="'+esc(query)+'"></label>':tableHeader(p))+'<div class="frame">'+btn('urgent:both',I('emergency',17),'hotStop',tip(T('Force stop WSL and Docker · Shift+click for WSL only','Завершить WSL и Docker · Shift + ЛКМ — только WSL')))+adminButton()+btn('frame:pin',I('pin',17),'',tip('Always on top')+' aria-pressed="'+windowPinned+'"')+[['min','Minimize'],['max','Maximize or restore'],['close','Close']].map(([k,t])=>btn('frame:'+k,I(k,16),'',tip(t))).join('')+'</div></header><nav class="h nav">'+[0,2,1,5,6,3,9,4,7].map(i=>(i===4?'<span class="sep"></span>':'')+ib('page:'+i,icons[i],pages[i],i===p?'current':'',19)).join('')+'<span class="push"></span><span class="multiTools"></span>'+(p===1?ib('px:tools','filter',T('Process tools','Инструменты процессов'))+ib('peOpen','time',eventTitleText())+ib('heat','bolt',T('Resource heatmap','Тепловая карта нагрузки'),s.heat)+'<span class="sep"></span>'+ib('tree','tree','Group processes',s.tree)+ib('flat','list','Flat list',!s.tree)+'<span class="sep"></span>'+ib('panel','panel','Details pane',s.panel):tableTools(p))+'</nav><div id="main">'+content()+'</div><footer class="h status">'+footer()+'</footer><div id="overlay"></div><div id="notice" role="status"></div>'
  localize(R);dx.showTimer();markActivity();sendView();labVisit();wbBoot();bpBoot();drawSelection()
  if(studioReturn&&[5,6].includes(s.page))$('.nav').insertAdjacentHTML('beforeend',btn('studioHome',I('back',15)+T('Back to board','К доске'),'action'))
  hover=!!$('.list')?.matches(':hover')
@@ -7879,6 +8211,7 @@ function render(){
 // identities (including process start time), never assume a kill succeeded.
 let processesPending=false
 function refreshProcesses(list,scrollOnly=false){
+ if(!scrollOnly){px.hide();px.syncStrip()}
  const current=[...list.querySelectorAll('[data-row]')]
  const rank=hover&&!scrollOnly?new Map(processView.map(([r],i)=>[r.id,i])):null
  const next=scrollOnly?processView:visible(rank)
@@ -7901,7 +8234,7 @@ function refreshProcesses(list,scrollOnly=false){
  for(const [r,depth] of part){
    const el=nodes.get(r.id),old=drawnProcesses.get(r.id),prev=old?.r
    if(!el||!prev||old.pulse!==rowPulse(r)||prev.name!==r.name||prev.exe!==r.exe||prev.icon!==r.icon||prev.png!==r.png||
-      prev.pid!==r.pid||old.depth!==depth||old.count!==children(r.id).length){
+      prev.pid!==r.pid||old.depth!==depth||old.count!==px.branch(r).length){
      if(el){if(cursor===el)cursor=el.nextElementSibling;el.remove()}
      const html=pr(r,depth)
      if(cursor)cursor.insertAdjacentHTML('beforebegin',html)
@@ -8063,6 +8396,15 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  finally{uiTiming.note(page,performance.now()-start)}
 })
 function applyUpdate(j){
+ if(j.inspection||j.tuning){px.receive(j);return}
+ if(j.cadenceSeconds){
+    actualPace=j.cadenceSeconds
+    if($('#speedLabel'))$('#speedLabel').textContent=effectivePace()+T(' s',' с')
+ }
+ if(j.cadenceCosts){
+    paceCosts=j.cadenceCosts
+    document.querySelectorAll('[data-pace-cost]').forEach(el=>{const txt=paceCostText(+el.dataset.paceCost);if(el.textContent!==txt)el.textContent=txt})
+ }
  if(!j.config&&('pressure' in j||j.diskSamples)){
     if('pressure' in j)s.pressure=j.pressure
     let changed=false
@@ -8166,8 +8508,9 @@ function applyUpdate(j){
    if(!(j.page>=0))s.page=s.home
    for(const k of ['tree','panel','heat','rev'])if(typeof j.init[k]==='boolean')s[k]=j.init[k]
    if(keys.includes(j.init.sort))s.sort=j.init.sort
-   if([1,2,5,10].includes(j.init.interval))s.interval=j.init.interval
+   if([1,2,5,10].includes(j.init.interval)){s.interval=j.init.interval;selectPace([1,2,3].includes(j.init.pace)?j.init.pace:0)}
    if(Array.isArray(j.init.pins))s.pins=j.init.pins
+   px.restore(j.init.processView)
    readHomeLayout(j.init.overview)
  }
  if(typeof j.pinned==='boolean'){
@@ -8427,7 +8770,7 @@ function pm(id,e){
  const title=multi?T('Selected processes','Выбрано процессов')+' · '+list.length:r.exe
  const sub=multi?'Windows · '+(list.length-linuxCount)+'    WSL · '+linuxCount:(procHost(r)||'Windows')+' · PID '+r.pid
  let html=menuTitle('resources',title,sub)
- if(!multi)html+=item('inspect:'+id,'panel','Details')+item('pin:'+id,'pin',s.pins.includes(id)?'Unpin':'Pin to top')+item('rulefor:'+id,'auto',T('Create workflow','Создать сценарий'))+
+ if(!multi)html+=(px.real(r)?item('px:inspect:'+id,'search',T('Inspect','Исследовать'))+item('px:star:'+id,'pin',px.star(r)?T('Remove favorite','Убрать из избранного'):T('Favorite','В избранное')):'')+item('inspect:'+id,'panel','Details')+item('pin:'+id,'pin',s.pins.includes(id)?'Unpin':'Pin to top')+item('rulefor:'+id,'auto',T('Create workflow','Создать сценарий'))+
    (parent?item('inspect:'+parent.id,'up',T('Parent process','Родительский процесс')):'')+
    item('procCommand','terminal',T('Command line','Командная строка'))+
    (r.path?item('procFolder','external',T('Open file location','Расположение файла')):'')+
@@ -8669,6 +9012,7 @@ function deviceMenu(el,e){
 }
 function handle(a,e){
  const [k,v,j]=a.split(':'),i=+v
+ if(k==='px')return px.handleCommand(v,j)
  if(['page','sub','distro','tree','flat','filter','clear','unset'].includes(k)){pickedProcesses.clear();procAnchor=''}
  if(['widgetEdit','widgetMore','widgetGo','widgetApply','widgetReset','widgetCancel','widgetAdd','widgetHide','widgetSize'].includes(k))return widgetAction(k,v)
  if(k==='urgent'){close();return post('emergency',{scope:v,machine:v==='one'?menuScope:''})}
@@ -8950,7 +9294,7 @@ function handle(a,e){
  if(k==='clearChartCache')return post('graphCache',{op:'clear'})
  if(k==='perfRange'){perfRange=i;return bigMetric(+$('#perf').dataset.index)}
  if(k==='metric')return bigMetric(i)
- if(k==='speed')return pop([1,2,5,10].map(n=>item('interval:'+n,s.interval===n?'tick':'time',n+' s')).join(''),e)
+ if(k==='speed')return pop(paceOptions().slice(1).map((label,i)=>item('pace:'+(i+1),s.pace===i+1?'tick':'resources',label)).join('')+[1,2,5,10].map(n=>item('interval:'+n,!s.pace&&s.interval===n?'tick':'time',n+T(' s',' с'))).join(''),e)
  if(k==='apply'){
  const op=+$('.menu select').value,val=$('#fv').value.trim()
  if(val===''&&(v!=='name'||op===0))delete s.filters[v]
@@ -8963,7 +9307,7 @@ function handle(a,e){
  if(k==='page'){if(i===3&&s.page!==3){s.auto=6;ax.inline=false}openPage(i);if(i===1)query=''}
  if(k==='expand')switchId(s.open,v)
  if(k==='panel'||k==='pause'){const key=k==='panel'?'panel':'freeze';s[key]=!s[key]}
- if(k==='tree'||k==='flat'){s.tree=k==='tree';if(s.tree){query='';s.filters={}}}
+ if(k==='tree'||k==='flat'){px.reset();s.tree=k==='tree';if(s.tree){query='';s.filters={}}}
  if(k==='clear'){query='';s.filters={}}
  if(k==='unset')delete s.filters[v]
  if(k==='pin')switchId(s.pins,v)
@@ -9002,7 +9346,8 @@ function handle(a,e){
 
  if(k==='start'||k==='keep')return setting(k,i,!(k==='start'?s.autostart:s.keep)[i])
  if(k==='svc'){const u=info(i).units?.[+j];if(u)post('unit',{machine:raw(i),unit:u.id,start:u.state!=='active'});return}
- if(k==='interval')s.interval=i
+ if(k==='interval'){selectPace(0);s.interval=i}
+ if(k==='pace')selectPace(i)
  if(k==='useBoard')return takeBoard()
  if(k==='drule'){
     const machine=raw(i)
@@ -9113,12 +9458,13 @@ R.addEventListener('input',e=>{
    const p=labPrefs(),cursor=f.selectionStart;p.q=f.value;p.limit=70
     repaint(true);const box=$('#labQuery');if(box){box.focus({preventScroll:true});box.setSelectionRange(cursor,cursor)}return
  }
- if(f.type==='search'){pickedProcesses.clear();query=f.value;repaint(true)}
+ if(f.type==='search'){pickedProcesses.clear();query=f.value;px.refreshDocker();repaint(true)}
  if(f.dataset.input){getDraft()[f.dataset.input]=f.type==='number'?f.valueAsNumber:f.value;all('[data-input]').filter(n=>n!==f&&n.dataset.input===f.dataset.input).forEach(n=>n.value=f.value);if($('#result'))$('#result').innerHTML=''}
 })
 
 R.addEventListener('change',e=>{
  const f=e.target,k=f.dataset.field
+ if(f.closest('.pxBox'))return
  if(dx.field(e))return
  if(f.id==='cxApps'){clearPicks();return}
  if(f.hasAttribute('data-cxop')){
@@ -9226,6 +9572,8 @@ R.addEventListener('change',e=>{
    if(key==='t'&&r.t===3)r.c=2
  }else if(k){
    s[k]=k==='interval'?[1,2,5,10][+f.value]:+f.value
+   if(k==='pace')selectPace(s.pace)
+   if(k==='interval')selectPace(0)
    if(k==='lang')post('lang',{ru:!!s.lang})
    if(k==='d')serviceSearch=''
  }else if(f.dataset.switch){

@@ -265,12 +265,12 @@ struct Sampler {
         if(!details)releaseDetails(now);
         else detailUsed=now;
         if(details)trimImages();
-        std::map<DWORD,DWORD> parents;
+        std::map<DWORD,DWORD> parents,threadCounts;
         if(details){
             Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
             PROCESSENTRY32W pe{sizeof(pe)};
             if(Process32FirstW(snap.value,&pe))do{
-                parents[pe.th32ProcessID]=pe.th32ParentProcessID;
+                parents[pe.th32ProcessID]=pe.th32ParentProcessID;threadCounts[pe.th32ProcessID]=pe.cntThreads;
             }while(Process32NextW(snap.value,&pe));
         }
         for(auto& p:processes.items){
@@ -281,6 +281,7 @@ struct Sampler {
             J row={{"id",id},{"pid",p.pid},{"exe",utf(p.name)},{"mem",p.ram/1048576.},{"vm",vm}};
             if(auto it=parents.find(p.pid);it!=parents.end()&&processes.times.contains(it->second)&&
                processes.times.at(it->second).first<=birth)row["ppid"]=it->second;
+            if(auto it=threadCounts.find(p.pid);it!=threadCounts.end())row["threads"]=it->second;
             if(p.cpu>=0)row["cpu"]=p.cpu;
             if(tcp.contains(p.pid))row["net"]=tcp.at(p.pid);
             if(auto found=extra.find(p.pid);birth&&found!=extra.end()&&found->second.birth==birth){

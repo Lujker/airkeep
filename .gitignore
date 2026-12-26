@@ -18,6 +18,9 @@
 !/tests/efficiency.js
 !/tests/heap.js
 !/tests/turnover.js
+!/tests/pace.py
+!/tests/monitor.js
+!/tests/processes.js
 !/tests/diagnostics.js
 !/tests/compatibility.js
 !/tests/parity.js

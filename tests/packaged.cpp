@@ -1,10 +1,11 @@
 // Included from the widget fixture. The installed monitor never runs here.
 // Drive Surface::attach on a hidden, inert parent whose message procedure
 // cannot dispatch a command. Compare embedded resources to the shipping EXE.
-int packagedDashboard(){
+int packagedDashboard(int benchMode=-1){
     using namespace Microsoft::WRL;
     using dashboard::J;
     Apartment apartment;
+    if(benchMode<0){
     auto module=LoadLibraryExW(L"build\\WslPulse.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
     assert(module);
     auto resource=[](HMODULE object,int id){
@@ -19,6 +20,7 @@ int packagedDashboard(){
     FreeLibrary(module);
     std::cout<<"The monitor and test host have identical resources."<<std::endl;
 
+    }
     auto pump=[](auto ready){
         const auto until=GetTickCount64()+20000;
         while(!ready()){
@@ -74,6 +76,9 @@ int packagedDashboard(){
         "machines":[{"name":"Demo","managed":true,"running":false,"start":true,"keep":true,"revision":"fixture","delay":15,"plan":[]}],
         "history":[],"held":[],"selected":"Demo","rules":[],"flow":{"steps":[],"runs":[]}})");
     surface.send({{"init",J::object()},{"page",-1},{"config",config}});
+    if(benchMode>=0){
+#include "pace.cpp"
+    }
     assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof Terminal==='function')")==true);
     assert(evaluate(LR"((()=>{document.querySelector('[data-a="page:3"]').click();return true})())")==true);
     command("studioLoad");

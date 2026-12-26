@@ -116,7 +116,10 @@ bool enabled(const string& kind,const J& row){
     return !omit(id,app&&selectedMode().at("apps")==true);
 }
 int regularRate(int normal){auto r=selectedMode().at("refresh").get<int>();return r?r:normal;}
-int refresh(int normal){return diagnosis::trial.delay(regularRate(normal),GetTickCount64());}
+int refresh(int normal){
+    auto now=GetTickCount64();
+    return diagnosis::trial.delay(regularRate(cadence.period(normal,now)),now);
+}
 ULONGLONG blockedSince{};
 bool defer(ULONGLONG now){
     int budget=selectedMode().at("budget");
@@ -347,6 +350,7 @@ void pollModes(ULONGLONG now){
     nextCheck=now+3000;
     if(diagnosis::trial.active()&&now>=diagnosis::trial.until&&(diagnosis::trial.seconds||!blocked()))endTrial(true);
     diagnosis::capture(now);
+    if(cadence.reporting&&primary.visible()&&!primary.freeze)send({{"cadenceCosts",cadence.costs()}});
     auto policy=signal();
     bool latched=pressureWindow.high&&now>=pressureWindow.last&&now-pressureWindow.last<=diagnosis::gap&&
         pressureWindow.limit==policy.threshold&&pressureWindow.duration==policy.duration;

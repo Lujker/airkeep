@@ -76,14 +76,14 @@ void capture(ULONGLONG now){
         if(GetPerformanceInfo(&pi,sizeof(pi))&&pi.CommitLimit)
             item.commit=std::clamp(int(100.*pi.CommitTotal/pi.CommitLimit),0,100);
     }
-    Number privateSum{};
+    Number privateSum{},workingSum{};
     double cpuSum{};
     bool cold=false,missing=!live||!cost.good||!cost.parts[PulseCosts::MonitorApp].count||
         (service.owned&&service.running&&!cost.parts[PulseCosts::Service].count)||
         (primary.web&&(!meter::available||!cost.parts[PulseCosts::Web].count))||
         size_t(cost.parts[PulseCosts::Web].count)!=cost.web.size();
     for(auto& part:cost.parts)if(part.count){
-        privateSum+=part.privateBytes;
+        privateSum+=part.privateBytes;workingSum+=part.working;
         if(part.cpu<0||part.partial)cold=true;
         else cpuSum+=part.cpu;
     }
@@ -91,6 +91,8 @@ void capture(ULONGLONG now){
         item.pulse=int((privateSum+524288)/1048576);
         if(!cold)item.appCpu=int(std::round(std::min(100.,cpuSum)*100.));
     }
+    cadence.sampleCost(primary.visible(),primary.ready&&!primary.freeze&&!trial.active()&&
+        modes::selectedMode().at("refresh")==0,item.appCpu,item.pulse,int((workingSum+524288)/1048576));
     capturedAt=live?meter::readAt:0;
     capturedParts=cost.parts;
     capturedWeb=meter::available;capturedLegacy=cost.legacy;
