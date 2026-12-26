@@ -670,6 +670,14 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .labRow .ib svg{flex-shrink:0}
 #wpulse .labHead{background:#ffffff05;color:var(--sub);font-size:11.5px}
 #wpulse .labHead .active{color:var(--accent)}
+#wpulse .labCause{margin-top:8px}
+#wpulse .labCompare{display:grid;grid-template-columns:1.55fr .85fr 1.4fr .6fr 1fr;gap:8px;font-size:12px;padding:6px 10px;align-items:center}
+#wpulse .labCompare span{min-width:0;overflow-wrap:anywhere}
+#wpulse .labCompare button{min-width:0;justify-content:start;padding:0 2px}
+#wpulse .labCompare.head{color:var(--sub)}
+#wpulse .labCompare.picked{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+#wpulse .configEdit output{display:block;color:var(--accent);font-weight:600;overflow-wrap:anywhere}
+#wpulse .configEdit+.configEdit{border-top:1px solid var(--line)}
 #wpulse .labStatus{font-size:12px;padding:8px 0;color:var(--sub)}
 #wpulse .labWarn{color:var(--warn)}
 #wpulse .labLog{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;background:#19191b;border-radius:6px;padding:10px;max-height:350px;overflow:auto;user-select:text}
@@ -2914,6 +2922,32 @@ function labDetails(row){
  const detail=row.details||row.cells.map((v,n)=>[row.head?.[n]||String(n+1),v])
  dialog(row.name||String(row.cells[row.main||0]),'<div class="pad" style="overflow-wrap:anywhere;user-select:text">'+facts(detail.map(([k,v])=>[esc(k),esc(v??'—')]))+'</div>',row.actions||'')
 }
+function labRuntime(i){
+ const m=machines[i],vm=guestReadable(m)?info(i).guestMemory:null
+ const by={login:T('Sign-in','Вход в систему'),timer:T('Pause expired','Истекла пауза'),policy:T('Keep running','Поддержание работы'),recover:T('Recovery','Восстановление'),pulse:'Pulse'}
+ const state=m.blocked||m.paused?pauseText(m):m.holding?T('Kept running by Pulse','Pulse удерживает ОС'):m.keep?T('Keep running configured','Задано поддержание работы'):T('No active hold by Pulse','Pulse не удерживает ОС')
+ const reason=m.running?(by[m.lastRequest]?T('Pulse requested start','Pulse запросил запуск')+' · '+by[m.lastRequest]:T('Initiator unknown','Инициатор неизвестен')):tr('Distribution stopped')
+ let out='<div class="box labCause">'+hubLine(esc(reason),ib('sub:8','settings',tr('Manage')),esc(state))+'</div>'
+ if(!vm||!(vm.MemTotal>0)||!num(vm.MemAvailable))return out
+ const swap=num(vm.SwapTotal)&&num(vm.SwapFree)?mem(Math.max(0,vm.SwapTotal-vm.SwapFree))+' / '+mem(vm.SwapTotal):'—'
+ const cache=num(vm.Cached)?mem(Math.max(0,vm.Cached+(vm.SReclaimable||0)-(vm.Shmem||0))):'—'
+ return out+'<div class="vmFacts">'+labTitle('chip',T('Linux VM · shared by WSL 2','Виртуальная машина Linux · общая для WSL 2'),T('Do not add to RSS','Не суммировать с RSS'))+
+ labStats([[T('Used · estimate','Занято · оценка'),mem(Math.max(0,vm.MemTotal-vm.MemAvailable))],[T('Available','Доступно'),mem(vm.MemAvailable)],[T('Cache · estimate','Кэш · оценка'),cache],['Swap',swap]])+'</div>'
+}
+function labMaintenance(i){
+ const m=machines[i],locked=m.running||m.activity
+ const list=machines.map((x,j)=>{
+   const d=info(j),fs=guestReadable(x)&&d.totalMB?mem(d.usedMB)+' / '+mem(d.totalMB):'—'
+   const latest=archives.filter(a=>a.machine===x.name).length
+   return '<div class="labCompare'+(j===i?' picked':'')+'">'+btn('distro:'+j,esc(x.name),'cut')+'<span>'+esc(mem(x.disk?.vhdMB))+'</span><span>'+esc(fs)+'</span><span>'+latest+'</span><span class="cut">'+esc(x.paused||x.blocked?T('On hold','Пауза'):x.holding?T('Held by Pulse','Удержание'):x.running?tr('Running'):tr('Stopped'))+'</span></div>'
+ }).join('')
+ return labTitle('drive',T('Maintenance','Обслуживание'),T('Last readings · no wake-up','По имеющимся данным · без пробуждения'))+
+ '<div class="box"><div class="labCompare head"><span>'+tr('Distribution')+'</span><span>VHDX</span><span>Linux · /</span><span>'+T('Exports','Копии')+'</span><span>'+tr('Status')+'</span></div>'+list+'</div>'+
+ hubLine(esc(m.name),btn('sub:7',T('Check or restore','Проверить или вернуть'),'action')+(!locked?hButton('export')+hButton('clone'):''),
+ T('Full TAR exports restore to a new name. The original is left in place.','Полный TAR восстанавливается под новым именем. Исходная ОС сохраняется.'))+
+ (locked?hubLine(T('Disk operations','Операции с диском'),btn('sub:4',tr('Storage'),'action'),T('Stop the distribution separately before exporting, cloning, moving or compacting it.','Перед экспортом, клонированием, переносом и сжатием отдельно остановите дистрибутив.')):
+ hubLine(T('Disk operations','Операции с диском'),hButton('compact')+hButton('move'),T('Requires a verified backup','Требуется проверенная копия')))+reportHub()
+}
 function labProblems(i){
  const m=machines[i],d=info(i),list=[],v=m.disk||{},n=labData('net')
  const add=(tab,title,details)=>list.push([tab,title,details])
@@ -2982,12 +3016,14 @@ function labConnections(i){
  }).join('')
  const netFacts='<div class="box pad">'+facts([['IP',esc((d.ip||[]).join(' ')||'—')],['DNS',esc(n.dns?.join(' · ')||'—')],[T('Route','Маршрут'),esc(n.routes?.[0]||'—')]])+'</div>'
  const head=[T('Local address','Локальный адрес'),T('Peer','Удалённый адрес'),T('Protocol','Протокол'),tr('Status'),T('Process','Процесс'),'PID']
+ const pids=new Map(children(did[i]).map(p=>[p.pid,p]))
+ const listening=sockets.filter(x=>['LISTEN','UNCONN'].includes(x[1])).length
  const data=sockets.map(([proto,state,local,peer,name,pid])=>{
-   const proc=children(did[i]).find(p=>p.pid===pid)
+   const proc=pids.get(pid)
    return {socket:true,cells:[local,peer,proto.toUpperCase(),state,name||'—',pid||'—'],filter:proto.startsWith('tcp')?1:2,head,
      details:head.map((h,k)=>[h,[local,peer,proto,state,name,pid||'—'][k]]),actions:proc?btn('inspect:'+proc.id,tr('Process details'),'action'):''}
  })
- return labStatus('net')+checks+'<div class="labGrid">'+cards+netFacts+'</div>'+labTitle('lan',T('Ports and connections','Порты и соединения'),sockets.length+' · '+T('shared WSL network','общая сеть WSL'))+
+ return labStatus('net')+checks+'<div class="labGrid">'+cards+netFacts+'</div>'+labTitle('lan',T('Ports and connections','Порты и соединения'),listening+' '+T('listening','ожидают')+' · '+(sockets.length-listening)+' '+T('other','остальные')+' · '+T('shared WSL network','общая сеть WSL'))+
  labTable(head,'1.4fr 1.25fr .8fr .9fr 1fr .55fr',data,[tr('All'),'TCP','UDP'],btn('labRoutes',T('Routes','Маршруты'),'action'))+
  (!n.sockets&&d.ports?.length?'<div class="labLog">'+esc(d.ports.join('\n'))+'</div>':'')
 }
@@ -3824,18 +3860,32 @@ function labDocker(){
  componentPanel('docker')+
  (d.log&&!pref.tab?labTitle('file',tr('Logs'),d.container.slice(0,12))+'<pre class="labLog">'+esc(d.log.join('\n')||'—')+'</pre>':'')
 }
+const labReclaim=['default','gradual','dropCache','disabled']
+const labSettingValue=(box,flag)=>box.tagName==='INPUT'?box.value.trim().toUpperCase()||'default':(flag?labReclaim:['default','true','false'])[+box.value]
+const labConfigured=v=>!v||v==='default'?T('Default','По умолчанию'):v==='true'?tr('Enabled'):v==='false'?tr('Disabled'):v
+function labSettingDiff(e){
+ const control=e.target,field=control.closest('[data-setting]')
+ if(!field||!control.matches('select,input'))return
+ const before=field.dataset.original,after=labSettingValue(control,field.dataset.setting==='automemoryreclaim')
+ const diff=field.querySelector('output')
+ diff.textContent=before.toLowerCase()===after.toLowerCase()?'':labConfigured(before)+' → '+labConfigured(after)
+}
+R.addEventListener('input',labSettingDiff)
+R.addEventListener('change',labSettingDiff)
 function labConfig(networkOnly=false){
  const host=!networkOnly&&labPrefs().tab,op=host?'host':'config',d=labData(op)
- const inputs=host?[['memory',tr('Memory'),'8GB'],['processors',T('Logical processors','Логические процессоры'),'4'],['swap',T('Swap size','Размер подкачки'),'2GB'],['localhostforwarding','localhostForwarding']]:
+ const inputs=host?[['memory',tr('Memory'),'8GB'],['processors',T('Logical processors','Логические процессоры'),'4'],['swap',T('Swap size','Размер подкачки'),'2GB'],['localhostforwarding','localhostForwarding'],['automemoryreclaim',T('Return cached memory','Возврат памяти кэша')]]:
  [['boot.systemd','systemd'],['automount.enabled',T('Mount Windows drives','Подключать диски Windows')],['network.generateResolvConf','DNS · resolv.conf'],['interop.enabled',T('Windows interop','Запуск программ Windows')],['interop.appendWindowsPath','Windows PATH'],['network.generateHosts',T('Generate /etc/hosts at start','Создавать /etc/hosts при запуске')]]
  return (networkOnly?'<div class="labStatus">'+T('DNS and host files are generated on the next launch when enabled. Switching generation off leaves you responsible for the file.','При включении WSL создаёт файлы DNS и имён при следующем запуске. После отключения файлы нужно поддерживать вручную.')+'</div>':labTabs(['/etc/wsl.conf','.wslconfig']))+labStatus(op)+
  hubLine(host?T('All WSL 2 distributions','Все дистрибутивы WSL 2'):dist[s.d],'',host?T('Apply one setting at a time. Leave limits empty to reset. Takes effect after restarting WSL 2.','Применяйте по одному параметру. Для сброса лимита очистите поле. Изменения вступят в силу после перезапуска WSL 2.'):T('Changes take effect after restarting the distribution.','Изменения вступят в силу после перезапуска дистрибутива.'))+
  (d.values&&!d.error?'<div class="box">'+inputs.map(([field,label,example],j)=>{
     if(networkOnly&&!field.startsWith('network.'))return ''
     const value=d.values[field]||''
-   const input=example?'<input id="labSetting'+j+'" aria-label="'+esc(label)+'" class="field" placeholder="'+example+'" value="'+esc(value.toUpperCase())+'">':select('labSetting'+j,[T('Default','По умолчанию'),tr('Enabled'),tr('Disabled')],['','true','false'].indexOf(value),label)
-   return hubLine(esc(label),input+ib('labSet:'+j,'tick',tr('Apply')),esc(field))
- }).join('')+'</div>':'')
+   if(field==='automemoryreclaim'&&!d.reclaim)return hubLine(esc(label),esc(d.wslVersion||'—'),T('Requires WSL 2.0.0 or later. Refresh the version before changing this setting.','Нужна WSL версии 2.0.0 или новее. Перед изменением проверьте версию.'))
+   const input=field==='automemoryreclaim'?select('labSetting'+j,[T('Default','По умолчанию'),T('Gradually','Постепенно'),T('Drop cache','Сброс кэша'),tr('Disabled')],Math.max(0,labReclaim.findIndex(x=>x.toLowerCase()===value)),label):example?'<input id="labSetting'+j+'" aria-label="'+esc(label)+'" class="field" placeholder="'+example+'" value="'+esc(value.toUpperCase())+'">':select('labSetting'+j,[T('Default','По умолчанию'),tr('Enabled'),tr('Disabled')],['','true','false'].indexOf(value),label)
+   return '<div class="configEdit" data-setting="'+field+'" data-original="'+esc(value||'default')+'">'+hubLine(esc(label),input+ib('labSet:'+j,'tick',tr('Apply')),esc(field==='automemoryreclaim'?'[experimental] autoMemoryReclaim':field)+'<output aria-live="polite"></output>')+'</div>'
+ }).join('')+'</div>'+(d.undo?hubLine(T('Undo the last change','Отменить последнее изменение'),btn('labRollback',T('Restore','Вернуть'),'action'),esc(d.undo.key+' · '+labConfigured(d.values[d.undo.key])+' → '+labConfigured(d.undo.old))):'')+
+ (host&&d.reclaim?'<div class="labStatus">WSL '+esc(d.wslVersion)+' · '+T('After WSL 2 restarts, Linux can release cached pages while idle. Gradual release can affect workloads. Restoring settings does not recover evicted pages. Pulse never restarts WSL here.','После перезапуска WSL 2 Linux может освобождать кэш в простое. Постепенная отдача может повлиять на нагрузку. Откат настройки не вернёт очищенный кэш. Pulse здесь не перезапускает WSL.')+'</div>':''):'')
 }
 function labTasks(i){
  const io=labData('io'),list=children(did[i]),head=[tr('Name'),'PID',T('User','Пользователь'),'CPU','RSS',T('Disk I/O','Диск I/O'),'']
@@ -3885,7 +3935,7 @@ function workspacePage(){
    body=(pauseText(m)?hubLine(pauseText(m),m.running?btn('resumeHold:'+i,T('Resume automation','Возобновить автоматизацию'),'action'):''):'')+
    '<div class="labGrid"><div class="box pad">'+labTitle('chip',tr('System'))+facts([['Kernel',esc(d.kernel?.[0]||'—')],['Uptime',on?uptime(i):'—'],['Services',on?serviceCount(i):'—'],['IP',esc(d.ip?.[0]||'—')]])+'</div>'+
    '<div class="box pad">'+labTitle('startup',tr('Startup'),(m.delay??0)+' '+tr('s'))+toggleLine('Start at sign-in','Windows','start:'+i,s.autostart[i])+toggleLine('Keep running','','keep:'+i,s.keep[i])+'</div></div>'+
-   labProblems(i)+labTitle('services',T('Startup profile','Профиль запуска'))+'<div class="box">'+profile(i)+'</div>'
+   labRuntime(i)+labProblems(i)+labTitle('services',T('Startup profile','Профиль запуска'))+'<div class="box">'+profile(i)+'</div>'
  }else if(!on&&![4,7,8,9,10].includes(s.sub))body=hubLine(tr('Distribution stopped'),btn('power:'+i,tr('Start'),'action'),T('Monitoring never wakes a stopped machine.','Мониторинг не запускает остановленную ОС.'))
  else if(s.sub===1)body=labUnits(i)
  else if(s.sub===2)body=labTasks(i)
@@ -3895,7 +3945,7 @@ function workspacePage(){
  else if(s.sub===5)body=labJournal(i)
  else if(s.sub===6)body=labPackages()
  else if(s.sub===7)body=labCopies(i)
- else if(s.sub===8)body=hubTab(i)
+ else if(s.sub===8)body=labMaintenance(i)+hubTab(i)
  else if(s.sub===10)body=labConfig()+(!on&&!labPrefs().tab?hubLine(tr('Distribution stopped'),btn('power:'+i,tr('Start'),'action')):'')
  return '<section class="box lab '+(compact?'wbPage':'')+'">'+top+(managed&&!compact?dSummary(i):'')+nav+'<div class="labBody">'+body+'</div></section>'
 }
@@ -4023,10 +4073,11 @@ function labAction(k,v,j,e){
    const row=d.containers?.[+j];if(!row)return
    close();labFetch('docker',{container:row.ID,action:v});return
  }
+ if(k==='labRollback'&&d.undo?.after===d.revision)return labFetch(op,{field:'restore',value:d.undo.before,revision:d.revision})
  if(k==='labSet'){
-   const field=(op==='host'?['memory','processors','swap','localhostforwarding']:['boot.systemd','automount.enabled','network.generateResolvConf','interop.enabled','interop.appendWindowsPath','network.generateHosts'])[i]
+   const field=(op==='host'?['memory','processors','swap','localhostforwarding','automemoryreclaim']:['boot.systemd','automount.enabled','network.generateResolvConf','interop.enabled','interop.appendWindowsPath','network.generateHosts'])[i]
    const box=$('#labSetting'+i),sel=$('[data-field="labSetting'+i+'"]')
-   const value=box?box.value.trim().toUpperCase()||'default':['default','true','false'][+sel.value]
+   const value=labSettingValue(box||sel,field==='automemoryreclaim')
    if(box&&value!=='default'&&!(field==='processors'?/^[1-9]\d{0,3}$/:/^\d{1,6}(GB|MB)$/).test(value))return toast(T('Check the value and units','Проверьте значение и единицы измерения'))
    return labFetch(op,{field,value,revision:d.revision})
  }

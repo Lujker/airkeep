@@ -320,6 +320,7 @@ void registerRuntimes() {
     for(auto& d:inventory.entries) {
         if(!eligible(d.name)) continue;
         auto& r=runtimes[d.name];
+        r.observed(d.running);
         if(!r.config.name.empty()) continue;
         r.config=Policy::read(d.name);
         r.arm(signInSession && !initialized,GetTickCount64());
@@ -362,11 +363,12 @@ void updateLogin() {
                 r.superseded=false;r.lease.reset();r.state=Run::Paused;r.armed=false;r.relaunch=false;nextScan=0;continue;
             }
             if(r.state==Run::Stopping&&!r.relaunch&&stored(L"Hold/"+name)==L"manual")blockGuest(name,true);
+            r.trace(result);
             if(result.lease) r.lease=result.lease;
             if(r.state!=result.state || !result.detail.empty())
                 recordEvent(name,runtimeText(result.state)+L" "+result.detail);
             r.state=result.state;nextScan=0;
-            if(r.state==Run::Running) r.failures=0;
+            if(r.state==Run::Running){r.failures=0;r.reason="recover";}
             if(!r.config.keep || r.state==Run::Conflict ||
                ((r.state==Run::Failed || r.state==Run::Stopped) && !r.config.recover)) r.armed=false;
             r.due=now+1000*(r.state==Run::Running?45:Runtime::retrySeconds(r.failures++));
@@ -386,7 +388,7 @@ void updateLogin() {
         }
         bool check=r.lease && r.lease->alive();
         if(!check && r.lease) {
-            r.lease.reset();r.state=Run::Stopped;
+            r.lease.reset();r.state=Run::Stopped;r.reason="recover";r.observed(false);
             recordEvent(name,runtimeText(r.state));
             if(!r.config.recover) r.armed=false;
             else if(stored(L"ExternalStop/"+name)==L"pause"){r.suspend(false);recordEvent(name,runtimeText(r.state));}

@@ -408,6 +408,7 @@ void adminRoundTrip(){
 }
 #include "connection.cpp"
 #include "diagnostics.cpp"
+#include "lifecycle.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
     HKEY testRoot{};
@@ -524,6 +525,7 @@ int isolatedMigration(bool pipe=false){
         }
         {
             namespace fs=std::filesystem;
+            archiveLifecycle();
             namespace ws=desk::workspace;
             assert(ws::containerId(wstring(64,L'a'))&&!ws::containerId(wstring(63,L'a')+L";")&&!ws::containerId(L"short"));
             auto folder=fs::temp_directory_path()/(L"pulse-host-test-"+suffix);
@@ -552,7 +554,44 @@ int isolatedMigration(bool pipe=false){
             std::ofstream(backup,std::ios::app)<<"tampered";
             assert(checks().at("verified")==false);
             assert(fs::remove(backup)&&checks().at("missing")==true);
-            assert(fs::remove(file)&&fs::remove(folder));
+            assert(fs::remove(file));
+            Runtime origin;origin.reason="policy";origin.trace(Result{Run::Running});
+            assert(origin.lastRequest.empty());
+            Result requested{Run::Running};requested.launchRequest=true;
+            origin.reason="login";origin.trace(requested);
+            assert(origin.lastRequest=="login");
+            origin.observed(false);origin.observed(true);assert(origin.lastRequest.empty());
+            assert(!ws::canReclaim("")&&!ws::canReclaim("1.2.3")&&ws::canReclaim("2.0.0"));
+            auto test=folder/L"sandbox.ini";
+            std::string fixture="\xef\xbb\xbf[experimental]\r\nunknown=Keep\r\n[future]\r\nkey=42\r\n[wsl2]\r\n# untouched\r\n";
+            std::ofstream(test,std::ios::binary)<<fixture;
+            auto configRev=ws::hostSettings(J::object(),test);
+            J edit={{"revision",configRev.at("revision")},{"field","automemoryreclaim"},{"value","gradual"}};
+            bool refused=false;
+            try{ws::hostSettings(edit,test,"1.2.3");}catch(...){refused=true;}assert(refused);
+            auto applied=ws::hostSettings(edit,test,"2.6.1");
+            assert(applied.at("values").at("automemoryreclaim")=="gradual"&&applied.at("reclaim")==true);
+            std::ifstream readBack(test,std::ios::binary);
+            std::string exact((std::istreambuf_iterator<char>(readBack)),{});readBack.close();
+            assert(exact==fixture.substr(0,fixture.find("[future]"))+"autoMemoryReclaim=gradual\r\n"+fixture.substr(fixture.find("[future]")));
+            J undoEdit={{"revision",applied.at("revision")},{"field","restore"},{"value",applied.at("undo").at("before")}};
+            storeText(ws::receiptKey("host",L"").c_str(),desk::dump(applied.at("undo")));
+            assert(!ws::priorConfig("host",L"",applied["revision"]).is_null()&&ws::priorConfig("host",L"",configRev["revision"]).is_null());
+            assert(ws::hostSettings(undoEdit,test)["revision"]==configRev.at("revision"));
+            ws::hostSettings(edit,test,"2.6.1");
+            auto prev=test.wstring()+L".pulse-"+dashboard::wide(configRev.at("revision").get<std::string>().substr(0,12))+L".bak";
+            std::ofstream(prev,std::ios::app)<<"tamper";
+            refused=false;try{ws::hostSettings(undoEdit,test);}catch(...){refused=true;}assert(refused);
+            auto fresh=folder/L"fresh.ini";
+            edit["revision"]="new";applied=ws::hostSettings(edit,fresh,"2.4.0");
+            undoEdit["revision"]=applied.at("revision");undoEdit["value"]="new";
+            assert(ws::hostSettings(undoEdit,fresh).at("revision")=="new"&&!fs::exists(fresh));
+            for(auto& child:fs::directory_iterator(folder)){
+                auto leaf=child.path().filename().wstring();
+                assert(leaf==L"sandbox.ini"||leaf.starts_with(L"sandbox.ini.pulse-")||leaf.starts_with(L"fresh.ini.pulse-"));
+                assert(fs::remove(child.path()));
+            }
+            assert(fs::remove(folder));
             desk::flow::checkpoint("Task",L"Example",true,L"app");
             desk::flow::checkpoint("Task",L"Example",false,L"app");
             auto undo=desk::load(desk::flow::undoKey,J::array());

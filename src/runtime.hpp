@@ -116,6 +116,7 @@ struct Result {
     Run state=Run::Failed;
     std::shared_ptr<Lease> lease;
     wstring detail;
+    bool launchRequest=false;
 };
 inline bool economy(const Policy& p) {
     return stored(L"Economy/"+p.name)==bootStamp() &&
@@ -268,6 +269,7 @@ inline Result startRuntime(Policy p,bool health,const std::set<wstring>& omit) {
     if(!health && found->running && !p.keep && p.services.empty()) return {Run::Running};
     if(health && !found->running) return {Run::Stopped};
     Result result{Run::Running};
+    result.launchRequest=!health&&!found->running;
     if(!health && p.keep) {
         result.lease=std::make_shared<Lease>();
         if(!result.lease->hold(p.name)) return {Run::Failed};
@@ -303,6 +305,13 @@ struct Runtime {
     ULONGLONG due=0;
     bool superseded=false;
     unsigned failures=0;
+    // A configured policy alone never proves who started an already running guest.
+    std::string reason="policy",lastRequest;
+    void observed(bool running){if(!running)lastRequest.clear();}
+    void trace(const Result& result){
+        if(result.launchRequest)lastRequest=reason;
+        if(result.state==Run::Stopped||result.state==Run::Paused)lastRequest.clear();
+    }
     std::shared_ptr<Lease> lease;
     std::future<Result> pending;
     static unsigned long long clockSeconds() {
@@ -321,13 +330,13 @@ struct Runtime {
     void checkExpiry() {
         if(armed || pending.valid())return;
         auto tag=stored(L"Hold/"+config.name);
-        if(tag.starts_with(L"until:")&&!heldAt(tag,bootStamp(),clockSeconds()))resume();
+        if(tag.starts_with(L"until:")&&!heldAt(tag,bootStamp(),clockSeconds()))resume("timer");
     }
     void arm(bool signIn,ULONGLONG now) {
         if(paused()) {state=Run::Paused;return;}
-        if(stored(L"Hold/"+config.name).starts_with(L"until:")){resume();return;}
+        if(stored(L"Hold/"+config.name).starts_with(L"until:")){resume("timer");return;}
         if(config.keep || (signIn && config.login)) {
-            armed=true;state=Run::Pending;due=now+1000*config.delay;
+            reason=signIn&&config.login?"login":"policy";armed=true;state=Run::Pending;due=now+1000*config.delay;
         }
     }
     void suspend(bool release,bool restart=false) {
@@ -345,8 +354,8 @@ struct Runtime {
             });
         }
     }
-    void resume() {
-        clearGuest(config.name);state=Run::Pending;armed=true;due=0;failures=0;
+    void resume(std::string cause="pulse") {
+        reason=std::move(cause);clearGuest(config.name);state=Run::Pending;armed=true;due=0;failures=0;
     }
     static unsigned retrySeconds(unsigned failures) {return 15u<<std::min(failures,4u);}
 };

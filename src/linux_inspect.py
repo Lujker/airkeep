@@ -305,6 +305,8 @@ def edit_config(raw, key, value):
     if key not in OPTIONS or value not in ("true", "false", "default"):
         raise ValueError("setting")
     section, item = key.split(".")
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    nl = "\r\n" if b"\r\n" in raw else "\n"
     lines = raw.decode("utf-8-sig").splitlines(True)
     begin = end = pos = None
     for i, line in enumerate(lines):
@@ -317,16 +319,16 @@ def edit_config(raw, key, value):
                 begin = i + 1
         elif begin is not None and re.match(r"^\s*"+item+r"\s*=", line, re.I):
             pos = i
-    entry = "" if value == "default" else item+"="+value+"\n"
+    entry = "" if value == "default" else item+"="+value+nl
     if pos is not None:
         lines[pos] = entry
     elif entry:
         if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
+            lines[-1] += nl
         if begin is None:
-            lines.append("["+section+"]\n")
+            lines.append("["+section+"]"+nl)
         lines.insert(end if end is not None else len(lines), entry)
-    updated = "".join(lines).encode()
+    updated = bom + "".join(lines).encode()
     if parse_config(updated)["values"].get(key, "default") != value:
         raise ValueError("verify")
     return updated
@@ -337,35 +339,66 @@ def config(args, path=Path("/etc/wsl.conf")):
         raise ValueError("path")
     raw = path.read_bytes() if path.exists() else b""
     state = parse_config(raw)
+    if not path.exists():
+        state["revision"] = "new"
     if not args:
         return state
     key, value, revision = args
     if state["revision"] != revision:
         raise ValueError("stale")
-    new = edit_config(raw, key, value)
     if path.exists() and path.stat().st_uid != os.geteuid():
         raise ValueError("owner")
+    if key == "restore":
+        if revision == "new":
+            raise ValueError("missing")
+        if value == "new":
+            new = None
+        else:
+            if not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ValueError("digest")
+            archive = path.with_name(path.name+".pulse-"+value[:12])
+            if (archive.is_symlink() or not archive.is_file() or archive.stat().st_size > 65536
+                    or archive.stat().st_uid != os.geteuid() or archive.stat().st_mode & 0o022):
+                raise ValueError("backup")
+            new = archive.read_bytes()
+            if parse_config(new)["revision"] != value:
+                raise ValueError("integrity")
+    else:
+        new = edit_config(raw, key, value)
+        if new == raw:
+            return state
+        if len(new) > 65536:
+            raise ValueError("size")
     replace_config(path, raw, new, revision)
-    return parse_config(path.read_bytes())
+    result = config([], path)
+    if key != "restore":
+        result["undo"] = dict(after=result["revision"], before=revision, key=key, old=state["values"].get(key, "default"))
+    return result
 
 
 def replace_config(path, raw, new, revision):
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
-    if raw:
+    if path.exists():
         backup = path.with_name(path.name+".pulse-"+revision[:12])
         if not backup.exists():
             with backup.open("xb") as f:
                 os.fchmod(f.fileno(), 0o600)
                 f.write(raw)
-        if backup.is_symlink() or backup.read_bytes() != raw:
+        if (backup.is_symlink() or not backup.is_file() or backup.stat().st_uid != os.geteuid()
+                or backup.stat().st_size != len(raw) or backup.read_bytes() != raw):
             raise ValueError("backup")
+    if new is None:
+        if path.is_symlink() or path.read_bytes() != raw:
+            raise ValueError("conflict")
+        path.unlink()
+        return
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         f.write(new)
         f.flush()
         os.fchmod(f.fileno(), mode & 0o777)
         os.fsync(f.fileno())
     try:
-        if (path.read_bytes() if path.exists() else b"") != raw:
+        if path.is_symlink() or (revision == "new") != (not path.exists()) or (path.read_bytes() if path.exists() else b"") != raw:
             raise ValueError("conflict")
         os.replace(f.name, path)
     finally:

@@ -28,6 +28,39 @@ class Inspector(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edit(sample, key, value)
 
+    def test_guest_restore(self):
+        uid = getattr(os, "geteuid", lambda: 0)()
+        with tempfile.TemporaryDirectory() as folder, patch.object(os, "geteuid", return_value=uid, create=True), \
+                patch.object(os, "fchmod", getattr(os, "fchmod", lambda fd, mode: None), create=True):
+            f = Path(folder)/"wsl.conf"
+            self.assertEqual(config([], f)["revision"], "new")
+            r = config(["boot.systemd","true","new"], f)
+            self.assertEqual(config(["restore", "new", r["revision"]], f)["revision"], "new")
+            self.assertFalse(f.exists())
+            orig = b"\xef\xbb\xbf[future]\r\nkey=unchanged\r\n[boot]\r\nsystemd=false\r\n"
+            f.write_bytes(orig)
+            digest = config([], f)["revision"]
+            r = config(["boot.systemd", "true", digest], f)
+            self.assertEqual(r["undo"]["before"], digest)
+            self.assertEqual(f.read_bytes(), orig.replace(b"false", b"true"))
+            archive = f.with_name(f.name+".pulse-"+digest[:12])
+            if os.name == "nt":
+                # FAT/NTFS reports all write bits even for files private under a Linux umask.
+                real = Path.stat
+                def simulate_mode(file, *args, **kw):
+                    data = real(file, *args, **kw)
+                    return os.stat_result((data.st_mode & ~0o022,)+tuple(data)[1:])
+                modes = patch.object(Path, "stat", simulate_mode)
+            else:
+                modes = contextlib.nullcontext()
+            with modes:
+                self.assertEqual(config(["restore",digest,r["revision"]], f)["revision"],digest)
+                self.assertEqual(f.read_bytes(), orig)
+                r = config(["boot.systemd","true",digest], f)
+                archive.write_bytes(b"[boot]\nsystemd=false\n")
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    config(["restore",digest,r["revision"]], f)
+
     @unittest.skipUnless(os.name == "posix", "Linux file modes")
     def test_config(self):
         with tempfile.TemporaryDirectory() as folder:

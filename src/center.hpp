@@ -30,7 +30,22 @@ bool https(const wstring& s){
 }
 bool checksum(const wstring& s){return s.size()==64&&s.find_first_not_of(L"abcdefABCDEF0123456789")==wstring::npos;}
 #include "sha.hpp"
+#ifdef PULSE_TEST
+// Test-only adapter. Exercises the real transfer, identity and disk validation
+// without asking WSL to register guests on the developer's desktop.
+struct Lab {
+    std::function<Output(bool)> inventory;
+    std::function<J(const wstring&)> locate;
+    std::function<bool(const wstring&)> command;
+    std::function<string(const fs::path&,const wstring&,bool)> fetch;
+};
+Lab* lab=nullptr;
+Output query(bool running){return lab?lab->inventory(running):pulse::query(running);}
+#endif
 J disk(const wstring& name){
+#ifdef PULSE_TEST
+    if(lab)return lab->locate(name);
+#endif
     J result=J::object();
     const wstring root=L"Software\\Microsoft\\Windows\\CurrentVersion\\Lxss";
     HKEY registry{};
@@ -179,7 +194,12 @@ bool execute(const wstring& exe,wstring args,bool metered=false,DWORD* exitCode=
     if(exitCode)*exitCode=code;
     return !code;
 }
-bool run(const wstring& args){return execute(systemFile(L"wsl.exe"),L"wsl.exe "+args);}
+bool run(const wstring& args){
+#ifdef PULSE_TEST
+    if(lab)return lab->command(args);
+#endif
+    return execute(systemFile(L"wsl.exe"),L"wsl.exe "+args);
+}
 struct ReleaseSource {const char *id,*repo,*title;};
 constexpr ReleaseSource suggestions[]={
     {"NixOS","nix-community/NixOS-WSL","NixOS-WSL"},
@@ -454,7 +474,12 @@ J perform(const J& j){
         auto suffix=L" --name "+name+L" --no-launch"+(path.empty()?wstring{}:L" --location "+quotedArg(path));
         if(op=="import"){
             auto file=wide(j.at("file"));require(localPath(file)&&fs::is_regular_file(file));
-            if(j.contains("expectedHash")){progress.set("verify");require(hashFile(file)==wide(j.at("expectedHash")));}
+            Handle source;
+            if(j.contains("expectedHash")){
+                progress.set("verify");
+                source.value=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+                if(source.value==INVALID_HANDLE_VALUE||hashFile(file)!=wide(j.at("expectedHash")))return {{"ok",false},{"issue","digest"}};
+            }
             if(j.contains("expectedHash"))if(auto error=check();!error.is_null())return error;
             progress.set("import");
             auto ext=fs::path(file).extension().wstring();
@@ -547,6 +572,8 @@ J perform(const J& j){
         progress.set("export");
         require(run(L"--export "+m+L" "+quotedArg(backup))&&fs::file_size(backup)>1024);
         progress.set("verify");
+        Handle frozen(CreateFileW(backup.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+        require(frozen.value!=INVALID_HANDLE_VALUE);
         auto sha=hashFile(backup);require(checksum(sha));
         J result={{"backup",utf(backup)},{"sha",utf(sha)},{"ok",false}};
         if(!offline(m)||disk(m).at("identity")!=j.at("identity"))return result;
@@ -556,7 +583,8 @@ J perform(const J& j){
             auto again=j;again["op"]="install";
             auto check=checkTarget(again);
             if(check["issue"]!="")result["issue"]=check["issue"];
-            else result["ok"]=run(L"--import "+name+L" "+quotedArg(path)+L" "+quotedArg(backup)+L" --version 2");
+            else result["ok"]=run(L"--import "+name+L" "+quotedArg(path)+L" "+quotedArg(backup)+L" --version 2")&&
+                disk(name).contains("identity")&&sameWindowsPath(wide(disk(name).at("location")),path);
         }
         if(op=="move"&&emptyFolder(path))result["ok"]=run(L"--manage "+m+L" --move "+quotedArg(path));
         if(op=="compact")result["ok"]=run(L"--manage "+m+L" --compact");

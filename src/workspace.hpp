@@ -7,91 +7,7 @@ std::future<J> work;
 wstring machine;
 string operationName;
 bool changing=false;
-J hostSettings(const J& request,fs::path file){
-    require(center::localPath(file.wstring()));
-    bool exists=fs::exists(file);
-    require(!exists||fs::file_size(file)<65536);
-    auto hash=exists?center::hashFile(file):L"new";
-    require(!hash.empty());
-    std::ifstream in(file,std::ios::binary);
-    require(!exists||in.good());
-    string raw((std::istreambuf_iterator<char>(in)),{});
-    in.close();
-    require(raw.find('\0')==string::npos);
-    auto nl=raw.find("\r\n")!=string::npos?"\r\n":"\n";
-    std::vector<string> lines;
-    std::map<string,size_t> positions;
-    const std::set<string> allowed={"memory","processors","swap","localhostforwarding"};
-    J values=J::object();
-    auto trim=[](string t){
-        if(t.starts_with("\xef\xbb\xbf"))t.erase(0,3);
-        auto first=t.find_first_not_of(" \t\r\n");
-        if(first==string::npos)return string{};
-        t=t.substr(first,t.find_last_not_of(" \t\r\n")-first+1);
-        for(auto& c:t)if(c>='A'&&c<='Z')c+=32;
-        return t;
-    };
-    bool section=false,seen=false;size_t insertAt=0;
-    for(size_t p=0;p<raw.size();){
-        auto end=raw.find('\n',p);if(end==string::npos)end=raw.size();else ++end;
-        lines.push_back(raw.substr(p,end-p));p=end;
-        auto t=trim(lines.back());
-        if(t.starts_with("[")){
-            section=t=="[wsl2]";
-            if(section){require(!seen);seen=true;}
-        }
-        if(!section)continue;
-        insertAt=lines.size();
-        auto eq=t.find('=');if(eq==string::npos)continue;
-        auto field=trim(t.substr(0,eq));if(!allowed.contains(field))continue;
-        require(!positions.contains(field));positions[field]=lines.size()-1;
-        values[field]=trim(t.substr(eq+1));
-    }
-    if(!request.contains("field"))return {{"revision",utf(hash)},{"values",values}};
-    require(utf(hash)==request.at("revision").get<string>());
-    string keyName=request.at("field"),valueText=request.at("value");
-    require(allowed.contains(keyName));
-    if(valueText!="default"){
-        if(keyName=="localhostforwarding")require(valueText=="true"||valueText=="false");
-        else{
-            string digits=valueText;
-            if(keyName!="processors"){
-                require(digits.ends_with("GB")||digits.ends_with("MB"));
-                digits.resize(digits.size()-2);
-            }
-            require(!digits.empty()&&digits.size()<=6&&digits.find_first_not_of("0123456789")==string::npos);
-            int n=std::stoi(digits);
-            if(keyName=="processors")require(n>=1&&DWORD(n)<=GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
-            else require((keyName=="swap"||n>0)&&n<=(valueText.ends_with("GB")?512:524288));
-        }
-    }
-    auto entry=valueText=="default"?string{}:(keyName=="localhostforwarding"?"localhostForwarding":keyName)+"="+valueText+nl;
-    if(positions.contains(keyName)){
-        auto& line=lines[positions.at(keyName)];
-        line=entry;
-    }else if(!entry.empty()){
-        if(!lines.empty()&&!lines.back().ends_with("\n"))lines.back()+=nl;
-        if(!seen){lines.push_back(string("[wsl2]")+nl);insertAt=lines.size();}
-        lines.insert(lines.begin()+insertAt,entry);
-    }
-    string next;for(auto& part:lines)next+=part;
-    if(raw==next)return hostSettings(J::object(),file);
-    auto tmp=file.wstring()+L".pulse-new";
-    auto backup=file.wstring()+L".pulse-"+hash.substr(0,12)+L".bak";
-    require(center::localPath(tmp)&&center::localPath(backup));
-    Handle out(CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-    require(out.value!=INVALID_HANDLE_VALUE);
-    DWORD wrote{};bool ok=WriteFile(out.value,next.data(),DWORD(next.size()),&wrote,nullptr)&&wrote==next.size()&&FlushFileBuffers(out.value);
-    out.reset();
-    if(ok&&exists){
-        ok=center::hashFile(file)==hash&&
-            (CopyFileW(file.c_str(),backup.c_str(),TRUE)||center::hashFile(backup)==hash)&&
-            ReplaceFileW(file.c_str(),tmp.c_str(),nullptr,0,nullptr,nullptr);
-    }else if(ok)ok=MoveFileW(tmp.c_str(),file.c_str())!=0;
-    if(!ok)DeleteFileW(tmp.c_str());
-    require(ok);
-    return hostSettings(J::object(),file);
-}
+#include "wsl_config.hpp"
 wstring dockerClient(){
     for(auto folder:{&FOLDERID_ProgramFiles,&FOLDERID_LocalAppData}){
         PWSTR base{};if(FAILED(SHGetKnownFolderPath(*folder,0,nullptr,&base)))continue;
@@ -188,7 +104,7 @@ J collect(const wstring& distro,const string& op,const J& j){
     if(op=="host"){
         PWSTR base{};require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile,0,nullptr,&base)));
         fs::path file=fs::path(base)/L".wslconfig";CoTaskMemFree(base);
-        return hostSettings(j,file);
+        return hostSettings(j,file,installedVersion());
     }
     if(op=="homeCopy"){
         Policy policyCopy{};policyCopy.name=distro;
@@ -235,9 +151,9 @@ J collect(const wstring& distro,const string& op,const J& j){
     auto args=prefix(distro,root)+L"python3 -I -c "+flow::hookProgram(storage?105:104)+L" "+wide(op);
     if(writing){
         auto keyName=wide(j.at("field")),v=wide(j.at("value")),rev=wide(j.at("revision"));
-        require(op=="config"&&center::checksum(rev)&&keyName.size()<64&&
+        require(op=="config"&&(center::checksum(rev)||rev==L"new")&&keyName.size()<64&&
             keyName.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.")==wstring::npos&&
-            (v==L"true"||v==L"false"||v==L"default"));
+            (keyName==L"restore"?(v==L"new"||center::checksum(v)):(v==L"true"||v==L"false"||v==L"default")));
         args+=L" "+keyName+L" "+v+L" "+rev;
     }
     if(storage||op=="hosts"||op=="folder"||op=="files"||op=="disk"){
@@ -261,6 +177,15 @@ J collect(const wstring& distro,const string& op,const J& j){
     }
     return result;
 }
+wstring receiptKey(const string& op,const wstring& who){return op=="host"?L"HostConfigUndo.v1":L"GuestConfigUndo.v1/"+who;}
+J priorConfig(const string& op,const wstring& who,const J& configRev){
+    auto r=load(receiptKey(op,who).c_str(),J::object());
+    if(!r.is_object()||!r.contains("before")||!r.contains("after")||r.at("after")!=configRev||
+       !r.at("before").is_string()||!r.value("key",J()).is_string()||!r.value("old",J()).is_string())return nullptr;
+    auto digest=wide(r.at("before"));
+    if(digest!=L"new"&&!center::checksum(digest))return nullptr;
+    return r;
+}
 void publish(const J& result){
     send({{"workspace",{{"op",operationName},{"machine",utf(machine)},{"data",result}}}});
 }
@@ -278,6 +203,13 @@ void tick(){
     }
     J result;
     try{result=work.get();}catch(...){result={{"error","failed"}};}
+    if((operationName=="host"||operationName=="config")&&result.contains("revision")&&result.contains("values")){
+        try{
+            if(result.contains("undo"))storeText(receiptKey(operationName,machine).c_str(),dump(result.at("undo")));
+            else if(auto prev=priorConfig(operationName,machine,result.at("revision"));!prev.is_null())result["undo"]=prev;
+            else if(changing)storeText(receiptKey(operationName,machine).c_str(),L"");
+        }catch(...){result.erase("undo");}
+    }
     if(changing){
         bool partial=false;
         if(operationName=="cache"&&result.contains("items"))
@@ -405,10 +337,19 @@ void handle(J j,const wstring& distro){
         else{
             if(op=="config")require(controllable(distro));
             auto keyName=wide(j.at("field")),v=wide(j.at("value"));
+            if(keyName==L"restore"){
+                auto prior=priorConfig(op,distro,j.at("revision"));
+                require(!prior.is_null()&&prior.at("before")==j.at("value"));
+                details=(op=="host"?wstring(L".wslconfig · WSL 2"):distro+L" · /etc/wsl.conf · root")+
+                    (v==L"new"?tr(L"\nRemove the configuration file created by Pulse?",L"\nУдалить созданный Pulse файл настроек?"):
+                    tr(L"\nRestore the verified backup of the file?",L"\nВосстановить проверенную копию файла?"))+
+                    tr(L"\nApplies after a separate restart. Cleared caches cannot be restored.",L"\nВступит в силу после отдельного перезапуска. Возврат настройки не восстановит очищенный кэш.");
+            }else{
             require(keyName.size()<64&&v.size()<16&&keyName.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.")==wstring::npos&&
                 v.find_first_not_of(L"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")==wstring::npos);
             details=(op=="host"?wstring(L".wslconfig · WSL 2"):distro+L" · /etc/wsl.conf · root")+L"\n"+keyName+L" = "+v+
                 tr(L"\nBack up the existing file and apply on the next restart. No restart now.",L"\nСохранить копию текущего файла. Изменения вступят в силу при следующем запуске. Перезапуска сейчас не будет.");
+            }
         }
         if(!approve(details))return;
     }

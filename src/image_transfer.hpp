@@ -28,6 +28,9 @@ ULONGLONG contentLength(std::istream& input){
 }
 string receive(const fs::path& file,const wstring& url,bool image,const wstring& fixture={}){
     require(https(url));
+#ifdef PULSE_TEST
+    if(lab)return lab->fetch(file,url,image);
+#endif
     if(progress.stopped())return "cancelled";
     auto header=file.parent_path()/L"headers";
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};

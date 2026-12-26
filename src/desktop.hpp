@@ -246,6 +246,7 @@ J configuration(){
             if(schedulesKnown&&stored(L"Hold/"+name)==L"manual"&&
                std::any_of(schedules.begin(),schedules.end(),[&](auto& t){return t.ours&&t.target==name&&t.enabled;}))
                 m["bootError"]=true;
+            m["lastRequest"]=r.lastRequest;m["holding"]=r.lease&&r.lease->alive();
             m["recover"]=p.recover;m["boot"]=hasBoot(name);m["revision"]=utf(p.encode());
             m["start"]=p.login;m["keep"]=p.keep;m["delay"]=p.delay;m["paused"]=r.paused();
             m["hooks"]={{"boot",utf(stored(L"BootScript/"+name))},{"cron",utf(stored(L"CronScript/"+name))},{"period",utf(stored(L"CronPeriod/"+name))}};
@@ -329,7 +330,8 @@ bool stableForDisplay(const J& last){
            m.at("blocked")!=guestBlocked(name)||m.at("activity")!=activity(name))return false;
         if(!available(name))continue;
         const auto& r=runtimes.at(name);
-        if(m.at("state")!=utf(runtimeText(r.state))||m.at("paused")!=r.paused()||
+        if(m.value("lastRequest","")!=r.lastRequest||m.value("holding",false)!=bool(r.lease&&r.lease->alive())||
+           m.at("state")!=utf(runtimeText(r.state))||m.at("paused")!=r.paused()||
            m.at("hold")!=utf(stored(L"Hold/"+name))||m.at("boot")!=hasBoot(name)||
            m.at("revision")!=utf(r.config.encode()))return false;
     }
