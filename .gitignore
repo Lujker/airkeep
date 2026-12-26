@@ -21,6 +21,7 @@
 !/tests/desktop-windows.js
 !/tests/desktop-census.js
 !/tests/desktop-lookup.js
+!/tests/desktop-sources.js
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
@@ -33,8 +34,10 @@
 !/labs/pulse-desktop/lookup.js
 !/labs/pulse-desktop/view.js
 !/labs/pulse-desktop/events.js
+!/labs/pulse-desktop/devices.js
 !/labs/pulse-desktop/surfaces.js
 !/labs/pulse-desktop/guest-model.js
+!/labs/pulse-desktop/sources.js
 !/labs/pulse-desktop/workspace.js
 !/labs/pulse-desktop/activities.js
 !/labs/pulse-desktop/customize.js

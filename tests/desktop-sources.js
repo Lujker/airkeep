@@ -1,0 +1,127 @@
+// UI-level scenarios in a separate offline Edge profile using artificial objects.
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const {pathToFileURL}=require('node:url')
+const fs=require('node:fs')
+const {execFileSync}=require('node:child_process')
+const root=path.join(__dirname,'..'),dir=path.join(root,'build/desktop-lab')
+execFileSync(process.execPath,[path.join(root,'tools/desktop-lab.js')])
+async function fixture(b,lang){
+ const ru=lang==='ru'
+ const p=await b.newPage({offline:true,viewport:{width:ru?1040:1440,height:ru?680:900}})
+ const errors=[]
+ const shot=async label=>{if(process.env.PULSE_REPORT)await p.screenshot({path:path.join(root,process.env.PULSE_REPORT,'sources-'+label+'-'+lang+'.png'),animations:'disabled'})}
+ p.on('pageerror',err=>{errors.push(err.message);console.error(err.stack)})
+ p.on('request',req=>{if(!req.url().startsWith('file://'))errors.push(req.url())})
+ p.setDefaultTimeout(3600)
+ const act=(a,ctx='')=>p.locator(ctx+' [data-act="'+a+'"]').first()
+ const click=async(a,ctx='')=>act(a,ctx).click()
+ const key=k=>p.keyboard.press(k)
+ const field=id=>p.locator('#'+id)
+ const state=()=>p.evaluate(()=>[S.screen,S.panel,S.dist,S.sub])
+ const reset=async()=>{await click('reset','#lab');if(!ru)await click('theme','#lab')}
+ try{
+  await p.goto(pathToFileURL(path.join(dir,'Pulse-Desktop'+(ru?'-RU':'')+'.html')).href)
+  await reset()
+
+  const snapshot=()=>p.evaluate(()=>JSON.stringify([S.cfg.volume,S.cfg.wifi,S.cfg.bluetooth,S.cfg.bright,S.cfg.sound]))
+  const base=await snapshot()
+  await act('pop:settings','#desktop').hover()
+  assert.equal(await snapshot(),base)
+  assert.equal(await field('floater').isVisible(),false)
+  await click('pop:settings','#desktop')
+  await act('quick:wifi').hover()
+  assert.equal(await snapshot(),base)
+  await click('deviceMode:1')
+  assert.ok(await act('quick:wifi').isDisabled())
+  assert.ok(await p.locator('[data-slide="volume"]').isDisabled())
+  await shot('missing')
+  for(const mode of [2,3]){
+   await click('deviceMode:'+mode)
+   await click('quick:wifi')
+   assert.equal(await snapshot(),base)
+   assert.ok(await field('deviceMessage').isVisible())
+   await p.locator('[data-slide=volume]').focus()
+   await key('ArrowRight')
+   assert.equal(await snapshot(),base)
+   assert.equal(await p.locator('[data-slide=volume]').inputValue(),'54')
+   await shot('reject'+mode)
+  }
+  await click('deviceMode:0')
+  await p.locator('[data-slide=volume]').focus()
+  await key('ArrowRight')
+  assert.equal(await p.evaluate(()=>S.cfg.volume),55)
+  await click('devices:sound')
+  await click('device:1')
+  assert.equal(await p.evaluate(()=>S.deviceState.sound),1)
+  await key('Escape')
+  await click('pop:tray','#desktop')
+  await click('origin','#floater')
+  assert.ok(await p.locator('.native').isVisible())
+  await key('Escape')
+  await key('Alt+6')
+  const board=await p.evaluate(()=>JSON.stringify(S.graph))
+  await key('Alt+4')
+  await click('flip:crowd','#view')
+  assert.equal(await p.evaluate(()=>serviceInventory().length),850)
+  assert.ok(await p.locator('.svcEntry').count()<30)
+  await shot('large')
+  await click('branch:0')
+  await click('service:nginx')
+  await key('Shift+F10')
+  await click('svcMode:nginx:Disabled')
+  assert.equal(await p.evaluate(()=>preset(svcById('nginx'))),'Disabled')
+  await click('auto:nginx')
+  assert.equal((await state())[0],'startup')
+  await click('autoSwitch:nginx')
+  assert.equal(await p.evaluate(()=>serviceActive(svcById('nginx'))),true)
+  await click('service:nginx','#svcDetails')
+  assert.equal((await state())[0],'services')
+  await key('Alt+ArrowLeft')
+  assert.equal((await state())[0],'startup')
+  assert.ok(await p.evaluate(()=>S.branch.Windows===false))
+  assert.equal(await p.evaluate(()=>JSON.stringify(S.graph)),board)
+  await click('branch:0')
+  await field('serviceTable').evaluate(n=>n.scrollTop=4850)
+  await p.waitForFunction(()=>S.tableOffsets?.startup>0)
+  const focus=await p.evaluate(()=>{
+   const x=$$('.svcEntry button')[10]
+   x.focus({preventScroll:true})
+   const top=el('serviceTable').scrollTop
+   const other=$$('.svcLine')[3].dataset.key.split(':')[1]
+   S.serviceStatus={...S.serviceStatus,[other]:'stopped'}
+   for(let i=0;i<20;i++)paintServiceList()
+   return [x===document.activeElement,top>0,top===el('serviceTable').scrollTop]
+  })
+  assert.deepEqual(focus,[true,true,true])
+  await shot('scrolled')
+  await field('svcQuery').fill('dbus')
+  await click('branch:2')
+  await click('why:dbus')
+  assert.ok(await p.locator('#svcDetails .notice').count())
+  await shot('locked')
+  await field('svcQuery').fill('Network')
+  await click('auto:Network')
+  await act('auto:Network').click({button:'right'})
+  const size=await p.locator('#floater [data-act^="svcMode:"]').evaluateAll(buttons=>buttons.map(n=>[n.clientHeight,n.className]))
+  assert.equal(size.length,4)
+  assert.ok(size.every(x=>x[0]===size[0][0]&&x[1]===size[0][1]))
+  await shot('menu')
+  await click('svcMode:Network:Delayed')
+  assert.equal(await p.evaluate(()=>preset(svcById('Network'))),'Delayed')
+  assert.equal(await p.evaluate(()=>JSON.stringify(S.graph)),board)
+
+  assert.deepEqual(errors,[])
+  console.log('sources · '+lang+' · passed')
+ }catch(err){
+  console.error('sources · ',await state())
+  await shot('failure')
+  throw err
+ }finally{await p.close()}
+}
+;(async()=>{
+ const b=await chromium.launch({channel:process.env.PULSE_BROWSER||'msedge'})
+ try{for(const lang of ['ru','en'])await fixture(b,lang)}
+ finally{await b.close()}
+})().catch(err=>{console.error(err);process.exitCode=1})

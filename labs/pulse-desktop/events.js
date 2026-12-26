@@ -75,18 +75,13 @@ document.addEventListener('input',e=>{
   el('hits').innerHTML=results();el('hits').scrollTop=0;positionPopup()
  }
  if(t.id==='reply')S.answer=t.value
+ if(t.id==='svcQuery'){S.svcFilter=t.value;el('serviceTable').scrollTop=0;paintServiceList()}
  if(t.id==='processQuery'){S.filter=t.value;S.procScroll=0;el('processTable').scrollTop=0;drawProcessRows()}
  if(t.id==='consoleDraft')S.term={...S.term,[S.dist]:t.value}
  if(t.id==='installName'){S.nextName=t.value;guestFormState()}
  if(t.id==='confirmName')el('removeGuest').disabled=t.value!==selectedGuest()?.name
  if(t.id==='copyFirst')el('backupHint').textContent=t.checked?L('With backup','С резервной копией'):L('Permanent · no backup','Безвозвратно · без копии')
- if(t.dataset.slide){
-  const key=t.dataset.slide
-  const prefs=key==='radius'?draftPanel():cfg()
-  prefs[key]=+t.value
-  t.nextElementSibling.textContent=t.value+(key==='radius'?' px':'%')
-  if(key==='radius'){applyTheme();const area=$('.pageHead .h');if(area)area.innerHTML=editorActions()}
- }
+ if(t.dataset.slide)changeSlide(t)
 })
 function selectHit(next){
  const hits=S.hits
@@ -135,7 +130,17 @@ document.addEventListener('keydown',e=>{
   else if(e.target===focusables[0]&&e.shiftKey)focusables.at(-1).focus()
   else return
  }else if(typing)return
- else if(e.target.closest('#processTable')&&['ArrowUp','ArrowDown'].includes(k)){
+ else if(e.target.closest('#serviceTable')&&['ArrowUp','ArrowDown'].includes(k)){
+  const rows=serviceList(),at=rows.findIndex(x=>x.k===e.target.dataset.act)
+  const target=clamp(at+(k==='ArrowDown'?1:-1),0,rows.length-1)
+  if(rows[target]){
+   const box=el('serviceTable')
+   if(target*40<box.scrollTop)box.scrollTop=target*40
+   else if((target+1)*40>box.scrollTop+box.clientHeight)box.scrollTop=(target+1)*40-box.clientHeight
+   paintServiceList()
+   focusSoon($$('#serviceTable [data-act]').find(n=>n.dataset.act===rows[target].k))
+  }
+ }else if(e.target.closest('#processTable')&&['ArrowUp','ArrowDown'].includes(k)){
   const rows=filterRows(),p=rows.findIndex(x=>x.id===S.selected),next=clamp(p+(k==='ArrowDown'?1:-1),0,rows.length-1)
   if(rows[next]){
    const table=el('processTable')
@@ -153,6 +158,10 @@ document.addEventListener('keydown',e=>{
 })
 document.addEventListener('scroll',e=>{
  hush()
+ if(e.target.id==='serviceTable'&&e.target.isConnected){
+  S.tableOffsets={...S.tableOffsets,[S.screen]:e.target.scrollTop}
+  paintServiceList()
+ }
  if(e.target.id==='processTable'&&e.target.isConnected){
   S.procScroll=e.target.scrollTop
   const act=document.activeElement?.dataset.act
@@ -220,7 +229,7 @@ document.addEventListener('drop',e=>{
  keepFocus(()=>drawUI())
 })
 document.addEventListener('dragend',()=>{dragged=null})
-window.addEventListener('resize',()=>{finishNode(true);clearHover();drawDock();positionPopup();if(el('processTable'))drawProcessRows()})
+window.addEventListener('resize',()=>{finishNode(true);clearHover();drawDock();positionPopup();if(el('processTable'))drawProcessRows();if(el('serviceTable'))paintServiceList()})
 window.addEventListener('blur',()=>{clearHover();if(S.hover)dismiss()})
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(cfg().theme==='auto')applyTheme()})
 drawUI()

@@ -71,18 +71,6 @@ function launchPanel(){
    cmd('pop:profiles',glyph('point','violet')+label(profiles()[cfg().profile],L('Visual profile','Профиль оформления')),'row grow')+
    ib('page:settings','settings',settingsLabel())+ib('pop:power','power',L('Power · demo','Питание · пример'))+'</div>'
 }
-function quickPanel(){
- const c=cfg(),sw=switchNames()
- const controls=[['wifi','wifi',c.wifi?'Studio 5G':''],['bluetooth','bluetooth',c.bluetooth?L('2 devices','2 устройства'):''],['quiet','moon',''],['eco','battery',''],['rate','clock',''],['privacy','shield','']]
- return popHeading(quickLabel(),ib('page:settings','settings',settingsLabel()))+
- '<div class="toggles">'+controls.map(([k,i,d])=>'<div class="quick '+(c[k]?'on':'')+'">'+
- cmd('quick:'+k,glyph(i,'sky',29)+label(sw[k],d||(c[k]?L('On','Вкл.'):L('Off','Выкл.'))),'grow','', 'role="switch" aria-checked="'+!!c[k]+'"')+
- (k==='wifi'||k==='bluetooth'?ib('devices:'+k,'right',L('Select device','Выбор устройства'),'smallIb',15):'')+'</div>').join('')+'</div>'+
- [['volume',c.sound?'volume':'mute',L('Volume','Громкость')],['bright','sun',L('Brightness','Яркость')]].map(([k,i,t])=>
- '<div class="slide">'+(k==='volume'?ib('quick:sound',i,sw.sound):I(i))+'<input type="range" min="0" max="100" data-slide="'+k+'" value="'+c[k]+'" aria-label="'+t+'"><output>'+c[k]+'%</output></div>').join('')+
- '<div class="actionGrid">'+[['page:settings','sliders',L('Panel','Панель')],['pop:profiles','point',L('Profile','Профиль')],['theme','sun',L('Theme','Тема')],['pop:tray','up',L('Tray','Трей')]].map(([a,k,t])=>cmd(a,I(k,19)+t)).join('')+'</div>'+
- '<div class="hint">'+L('Only this demo is affected.','Изменения действуют только в этом макете.')+'</div>'
-}
 function moreWindows(group=''){
  const values=S.windows.filter(x=>!group||x.app===group)
  if(!group)return popHeading(L('All windows','Все окна'))+values.map(x=>row('win:'+x.id,pad(x.app),privacy()?masked():x.title,appNames(x.app),x.id===S.active?dot():I('right',14))).join('')
@@ -129,7 +117,7 @@ function contextMenu(){
    ['topWin:'+k,'pin',L('On top','Поверх окон')],['moveWin:'+k,'desk',L('Move to other display','На другой экран')],
    ['priorityWin:'+k,'sliders',L('Priority','Приоритет')],['favorite:'+k,'pin',L('Toggle favorite','В избранное или обратно')],['closeWin:'+k,'close',L('Close window','Закрыть окно')],['endAsk:'+k,'stop',L('End process…','Завершить процесс…')]]:
  target==='guest'&&g?[['guest:'+k,'wsl',g.name],['guestRun:'+k,g.on?'stop':'play',g.on?L('Stop','Остановить'):L('Start','Запустить')],['guestFiles:'+k,'folder',L('Files','Файлы')],['inspectGuest:'+k,'sliders',L('Manage','Управление')]]:
- target==='service'||target==='auto'?[['service:'+k,'services',pageName('services')],['toggleSvc:'+k,'play',L('Start or stop','Запустить или остановить')],['auto:'+k,'startup',pageName('startup')]]:
+ target==='service'||target==='auto'?serviceActions(target,k):
  target==='showEvent'||target==='focusEvent'||target==='event'?[
    ['focusEvent:'+k,'bell',activityTitle()],['mark:'+k,'ok',L('Read or unread','Прочитано или не прочитано')],['pinEvent:'+k,'pin',L('Pin or unpin','Закрепить или открепить')],['later:'+k,'clock',L('Set aside','Отложить')]]:
  [['page:feed','bell',activityTitle()],['page:settings','settings',settingsLabel()],['quick:quiet','moon',switchNames().quiet],['origin','desk',L('Back to Windows','Вернуть Windows')]]
@@ -141,8 +129,7 @@ function popGuests(){
 }
 function simplePopup(){
  const k=S.panel
- if(k==='devices')return popHeading(switchNames()[S.device])+ (S.device==='wifi'?['Studio 5G','Guest Wi-Fi']:['USB Audio','Headphones']).map((name,i)=>row('device:'+i,I(S.device),name,L('Demo device','Тестовое устройство'),i===(S.deviceState?.[S.device]||0)?I('ok'):'')).join('')+
-   row('pop:settings',I('left'),quickLabel())
+ if(k==='devices')return devicePanel()
  if(k==='power')return popHeading(L('Power','Питание'))+
    note(L('Only the mock panel can be closed here. Windows stays unchanged.','Здесь можно закрыть только макет панели. Настройки Windows сохраняются.'))+
    row('origin',I('desk'),L('Back to Windows','Вернуть Windows'))+row('reset',I('back'),L('Restart this demo','Перезапустить макет'))

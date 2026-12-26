@@ -589,3 +589,25 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
 #lookupNotice:not([hidden]){display:block;color:var(--amber)}
 .rail .v>.progress{min-width:80px}
 .rail .card .h:has(>#installBtn),.rail .card .h:has(#installPhase){flex-wrap:wrap}
+
+.svcWrap{align-items:start}
+#serviceTable{height:clamp(245px,calc(100vh - 460px),485px);overflow:auto;scrollbar-gutter:stable;overflow-anchor:none}
+.svcLine,.svcEntry,.svcLine .groupTitle{height:40px}
+.svcLine .svcEntry{padding:1px 5px 1px 19px;border-left:1px solid var(--stroke);margin-left:13px;gap:8px}
+.svcLine .groupTitle{border-radius:8px;padding-block:4px}
+.svcLine .row{padding-block:3px;min-height:36px;height:38px;flex:1}
+.svcLine .row .label{gap:0}
+.svcLine .label strong,.svcLine .svcTail{font-size:12px}
+.svcModes .btn{font-size:12px;min-height:30px}
+#svcDetails .setting .label small{white-space:normal}
+#svcDetails .section h3{overflow-wrap:anywhere}
+#floater .notice.problem{color:var(--amber);margin-block:5px}
+#floater .toggles .quick>button.grow:disabled{opacity:.64}
+@media(max-width:900px){
+ #serviceTable{height:264px}
+ #floater .seg button{padding-inline:7px}
+}
+@media(max-width:540px){
+ .svcLine .svcEntry{padding-left:0;margin-left:0;border-left:0}
+ .svcLine .svcTail{font-size:11px}
+}

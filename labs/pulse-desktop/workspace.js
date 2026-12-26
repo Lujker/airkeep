@@ -130,40 +130,6 @@ function guestContent(g){
  if(S.sub==='packages')return titleBar(L('Packages','Пакеты'))+['nginx','bash','systemd'].map((p,i)=>row('mimic:package',I('cube'),p,'apt · amd64',['1.26','5.2','255'][i])).join('')
  return titleBar(L('Journal','Журнал'))+note('14:32 · systemd · '+L('Started','Запущено')+' nginx')+note('14:28 · '+g.name+' · '+L('Ready','Готово'))
 }
-function serviceRows(os){
- const visible=serviceData.filter(([,host])=>host===os)
- return visible.map(([k,host,t,origin,mode])=>{
-  const active=S.serviceStatus?.[k]||origin
-  const tag=active==='unknown'?noData():active==='running'?L('Running','Работает'):L('Stopped','Остановлена')
-  return row('service:'+k,glyph('services',host==='Windows'?'sky':'green',24),k,t,'<span class="svcTail">'+dot(active==='running'?'green':'slate')+tag+'</span>',chosen(S.serviceId,k))
- }).join('')||empty(noData())
-}
-const osGroups=()=>['Windows',...S.guests.map(g=>g.name)]
-function servicePage(){
- const x=serviceData.find(([k])=>k===S.serviceId)||serviceData[0]
- const [k,host,t,base,mode]=x,state=S.serviceStatus?.[k]||base
- const available=state!=='unknown'&&(host==='Windows'||S.guests.find(g=>g.name===host)?.on)
- return head(pageName('services'),btn('page:startup',pageName('startup'),'startup'))+
- '<div class="grid"><div class="card lists">'+osGroups().map((os,i)=>groupBlock(os,i,()=>serviceRows(os))).join('')+'</div>'+
- '<div class="card v">'+titleBar(k,pill(host))+'<p>'+esc(t)+'</p><div class="setting">'+glyph('clock')+label(pageName('startup'),mode)+btn('auto:'+k,openLabel(),'right','link')+'</div>'+
- (available?'<div class="actions">'+btn('toggleSvc:'+k,state==='running'?L('Stop','Остановить'):L('Start','Запустить'),state==='running'?'stop':'play')+'</div>':note(L('Unavailable while the guest is stopped.','Недоступно, пока дистрибутив остановлен.')))+
- note(L('Right-click a service or press Shift+F10 to see its actions.','ПКМ по службе или Shift+F10 открывает меню действий.'))+'</div></div>'
-}
-function groupBlock(os,i,content){
- const open=S.branch[os]??(i<=1)
- return cmd('branch:'+i,I(open?'down':'right',14)+glyph(i===0?'start':S.guests[i-1].icon,i===0?'sky':S.guests[i-1].color,22)+'<b>'+esc(os)+'</b>','groupTitle','','aria-expanded="'+open+'"')+(open?'<div class="groupItems">'+content()+'</div>':'')
-}
-function startupPage(){
- return head(pageName('startup'),btn('page:board',pageName('board'),'board'))+
- '<div class="card bounded lists">'+osGroups().map((os,i)=>groupBlock(os,i,()=>{
-  const data=serviceData.filter(x=>x[1]===os)
-  const on=!i||S.guests[i-1].on
-  return (on?'':note(L('Read-only until manually started.','Только чтение до ручного запуска.'),'shield'))+
-   (data.length?data.map(([k,,t,,mode])=>'<div class="setting">'+
-   row('auto:'+k,glyph('services','violet',22),k,t,mode,chosen(k,S.autoTarget))+
-   (on?toggle('autoSwitch:'+k,S.startup?.[k]??(['Enabled','Automatic'].includes(mode)),pageName('startup')+' · '+k):I('shield',17))+'</div>').join(''):empty(noData()))
- })).join('')+'</div>'
-}
 // The board is an independent visual draft. Never feed sample objects to a runtime.
 const makeNodes=()=>[['windows','start','Windows','sky',3,29],['wsl','ubuntu','Ubuntu-24.04','coral',37,12],['work','braces','Build','violet',68,35],['pulse','pulse','Pulse','sky',30,66]]
 function boardPage(){

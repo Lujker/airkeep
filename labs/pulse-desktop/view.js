@@ -78,6 +78,7 @@ function drawWindow(reset=false){
  target.scrollTop=old
  const table=el('processTable')
  if(table){table.scrollTop=S.procScroll||0;drawProcessRows()}
+ if(el('serviceTable'))paintServiceList(true)
 }
 function drawOther(){
  const x=S.windows.find(w=>w.id===S.active),f=el('other')

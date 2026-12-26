@@ -52,7 +52,7 @@ function popup(name,origin=null,hover=false){
 }
 function picture(){
  const prev={screen:S.screen,dist:S.dist,sub:S.sub,feedTab:S.feedTab,filter:S.filter,selected:S.selected,
-  procScroll:S.procScroll,prefsTab:S.prefsTab,mark:el('view').scrollTop}
+  procScroll:S.procScroll,serviceId:S.serviceId,autoTarget:S.autoTarget,svcFilter:S.svcFilter,prefsTab:S.prefsTab,mark:el('view').scrollTop}
  return prev
 }
 function page(key,previous=null){
@@ -303,7 +303,9 @@ function dispatch(act,source=null,ev=null){
  else if(k==='tone')c.theme=['dark','light','auto'][a]
  else if(k==='wall')layoutChange().wall=(c.wall+1)%3
  else if(k==='layout'){layoutChange().layout=layouts[a];S.original=false}
+ else if(k==='quick'&&deviceKeys.includes(v))setDeviceValue(v,!cfg()[v])
  else if(k==='flip'||k==='quick')toggleForm(v)
+ else if(k==='deviceMode'){S.deviceMode=a;S.deviceMessage=a===1?deviceMessage(a):''}
  else if(k==='lang')document.documentElement.dataset.lang=langRu()?'en':'ru'
  else if(k==='emergency')return popup('urgent',source)
  else if(k==='allOff'){S.guests.forEach(g=>{g.on=false;g.held=true});dismiss()}
@@ -315,7 +317,7 @@ function dispatch(act,source=null,ev=null){
  else if(k==='allApps')S.allApps=true
  else if(k==='clearQuery'){S.query='';S.hit=0;S.allApps=false}
  else if(k==='devices'){S.device=v;return popup('devices',source)}
- else if(k==='device'){S.deviceState={...S.deviceState,[S.device]:a};return popup('settings',source)}
+ else if(k==='device')return selectDevice(a)
  else if(k==='keys')c.keys=c.keys==='ENG'?'РУС':'ENG'
  else if(k==='profile'){setProfile(a);dismiss()}
  else if(k==='pref'){S.prefsTab=v;el('view').scrollTop=0}
@@ -408,17 +410,19 @@ function detailCommand(k,v,w,a,c,source){
  else if(k==='cancelInstall'||k==='interrupt'){clearInterval(installTimer);S.installing=0;S.installError=k==='interrupt'}
  else if(k==='port')return openGuest('ubuntu','net')
  else if(k==='service'||k==='auto'){
-  const host=serviceData.find(x=>x[0]===v)?.[1]
-  if(host)S.branch[host]=true
-  if(k==='service'){S.serviceId=v;return page('services')}
-  S.autoTarget=v;return page('startup')
+  const host=svcById(v)?.[1]
+  if(!host)return
+  S.branch[host]=true
+  if(S.screen===(k==='service'?'services':'startup')&&!S.panel)return updateServiceSelection(v)
+  const prev=picture()
+  S.serviceNotice='';S.revealService=true
+  if(k==='service'){S.serviceId=v;return page('services',prev)}
+  S.autoTarget=v;return page('startup',prev)
  }
  else if(k==='branch'){const os=osGroups()[a];S.branch[os]=!(S.branch[os]??(a<=1))}
- else if(k==='toggleSvc'||k==='autoSwitch'){
-  const svc=serviceData.find(x=>x[0]===v)
-  if(!svc||svc[1]!=='Windows'&&!S.guests.find(g=>g.name===svc[1])?.on)return announce(L('Unavailable for a stopped guest','Дистрибутив остановлен'))
-  if(k==='toggleSvc')S.serviceStatus={...S.serviceStatus,[v]:(S.serviceStatus?.[v]||svc[3])==='running'?'stopped':'running'}
-  else S.startup={...S.startup,[v]:!(S.startup?.[v]??['Enabled','Automatic'].includes(svc[4]))}
+ else if(k==='toggleSvc'||k==='autoSwitch'||k==='svcMode')serviceCommand(k,v,w)
+ else if(k==='why'){
+  S.serviceNotice=serviceLock(svcById(v));announce(S.serviceNotice)
  }
  else if(k==='category')S.feed=['all','unread','agent','later'][a]
  else if(k==='feedTab')S.feedTab=a
