@@ -14,7 +14,12 @@ The runner invokes `build.cmd qa`. Use `.\tools\qa.ps1 -Built` after a successfu
 | Test | Scope |
 | --- | --- |
 | `widget.exe --packaged-test` | Compares all application resources in the monitor and test binary. Loads the real embedded interface in a hidden WebView2 with an inert command queue. |
-| `widget.exe --migration-test` | Uses a volatile registry branch. Checks legacy rules, holds, revisions, restore, permissions, local review, action requests and a read-only numeric MCP snapshot in a second isolated process. |
+| `widget.exe --peek-test` | Tests the packaged taskbar notification view, hover privacy, shared state and keyboard controls. |
+| `widget.exe --recovery-test` | Exercises the packaged dashboard with a simulated process failure, a real WebView2 recreation, an unanswered approval and a retry limit. No process is forcibly terminated. |
+| `shell.js` | Tests keyboard and mouse navigation, layout, both languages, 100–200% scale, restoring positions and cancellation during transfers. |
+| `inbox.js`, `peek.js`, `letterbox.js` | Local grouping, privacy, restart, separate agent permissions, isolation between two senders, revocation and expiry. |
+| `monitor.js`, `processes.js`, `chronicle.js` | Load cadence, terminal continuity, process inspector and 6,000-row virtualization, history and gaps. |
+| `widget.exe --migration-test` | Uses a volatile registry branch. Checks legacy rules, holds, revisions, restore, permissions, local review, action requests a read-only numeric MCP snapshot in a second isolated process and [backup recovery](recovery.md) including an interrupted write. |
 | `widget.exe --efficiency-test` | Compares the self-sampler with PSAPI, simulates PID reuse, verifies bounded caches, fallback RSS parsing, service changes and incremental icon and disk updates. |
 | `diagnostics.js` | Compares 40 forecasts with the native engine, checks temporary settings, missing readings, alert controls, keyboard navigation and the four history metrics at multiple scales. |
 | `efficiency.js`, `heap.js` | Replay synthetic process and service lists in Edge. Check navigation, incremental updates and full recovery after a mismatch. Report JSON size, layout time and garbage-collected JS heap plus backing stores. Only check structural properties and release of old data. Timings depend on the machine. |
@@ -40,6 +45,8 @@ python3 -I tests/linux_summary.py
 Run `node tests/turnover.js` separately for a longer process-list test. It changes 24 process identities and icon paths on every simulated second with 400 rows. Across 1,280 updates and 16 tab switches, it checks that the event log and samples stay bounded and that leaving Resources releases process rows, icons and per-process charts. It reports JS memory after each return without writing a heap dump.
 
 To compare two local dashboard files, run `node tests/heap.js <older-dashboard.html>`. The reference receives the complete icon set and configuration, while the new dashboard receives incremental frames. The fixture replays 400 processes with 160 icons, then 400 services with two changed records per refresh. Use the same computer, browser and viewport. This measures the test renderer's JavaScript allocation. It cannot establish total PC memory savings.
+
+For a paired UI benchmark, run `python tests/pace.py build/ref.exe build/widget.exe --out build/comparison.jsonl`. Use a saved baseline fixture that supports `--pace-test` and an optimized candidate, in an ordinary Windows account. Choose a new output file per build. The script resumes missing samples in existing files. It alternates five reference and candidate runs per mode with 400 synthetic processes, a visible controller in an offscreen parent for 20 seconds, then six seconds hidden and a return. It measures the test host and associated WebView2 processes. Summed working sets may double count shared pages. A GPU, service, live guest and other workloads can affect these results. Use `--summarize` to read existing measurements without opening a WebView.
 
 For an optional local benchmark, `build\widget.exe --bench-guest <distribution>` reads aggregate timings and payload sizes in five pairs. Use a disposable running guest with no manual hold. It never requests a start or release of a hold. The default suite uses synthetic Linux readings.
 

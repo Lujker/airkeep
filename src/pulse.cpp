@@ -2311,6 +2311,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0));
     if (!tray.hIcon) tray.hIcon=makeIcon();
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
+    desk::rescue::recover();
     prefs.read(hasController(),profile);
     selectMachine(stored(L"Distribution"));
     russian=setting(L"Russian",0)!=0;

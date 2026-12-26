@@ -5,7 +5,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     using namespace Microsoft::WRL;
     using dashboard::J;
     Apartment apartment;
-    if(benchMode<0&&!auxiliary){
+    if(benchMode==-1&&!auxiliary){
     auto module=LoadLibraryExW(L"build\\WslPulse.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
     assert(module);
     auto resource=[](HMODULE object,int id){
@@ -17,6 +17,12 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         return std::string(static_cast<const char*>(data),size);
     };
     for(int id=101;id<=113;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    // NavigateToString also needs room for the base64 data URI. Reserve
+    // headroom and fail in CI before hitting the runtime limit.
+    size_t entryBytes=512;
+    for(int id:{101,108,111,112})entryBytes+=resource(module,id).size();
+    std::cout<<"Dashboard entry budget "<<entryBytes<<" / 1450000 bytes"<<std::endl;
+    assert(entryBytes<=1450000);
     FreeLibrary(module);
     std::cout<<"The monitor and test host have identical resources."<<std::endl;
 
@@ -41,7 +47,10 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     auto testPath=std::filesystem::absolute(L"build/fixtures/PackagedWeb").wstring();
     auto attached=Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [&](HRESULT hr,ICoreWebView2Controller* ctrl)->HRESULT{
-            assert(SUCCEEDED(hr)&&ctrl&&SUCCEEDED(surface.attach(surface.window,ctrl)));return S_OK;
+            assert(SUCCEEDED(hr)&&ctrl);
+            auto result=surface.attach(surface.window,ctrl);
+            if(FAILED(result))std::cerr<<"Dashboard attach HRESULT "<<std::hex<<result<<std::dec<<std::endl;
+            assert(SUCCEEDED(result));return S_OK;
         });
     auto opened=Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
         [&](HRESULT hr,ICoreWebView2Environment* env)->HRESULT{
@@ -107,7 +116,10 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     if(benchMode>=0){
 #include "pace.cpp"
     }
-    assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof Terminal==='function')")==true);
+    assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof Terminal==='undefined')")==true);
+    surface.loadTerminal();
+    assert(pump([&]{return !surface.loadingTerminal;}));
+    assert(surface.loadedTerminal&&evaluate(LR"(typeof Terminal==='function'&&typeof FitAddon.FitAddon==='function')")==true);
     assert(evaluate(LR"((()=>{document.querySelector('[data-a="page:3"]').click();return true})())")==true);
     command("studioLoad");
     surface.send({{"studio",J::object()}});
@@ -209,6 +221,25 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         }
         std::cout<<"Dashboard memory target restored over three cycles without reloading the document."<<std::endl;
     }
+    const auto birth=surface.incarnation;
+    surface.message(surface.window,WM_APP+90,birth,COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE);
+    assert(surface.ready&&surface.retryButton);
+    auto alive=command("rendererAlive");surface.dispatch(alive);
+    assert(!surface.retryButton&&surface.ready);
+    surface.inbox.push_back({{"cmd","answer"},{"serial",17},{"yes",true}});
+    surface.message(surface.window,WM_APP+90,birth,COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED);
+    assert(!surface.ready&&surface.inbox.empty()&&surface.incarnation>birth);
+    command("ready");surface.ready=true;
+    surface.message(surface.window,WM_APP+90,birth,COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED);
+    assert(surface.ready&&surface.failures==1);
+    surface.send({{"init",J::object()},{"page",0},{"config",config}});
+    command("view");
+    assert(evaluate(LR"(document.querySelector('[data-nav="0"]').getAttribute('aria-current')==="page")")==true);
+    surface.failures=2;surface.lastFailure=GetTickCount64();
+    surface.retry(false);assert(!surface.web&&surface.retryButton);
+    surface.retry(true);assert(!surface.retryButton&&surface.failures==1);
+    command("ready");surface.ready=true;
+    std::cout<<"Dashboard recovery, responsive probe, no stale replay, bounded retries and manual retry passed."<<std::endl;
     // Hidden test parent. Stale generations must not install a dictionary.
     surface.invalidateFrames();
     surface.deliver(J{{"generation",0},{"iconKeys",J::array({4})}});

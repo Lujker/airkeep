@@ -87,6 +87,18 @@ struct Session {
 std::map<int,std::unique_ptr<Session>> sessions;
 bool active(){for(auto& it:sessions)if(!it.second->finished&&!it.second->stop)return true;return false;}
 void closeAll(){for(auto& it:sessions)it.second->stop=true;sessions.clear();}
+J reconnect(){
+    // Rebind existing ConPTY identifiers, without sending command text or
+    // opening another shell. Old terminal contents are intentionally not logged.
+    J result=J::array();
+    for(auto& [id,entry]:sessions){
+        auto& term=*entry;
+        term.waiting=term.announced=false;
+        if(!term.stop)result.push_back({{"id",id},{"machine",utf(term.machine)},{"shell",term.shell},{"folder",utf(term.folder)}});
+    }
+    if(!sessions.empty()&&window)SetTimer(window,timer,24,nullptr);
+    return result;
+}
 void pump(){
     for(auto it=sessions.begin();it!=sessions.end();){
         auto& term=*it->second;

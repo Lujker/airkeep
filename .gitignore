@@ -17,6 +17,7 @@
 !/src/peek.html
 !/tests/peek.js
 !/tests/inbox.js
+!/tests/shell.js
 !/tests/letterbox.js
 !/tests/windows-notices.js
 !/tests/studio.js

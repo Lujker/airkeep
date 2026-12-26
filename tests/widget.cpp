@@ -409,6 +409,7 @@ void adminRoundTrip(){
 #include "connection.cpp"
 #include "diagnostics.cpp"
 #include "lifecycle.cpp"
+#include "rescue.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
     HKEY testRoot{};
@@ -510,6 +511,7 @@ int isolatedMigration(bool pipe=false){
                 registerName(name);
                 auto location=LR"(C:\Sandbox\PulseSetupTest)";
                 assert(!RegSetValueExW(fixture,L"BasePath",0,REG_SZ,reinterpret_cast<const BYTE*>(location),DWORD(2*(wcslen(location)+1))));
+                rescueTests(name);
                 auto original=policy.encode();auto projected=desk::library::planOf(policy);
                 assert(desk::library::validPlan(projected)&&projected["plan"].size()==11&&Policy::read(name).encode()==original);
                 const auto originalLayout=desk::studio::layout();
@@ -1462,6 +1464,7 @@ int main(int argc,char** argv) {
     if(argc==3&&std::string(argv[1])=="--bench-guest")return guestReadingCheck(dashboard::wide(argv[2]));
     if(argc==3&&std::string(argv[1])=="--pace-test")return packagedDashboard(std::stoi(argv[2]));
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
+    if(argc==2&&std::string(argv[1])=="--recovery-test")return packagedDashboard(-2);
     if(argc==2&&std::string(argv[1])=="--peek-test")return packagedDashboard(-1,true);
     if(argc==2&&std::string(argv[1])=="--download-fixture"){
         char block[8192]{};DWORD written=0;

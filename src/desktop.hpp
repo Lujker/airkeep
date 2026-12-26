@@ -32,6 +32,18 @@ struct Surface {
         J packet;packet["metrics"]=std::move(data);
         if(postFrame(packet))knownIcons=std::move(keys);else invalidateFrames();
     }
+    static constexpr int retryId=4108,probeTimer=408;
+    HWND retryButton{};
+    DWORD incarnation{},probeId{},failures{};
+    ULONGLONG lastFailure{};
+    bool resumeNotice=false,deferFailure=false,loadingTerminal=false,loadedTerminal=false;
+    void loadTerminal(bool reconnect=false);
+    void detach();
+    void retry(bool manual);
+    void offerRetry(bool waiting);
+    void placeRetry();
+    void hideRetry();
+    bool connect();
     void economize(bool background);
     void shutdown();
     void bounds();
@@ -745,10 +757,13 @@ bool editProfile(const wstring& m,const J& j,Policy* candidate=nullptr,bool same
     if(stored(L"Runtime/"+m)!=source||!p.save())return false;
     rt.config=p;record(m,tr(L"Startup updated",L"Автозапуск обновлён"));return true;
 }
+namespace rescue {void expire(ULONGLONG);}
 void poll(){
     try{
         auto now=GetTickCount64();
         if(busy)return;
+        rescue::expire(now);
+        if(primary.deferFailure){primary.deferFailure=false;primary.retry(false);}
         if(!pending.is_null()&&now>=expires){
             pending=nullptr;challenge.clear();send({{"expiredPrompt",serial}});
         }
@@ -881,6 +896,7 @@ void editRules(const J& request,wstring* preview=nullptr){
     rules=list;initial=false;nextRule=0;record(L"Rules",tr(L"Saved",L"Сохранено"));
 }
 #include "studio.hpp"
+#include "rescue.hpp"
 void Surface::dispatch(const J& j){
     string type=j.at("cmd");auto m=wide(j.value("machine",""));
     if(type=="engaged"){
@@ -933,10 +949,25 @@ void Surface::dispatch(const J& j){
     }
     if(type=="ready"){
         ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
-        send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"recovery",rescue::state()},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        if(resumeNotice){
+            resumeNotice=false;
+            if(console::sessions.empty())send({{"rendererRestored",J::array()}});
+            else loadTerminal(true);
+        }
         mail::publish();if(!mail::pendingVisit.empty()){send({{"mailVisit",mail::pendingVisit}});mail::pendingVisit=nullptr;}modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
     if(!ready)return;
+    if(type=="rendererAlive"){if(retryButton&&j.at("id")==probeId)hideRetry();return;}
+    if(type=="recovery"){
+        try{rescue::handle(j);}
+        catch(const Prompt&){throw;}
+        catch(...){
+            rescue::stage={};
+            send({{"recovery",rescue::state()},{"recoveryError",true}});
+        }
+        return;
+    }
     if(type=="mail"){mail::handle(j);return;}
     if(type=="frame"){
         auto action=j.at("action").get<string>();
@@ -1024,6 +1055,7 @@ void Surface::dispatch(const J& j){
         }
         return;
     }
+    if(type=="terminalModule"){loadTerminal(!console::sessions.empty()&&!loadedTerminal);return;}
     if(type=="console"){console::handle(j);return;}
     if(type=="dragFile"){workspace::dragOut(m,wide(j.at("folder")));return;}
     if(type=="favorites"){
@@ -1237,13 +1269,92 @@ void Surface::dispatch(const J& j){
     sync();
 }
 void Surface::shutdown(){
-    mail::open=false;console::closeAll();connections::local::stop();connections::dock::cancel();
-    ready=false;
-    inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
+    mail::open=false;console::closeAll();detach();failures=0;resumeNotice=deferFailure=false;
     if(this==&primary&&!scmJob.valid()){scmImages={};nativeServices=nullptr;scmFull=true;}
-    if(controller)controller->Close();
-    web.Reset();controller.Reset();pending=nullptr;challenge.clear();accepted.clear();focus.clear();view=1;freeze=false;
+    focus.clear();view=1;freeze=false;
     if(window){auto hwnd=window;window=nullptr;DestroyWindow(hwnd);}
+}
+// Primary UI recovery never terminates Pulse, restarts an automation or replays
+// a WebMessage. An unresponsive renderer can recover by itself, so offer a
+// native inline control and dismiss it when the packaged document replies.
+void Surface::hideRetry(){
+    if(retryButton){DestroyWindow(retryButton);retryButton=nullptr;}
+    if(window)KillTimer(window,probeTimer);
+}
+void Surface::offerRetry(bool waiting){
+    if(!window||auxiliary)return;
+    const auto text=waiting?tr(L"Not responding · Reload interface (unsaved edits will be lost)",
+        L"Нет ответа · Перезагрузить интерфейс (несохранённые правки будут потеряны)"):
+        tr(L"Dashboard unavailable · Reload interface",L"Окно недоступно · Перезагрузить интерфейс");
+    if(!retryButton){
+        retryButton=CreateWindowExW(0,L"BUTTON",text,WS_CHILD|WS_TABSTOP|BS_PUSHBUTTON,
+            0,0,1,1,window,HMENU(INT_PTR(retryId)),GetModuleHandleW(nullptr),nullptr);
+        if(!retryButton)return;
+        SendMessageW(retryButton,WM_SETFONT,WPARAM(GetStockObject(DEFAULT_GUI_FONT)),0);
+    }
+    SetWindowTextW(retryButton,text);
+    if(waiting&&ready){
+        send({{"rendererPing",++probeId}});
+        SetTimer(window,probeTimer,3000,nullptr);
+    }else KillTimer(window,probeTimer);
+    placeRetry();
+}
+void Surface::placeRetry(){
+    if(!retryButton||!window)return;
+    RECT rc{};GetClientRect(window,&rc);
+    int h=MulDiv(36,GetDpiForWindow(window),96);
+    SetWindowPos(retryButton,HWND_TOP,4,4,std::max(1L,rc.right-8),std::min<LONG>(h,rc.bottom),
+        SWP_SHOWWINDOW|SWP_NOACTIVATE);
+}
+void Surface::detach(){
+    hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=false;
+    // Invalidate all queued commands, approvals and import tokens first.
+    inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
+    if(this==&primary){
+        mail::open=false;rescue::stage={};pending=nullptr;challenge.clear();accepted.clear();++serial;
+        connections::dock::cancel();connections::local::stop();
+        if(window)KillTimer(window,console::timer);
+    }
+    if(controller)controller->Close();
+    web.Reset();controller.Reset();
+}
+void Surface::retry(bool manual){
+    if(!window||auxiliary)return;
+    if(busy){deferFailure=true;return;}
+    auto now=GetTickCount64();
+    if(manual||now-lastFailure>90000)failures=0;
+    lastFailure=now;
+    targetPage=view;resumeNotice=true;
+    detach();
+    if(++failures>2||!connect())offerRetry(false);
+}
+// Load the two pinned, local terminal resources only on demand. No bytes from
+// the bridge, user commands or terminal output are evaluated as JavaScript.
+void Surface::loadTerminal(bool reconnect){
+    if(auxiliary||!web||!ready||loadingTerminal)return;
+    const auto birth=incarnation;
+    auto complete=[this,birth,reconnect](bool ok){
+        if(birth!=incarnation||!ready)return;
+        loadingTerminal=false;loadedTerminal=ok;
+        send({{"terminalAvailable",ok}});
+        if(ok&&reconnect)send({{"rendererRestored",console::reconnect()}});
+    };
+    if(loadedTerminal){complete(true);return;}
+    wstring script;
+    auto module=GetModuleHandleW(nullptr);
+    for(int id:{106,107}){
+        auto res=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);
+        auto p=res?LockResource(LoadResource(module,res)):nullptr;
+        if(!p){complete(false);return;}
+        script+=wide(string(static_cast<const char*>(p),SizeofResource(module,res)))+L"\n;\n";
+    }
+    script+=L"typeof window.Terminal==='function'&&typeof window.FitAddon?.FitAddon==='function'";
+    loadingTerminal=true;
+    if(FAILED(web->ExecuteScript(script.c_str(),Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+        [complete](HRESULT hr,LPCWSTR json)->HRESULT{
+            complete(SUCCEEDED(hr)&&json&&!wcscmp(json,L"true"));
+            return S_OK;
+        }).Get())))complete(false);
 }
 void Surface::economize(bool background){
     // Leave the renderer alive for terminal output, drafts and local prompts.
@@ -1260,7 +1371,7 @@ void Surface::bounds(){
     RECT r{};GetClientRect(window,&r);
     // Keep a client-coloured resize target outside the child WebView.
     if(!auxiliary&&!IsZoomed(window)&&r.right>8&&r.bottom>8)InflateRect(&r,-4,-4);
-    controller->put_Bounds(r);
+    controller->put_Bounds(r);placeRetry();
 }
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_NCCREATE)SetWindowLongPtrW(h,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
@@ -1310,7 +1421,15 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     }
     if(msg==WM_GETMINMAXINFO){reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={660,540};return 0;}
     if(msg==WM_SETFOCUS&&controller&&!connections::dock::active()){controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);return 0;}
-    if(msg==WM_TIMER&&wp==console::timer){console::pump();return 0;}
+    if(msg==WM_TIMER&&wp==console::timer){if(ready)console::pump();return 0;}
+    if(msg==WM_TIMER&&wp==probeTimer){if(retryButton&&ready)send({{"rendererPing",probeId}});return 0;}
+    if(msg==WM_COMMAND&&LOWORD(wp)==retryId&&retryButton&&reinterpret_cast<HWND>(lp)==retryButton){retry(true);return 0;}
+    if(msg==WM_APP+90){
+        if(wp!=incarnation||window!=h)return 0;
+        if(lp==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE)offerRetry(true);
+        else retry(false);
+        return 0;
+    }
     if(msg==WM_CLOSE){
         if(connections::dock::active()){
             connections::dock::cancel();ShowWindow(h,SW_HIDE);return 0;
@@ -1321,7 +1440,7 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         }
         shutdown();return 0;
     }
-    if(msg==WM_APP+88){failed=true;shutdown();MessageBoxW(nullptr,L"WebView2 initialization failed.",L"WSL Pulse",MB_ICONERROR);return 0;}
+    if(msg==WM_APP+88){if(wp==incarnation){failed=true;detach();offerRetry(false);}return 0;}
     if(msg==WM_APP+89){
         if(inbox.empty()||busy)return 0;
         auto request=std::move(inbox.front());inbox.pop_front();
@@ -1354,7 +1473,7 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     return DefWindowProcW(h,msg,wp,lp);
 }
 HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
-    controller=c;auto hr=c->get_CoreWebView2(&web);if(FAILED(hr))return hr;
+    controller=c;failed=false;auto hr=c->get_CoreWebView2(&web);if(FAILED(hr))return hr;
     ComPtr<ICoreWebView2Settings> settings;
     if(SUCCEEDED(web->get_Settings(&settings))){
         ComPtr<ICoreWebView2Settings9> frame;
@@ -1364,8 +1483,20 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
         settings->put_AreDefaultScriptDialogsEnabled(FALSE);
     }
     EventRegistrationToken t{};
+    const auto birth=incarnation;
+    web->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
+        [this,h,birth](ICoreWebView2* sender,ICoreWebView2ProcessFailedEventArgs* args)->HRESULT{
+            COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+            if(window!=h||incarnation!=birth||web.Get()!=sender||!args||FAILED(args->get_ProcessFailedKind(&kind)))return S_OK;
+            if(kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED||
+               kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED||
+               kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE)
+                PostMessageW(h,auxiliary?WM_APP+88:WM_APP+90,birth,kind);
+            return S_OK;
+        }).Get(),&t);
     if(FAILED(web->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
-        [this](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* a)->HRESULT{
+        [this,h,birth](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* a)->HRESULT{
+            if(h!=window||birth!=incarnation){a->put_Cancel(TRUE);return S_OK;}
             LPWSTR u{};a->get_Uri(&u);
 
             // NavigateToString bootstraps the packaged document using a data URI.
@@ -1379,7 +1510,8 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
     web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
         [](ICoreWebView2*,ICoreWebView2PermissionRequestedEventArgs* a)->HRESULT{return a->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);}).Get(),&t);
     if(FAILED(web->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
-        [this,h](ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs* args)->HRESULT{
+        [this,h,birth](ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* args)->HRESULT{
+            if(h!=window||birth!=incarnation||web.Get()!=sender)return S_OK;
             LPWSTR source{},raw{};args->get_Source(&source);
 
             if(h==window&&source&&!initialUrl.empty()&&(!wcscmp(source,L"about:blank")||initialUrl==source)&&
@@ -1426,7 +1558,7 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
         html.insert(at,L"<script>\n"+resourceText(112)+L"\n</script>");
         return web->NavigateToString(html.c_str());
     }
-    html.insert(at,L"<style>"+resourceText(108)+L"</style><script>\n"+resourceText(106)+L"\n"+resourceText(107)+L"\n</script>");
+    html.insert(at,L"<style>"+resourceText(108)+L"</style>");
     html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n</script>");
     return web->NavigateToString(html.c_str());
 }
@@ -1456,17 +1588,23 @@ bool Surface::show(int target){
     SetWindowPos(window,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER);
     if(pinned)SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     ShowWindow(window,SW_SHOW);SetForegroundWindow(window);
+    if(!connect())offerRetry(false);
+    return true;
+}
+bool Surface::connect(){
+    const auto birth=++incarnation;
     PWSTR folder{};
-    if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder))){shutdown();return false;}
+    if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))return false;
     wstring data=wstring(folder)+L"\\WSL Pulse\\WebView";
 #ifdef PULSE_TEST
     data+=L"-Test";
+    if(!persistView)data=std::filesystem::absolute(L"build/fixtures/PackagedWeb").wstring();
 #endif
     CoTaskMemFree(folder);
     auto hr=CreateCoreWebView2EnvironmentWithOptions(nullptr,data.c_str(),nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-        [this,h=window](HRESULT result,ICoreWebView2Environment* env)->HRESULT{
-            if(h!=window)return S_OK;
+        [this,h=window,birth](HRESULT result,ICoreWebView2Environment* env)->HRESULT{
+            if(h!=window||birth!=incarnation)return S_OK;
             webRuntime.clear();
             PWSTR version{};
             if(SUCCEEDED(result)&&env&&SUCCEEDED(env->get_BrowserVersionString(&version))&&version)
@@ -1474,14 +1612,15 @@ bool Surface::show(int target){
             CoTaskMemFree(version);
             if(FAILED(result)||!env||FAILED(env->CreateCoreWebView2Controller(h,
                 Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                [this,h](HRESULT status,ICoreWebView2Controller* c)->HRESULT{
-                    if(h==window&&(FAILED(status)||!c||FAILED(attach(h,c))))PostMessageW(h,WM_APP+88,0,0);
+                [this,h,birth](HRESULT status,ICoreWebView2Controller* c)->HRESULT{
+                    if(h==window&&birth==incarnation){
+                        if(FAILED(status)||!c||FAILED(attach(h,c)))PostMessageW(h,WM_APP+88,birth,0);
+                    }else if(c)c->Close();
                     return S_OK;
-                }).Get())))PostMessageW(h,WM_APP+88,0,0);
+                }).Get())))PostMessageW(h,WM_APP+88,birth,0);
             return S_OK;
         }).Get());
-    if(FAILED(hr)){shutdown();return false;}
-    return true;
+    return SUCCEEDED(hr);
 }
 bool show(int target){return primary.show(target);}
 void openMail(){
