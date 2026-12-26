@@ -61,7 +61,7 @@ function drawChrome(){
  '<div class="h push">'+cmd('page:feed',I('bell',17)+'<span>'+activityTitle()+'</span>'+countBadge(),'feedBtn '+chosen(S.screen,'feed'),activityTitle()+' · Alt+N')+'</div>'
  el('status').innerHTML=dot(nowRunning()?'green':'slate')+'<span>'+nowRunning()+' / '+S.guests.length+' WSL</span><span class="footSeparator">·</span><span class="footDetail">'+L('Demo data','Тестовые данные')+'</span>'+
  cmd('page:settings',I('sliders',13)+esc(profiles()[c.profile]),'link')+
- '<span class="push cut">'+(S.workDraft?L('Unsaved layout','Раскладка не сохранена'):S.stage==='trial'?L('Trial in progress','Пробный режим'):S.draft?L('Draft saved locally in the demo','Черновик сохранён в макете'):'')+'</span>'+
+ '<span class="push cut">'+(S.workDraft?L('Unsaved layout','Раскладка не сохранена'):trialActive()?L('Trial in progress','Пробный режим'):S.draft?L('Draft saved locally in the demo','Черновик сохранён в макете'):'')+'</span>'+
  '<span>'+I('clock',13)+'</span><span>2 '+L('s','с')+'</span>'+ib('hold',S.stopped?'play':'pause',S.stopped?L('Resume','Продолжить'):pauseLabel(),S.stopped?'on':'',13)
 }
 function countBadge(){
@@ -70,12 +70,14 @@ function countBadge(){
 const head=(k,actions='',d='')=>'<div class="pageHead"><div><h1>'+esc(k)+'</h1>'+(d?'<p>'+esc(d)+'</p>':'')+'</div><div class="h push wrap">'+actions+'</div></div>'
 function drawWindow(reset=false){
  const target=el('view'),key=S.screen,old=reset?0:target.scrollTop
+ const canvas=!reset&&key==='board'&&$('.canvas'),left=canvas?.scrollLeft,top=canvas?.scrollTop
  drawChrome()
  if(key!=='resources'&&S.extras){S.extras=null}
  const pages={home:overview,wsl:guestPage,resources:resourcePage,services:servicePage,startup:startupPage,board:boardPage,opt:diagnosis,settings:preferences,about:aboutPage,feed:feedPage}
  el('window').setAttribute('aria-label','WSL Pulse · '+pageName(key))
  target.innerHTML='<div class="page screen-'+key+'">'+pages[key]()+'</div>'
  target.scrollTop=old
+ if(canvas) $('.canvas')?.scrollTo(left,top)
  const table=el('processTable')
  if(table){table.scrollTop=S.procScroll||0;drawProcessRows()}
  if(el('serviceTable'))paintServiceList(true)

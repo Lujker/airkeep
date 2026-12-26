@@ -21,7 +21,7 @@ document.addEventListener('pointerdown',e=>{
  if(S.panel&&!bar&&!target.closest('#lab,#title,#nav'))dismiss()
  const node=target.closest('[data-node]')
  if(node&&e.button===0){
-  const area=node.parentElement.getBoundingClientRect(),data=S.graph.nodes.find(x=>x[0]===node.dataset.node)
+  const area=node.parentElement.getBoundingClientRect(),data=activeGraph().nodes.find(x=>x[0]===node.dataset.node)
   dragNode={pointer:e.pointerId,x:e.clientX,y:e.clientY,node,area,data,px:data[4],py:data[5],moving:false}
   node.setPointerCapture(e.pointerId)
  }
@@ -34,6 +34,12 @@ document.addEventListener('pointermove',e=>{
  d.data[4]=clamp(d.px+(e.clientX-d.x)*100/d.area.width,1,77)
  d.data[5]=clamp(d.py+(e.clientY-d.y)*100/d.area.height,1,80)
  d.node.style.left=d.data[4]+'%';d.node.style.top=d.data[5]+'%'
+ if(!d.raf)d.raf=requestAnimationFrame(()=>{
+  d.raf=0
+  if(dragNode!==d||!d.node.isConnected)return
+  const g=activeGraph()
+  d.node.parentElement.querySelector('svg').innerHTML=g.edges.map((e,i)=>graphEdge(g,e,i)).join('')
+ })
 })
 function finishNode(cancel=false){
  const d=dragNode
@@ -41,7 +47,7 @@ function finishNode(cancel=false){
  dragNode=null
  if(d.moving){
   if(cancel){d.data[4]=d.px;d.data[5]=d.py}
-  else S.node=d.data[0]
+  else{chooseOne(d.data[0]);S.graphDirty=true}
   lastDrag=performance.now();drawWindow()
  }
 }
@@ -50,7 +56,7 @@ document.addEventListener('pointercancel',()=>finishNode(true))
 document.addEventListener('click',e=>{
  if(lastDrag&&performance.now()-lastDrag<80)return
  const edge=e.target.closest('[data-edge]')
- if(edge){S.edge=+edge.dataset.edge;drawWindow();return}
+ if(edge){S.edge=+edge.dataset.edge;drawWindow();focusSoon(el('whenEdge'));return}
  const b=e.target.closest('[data-act]')
  if(b&&!b.disabled){hush();dispatchFrom(moduleAction(b,'left')||b.dataset.act,b,e)}
 })
@@ -70,9 +76,24 @@ function menuFor(target,x,y){
  return true
 }
 document.addEventListener('contextmenu',e=>{if(menuFor(e.target,e.clientX||null,e.clientY||null))e.preventDefault()})
-document.addEventListener('change',e=>{if(e.target.dataset.select)configureBinding(e.target);if(e.target.dataset.hour)adjustHour(e.target.dataset.hour,e.target.value)})
+document.addEventListener('change',e=>{if(e.target.id==='profileLayout')changeProfileLayout(e.target.value)
+ if(e.target.dataset.select)configureBinding(e.target);if(e.target.dataset.hour)adjustHour(e.target.dataset.hour,e.target.value)
+ if(['whenEdge','delayEdge'].includes(e.target.id)){
+  const edge=activeGraph().edges[S.edge]
+  if(!edge)return
+  if(e.target.id==='whenEdge')edge[2]=e.target.value
+  else edge[3]=clamp(Math.round(Number(e.target.value)||0),0,86400)
+  S.graphDirty=true
+  if(e.target.id==='delayEdge')e.target.value=String(edge[3])
+  const badge=$('.screen-board .pageHead .chip')
+  if(badge&&!S.draft)badge.textContent=L('Unsaved','Не сохранено')
+ }})
 document.addEventListener('input',e=>{
  const t=e.target
+ if(t.id==='delayEdge'&&t.value!==''&&Number.isFinite(t.valueAsNumber)){
+  const edge=activeGraph().edges[S.edge]
+  if(edge){edge[3]=clamp(Math.round(t.valueAsNumber),0,86400);S.graphDirty=true}
+ }
  if(t.id==='query'){
   S.query=t.value;S.hit=0;S.allApps=false;el('lookupNotice').hidden=true
   el('hits').innerHTML=results();el('hits').scrollTop=0;positionPopup()
@@ -110,7 +131,7 @@ function selectHit(next){
  n.scrollIntoView({block:'nearest',behavior:'instant'})
 }
 document.addEventListener('keydown',e=>{
- const k=e.key,id=e.target.id,typing=e.target.matches('input,textarea,[contenteditable]')
+ const k=e.key,id=e.target.id,typing=e.target.matches('input,textarea,select,[contenteditable]')
  if(e.isComposing)return
  if(k==='Escape'){
   if(dragNode)finishNode(true)
@@ -143,6 +164,9 @@ document.addEventListener('keydown',e=>{
   else if(e.target===focusables[0]&&e.shiftKey)focusables.at(-1).focus()
   else return
  }else if(typing)return
+ else if(S.screen==='board'&&!S.panel&&!S.min&&(e.target===document.body||e.target.closest('.boardWrap'))&&['Delete','Backspace'].includes(k))graphAction('eraseNode')
+ else if(S.screen==='board'&&!S.panel&&!S.min&&e.ctrlKey&&e.code==='KeyG')graphAction('wrapGraph')
+ else if(e.target.dataset.edge&&['Enter',' '].includes(k)){S.edge=+e.target.dataset.edge;drawWindow();focusSoon(el('whenEdge'))}
  else if(e.target.closest('#serviceTable')&&['ArrowUp','ArrowDown'].includes(k)){
   const rows=serviceList(),at=rows.findIndex(x=>x.k===e.target.dataset.act)
   const target=clamp(at+(k==='ArrowDown'?1:-1),0,rows.length-1)

@@ -24,6 +24,7 @@
 !/tests/desktop-sources.js
 !/tests/desktop-builder.js
 !/tests/desktop-agents.js
+!/tests/desktop-modes.js
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
@@ -42,9 +43,12 @@
 !/labs/pulse-desktop/surfaces.js
 !/labs/pulse-desktop/guest-model.js
 !/labs/pulse-desktop/sources.js
+!/labs/pulse-desktop/drafts.js
+!/labs/pulse-desktop/graph.js
 !/labs/pulse-desktop/workspace.js
 !/labs/pulse-desktop/activity-controls.js
 !/labs/pulse-desktop/activities.js
+!/labs/pulse-desktop/context.js
 !/labs/pulse-desktop/builder.js
 !/labs/pulse-desktop/customize.js
 !/labs/pulse-desktop/choices.js

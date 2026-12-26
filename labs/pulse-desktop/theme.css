@@ -670,3 +670,25 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
 .setPeriod input{background:var(--soft);border:1px solid var(--stroke);border-radius:8px;padding:4px 7px}
 .eventDetail h2{overflow-wrap:anywhere}
 #floater .activityCounts .chip{font-size:11px}
+
+.wireHit{fill:none;stroke:transparent;stroke-width:16;cursor:pointer;pointer-events:stroke}
+.wireHit:focus-visible{stroke:var(--fill);outline:none}
+.boardSheet g:has(.wireHit:hover) .wire,.boardSheet g:has(.wireHit:focus-visible) .wire{stroke:var(--accent);stroke-width:3}
+.boardWrap .fieldLabel select,.boardWrap .fieldLabel input,.profileLink select{display:block;width:100%;padding:7px 8px;background:var(--base);border:1px solid var(--stroke);border-radius:8px}
+.boardWrap .fieldLabel{font-size:12px;color:var(--sub)}
+.boardWrap .fieldLabel input,.boardWrap .fieldLabel select{font-size:13px;color:var(--fg)}
+.boardWrap .btn{font-size:12px;padding:5px 8px}
+.node.attaching{border-style:dashed}
+.boardWrap .card{min-height:320px}
+.boardSheet>.node{min-height:16%}
+.boardSheet .node .label strong{font-size:12px}
+.subGraph{flex-wrap:wrap}
+@media(max-width:920px){.boardWrap .card{min-height:0}}
+
+.switch.on:hover:not(:disabled){background:color-mix(in srgb,var(--accent),var(--ink) 9%)}
+@media(min-width:921px){
+ .boardWrap{height:clamp(345px,calc(100dvh - 337px),644px)}
+ .boardWrap .card{overflow:auto;scrollbar-gutter:stable}
+ .boardWrap .card>*{flex-shrink:0}
+ .boardWrap .canvas{min-height:0}
+}

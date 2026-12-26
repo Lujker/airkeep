@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'..'),from=path.join(root,'labs/pulse-desktop'
 fs.mkdirSync(out,{recursive:true})
 const read=file=>fs.readFileSync(path.join(from,file),'utf8')
 let source=read('page.html')
-for(const module of ['theme.css','panel-plan.js','activity-model.js','model.js','objects.js','window-model.js','lookup.js','view.js','devices.js','surfaces.js','guest-model.js','sources.js','workspace.js','activity-controls.js','activities.js','builder.js','customize.js','choices.js','events.js']){
+for(const module of ['theme.css','panel-plan.js','activity-model.js','model.js','objects.js','window-model.js','lookup.js','view.js','devices.js','surfaces.js','guest-model.js','sources.js','drafts.js','graph.js','workspace.js','activity-controls.js','activities.js','context.js','builder.js','customize.js','choices.js','events.js']){
  const content=read(module)
  if(/<\/(script|style)>/i.test(content))throw new Error('Unexpected raw closing tag')
  source=source.replace(module.endsWith('.css')?'/* INCLUDE '+module+' */':'// INCLUDE '+module,()=>content)

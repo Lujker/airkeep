@@ -130,30 +130,3 @@ function guestContent(g){
  if(S.sub==='packages')return titleBar(L('Packages','Пакеты'))+['nginx','bash','systemd'].map((p,i)=>row('mimic:package',I('cube'),p,'apt · amd64',['1.26','5.2','255'][i])).join('')
  return titleBar(L('Journal','Журнал'))+note('14:32 · systemd · '+L('Started','Запущено')+' nginx')+note('14:28 · '+g.name+' · '+L('Ready','Готово'))
 }
-// The board is an independent visual draft. Never feed sample objects to a runtime.
-const makeNodes=()=>[['windows','start','Windows','sky',3,29],['wsl','ubuntu','Ubuntu-24.04','coral',37,12],['work','braces','Build','violet',68,35],['pulse','pulse','Pulse','sky',30,66]]
-function boardPage(){
- if(!S.graph)S.graph={nodes:makeNodes(),edges:[['windows','wsl'],['windows','pulse'],['wsl','work'],['pulse','work']],and:true}
- const g=S.graph,cur=g.nodes.find(n=>n[0]===S.node)||g.nodes[0]
- const lines=g.edges.map(([a,b],i)=>{
-  const o=g.nodes.find(n=>n[0]===a),t=g.nodes.find(n=>n[0]===b)
-  if(!o||!t)return ''
-  const x=o[4]+11,y=o[5]+8,u=t[4]+11,v=t[5]+8
-  return '<path class="wire '+(S.edge===i?'focus':'')+'" data-edge="'+i+'" d="M'+x+' '+y+' C'+(x+26)+' '+y+' '+(u-26)+' '+v+' '+u+' '+v+'" vector-effect="non-scaling-stroke" />'
- }).join('')
- const nodes=g.nodes.map(([k,i,t,c,x,y])=>cmd('node:'+k,'<div class="h">'+glyph(i,c,25)+label(t,k==='windows'?L('Sign-in','Вход'):k==='work'?(g.and?'AND':'OR'):L('On success','При успехе'))+'</div>'+
-   (S.fold===k?'<div class="subGraph"><span>'+I('play',13)+'</span>'+I('right',13)+'<span>'+I('services',13)+'</span>'+I('right',13)+'<span>'+I('ok',13)+'</span></div>':'')+'<i class="socket"></i>',
-   'node '+c+' '+(cur?.[0]===k?'focus':''),t,'data-node="'+k+'" style="left:'+x+'%;top:'+y+'%"')).join('')
- return head(pageName('board'),pill(S.draft?L('Draft · disabled','Черновик · выкл.'):L('Sample graph','Пример графа'),'violet')+
-   ib('zoom:-1','min',L('Zoom out','Уменьшить'))+'<small>'+S.boardZoom+'%</small>'+ib('zoom:1','plus',L('Zoom in','Увеличить'))+
-   btn('revertGraph',L('Revert','Откатить'),'back')+btn('applyGraph',L('Apply to demo','Применить в макете'),'ok','primary'))+
- '<div class="boardWrap"><div class="canvas"><div class="boardSheet" style="width:'+S.boardZoom+'%;height:'+S.boardZoom+'%"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'+lines+'</svg>'+nodes+'</div></div>'+
- '<div class="card v">'+titleBar(L('Properties','Свойства'))+(cur?'<h2>'+esc(cur[2])+'</h2>'+
- (S.edge!=null?'<small>'+L('Connection','Связь')+' '+(S.edge+1)+'</small>':'')+
- '<small>'+L('Incoming connections','Входящие связи')+'</small>'+split('and',['AND','OR'],g.and?0:1)+
- btn('fold:'+cur[0],S.fold===cur[0]?L('Collapse','Свернуть'):L('Expand','Раскрыть'),'stack')+
- btn('attach:'+cur[0],S.attaching?L('Select a target','Выберите цель'):L('Connect','Соединить'),'right')+
- (cur[0]==='windows'?'<div class="actions">'+btn('page:services',pageName('services'),'services','link')+btn('page:startup',pageName('startup'),'startup','link')+'</div>':''):'')+
- '<hr>'+titleBar(L('Library','Библиотека'))+btn('addNode:ram',L('Memory','Память'),'ram')+btn('addNode:bell',L('Notify','Уведомить'),'bell')+
- (S.draft?'<small>'+L('From diagnostics. No commands will run.','Из диагностики. Ничего не запускается.')+'</small>':'')+'</div></div>'
-}

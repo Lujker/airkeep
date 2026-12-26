@@ -86,9 +86,9 @@ function settingsTray(){
  row('origin',I('desk'),L('Use the Windows taskbar','Вернуть панель Windows'),L('Other icons stay available in Windows','Другие значки остаются в Windows'))
 }
 function profilePanel(){
- return popHeading(L('Visual profile','Профиль оформления'))+profiles().map((t,i)=>row('profile:'+i,I(['desk','braces','media','shield','min'][i]),t,
- [L('Standard layout','Основная раскладка'),L('More windows and WSL','Больше окон и WSL'),L('Compact, quiet','Компактный, тихий режим'),L('Private details hidden','Без личных данных'),L('Fewer metrics','Меньше графиков')][i],i===cfg().profile?I('ok'):'' )).join('')+
- '<hr><p>'+L('Changes the layout only. No programs or distributions are started.','Меняет оформление. Программы и дистрибутивы не запускаются.')+'</p>'
+ return popHeading(L('Visual profile','Профиль оформления'))+note(modeName())+profiles().map((t,i)=>row('profile:'+i,I(['desk','braces','media','shield','min','clock'][i]),t,
+ [L('Standard layout','Основная раскладка'),L('More windows and WSL','Больше окон и WSL'),L('Compact, quiet','Компактный, тихий режим'),L('Private details hidden','Без личных данных'),L('Fewer metrics','Меньше графиков'),L('Focus on work','Без отвлечений')][i],i===cfg().profile?I('ok'):'' )).join('')+
+ (ruleData().reason!=='base'?btn('restoreProfile',L('Restore previous layout','Вернуть прежнюю раскладку'),'back','link'):'')+'<hr><p>'+L('Changes the layout only. No programs or distributions are started.','Меняет оформление. Программы и дистрибутивы не запускаются.')+'</p>'
 }
 function helpPanel(){
  const routes=[

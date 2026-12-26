@@ -4,7 +4,7 @@ const unreadLabel=()=>L('Unread','Непрочитанные')
 const answeredLabel=()=>L('Answered','Есть ответ')
 const allLabel=()=>L('All','Все')
 const replyLabel=()=>L('Reply','Ответить')
-const trialClock=()=>S.stage==='trial'?'00:'+String(S.left??30).padStart(2,'0'):''
+const trialClock=()=>trialActive()?'00:'+String(S.left??30).padStart(2,'0'):''
 const eventSource=e=>e.ownerLabel|| (e.src==='agent'?L('Agent','Агент')+(e.id==='ask'?' A':' B'):e.src==='wsl'?'WSL':'Pulse')
 function feedFilter(){
  return split('category',[allLabel(),unreadLabel(),L('Agents','Агенты'),L('Later','Позже')],['all','unread','agent','later'].indexOf(S.feed))
@@ -86,12 +86,12 @@ const scopes=()=>[
  {title:'WSL Pulse',n:'1.1%',k:'pulse',c:'sky',desc:L('CPU · balanced','CPU · баланс'),what:L('Sampling every 2 seconds. Try less frequent scans.','Опрос раз в 2 секунды. Можно увеличить интервал.'),a:1.1,b:.6,unit:'%',test:L('Try economy mode','Попробовать экономный режим')}]
 function diagnosis(){
  const index=S.scope??1,d=scopes()[index],phase=stages.indexOf(S.stage)
- const full=phase>=2,trial=phase===1
+ const full=phase>=2,trial=trialActive(),failed=S.stage==='failed'
  const detail=full?'<div class="bars">'+[L('Before','До'),L('After','После')].map((t,i)=>'<div class="h"><small>'+t+'</small>'+progress(100*(i?d.b:d.a)/d.a,i?'green':'violet')+'<b>'+units(i?d.b:d.a,d.unit)+'</b></div>').join('')+'</div>'+
   note(L('Illustrative numbers. Other load can affect the result.','Числа для примера. На результат влияют и другие процессы.')):
   '<div class="plot '+d.c+'">'+chart(index)+'</div><div class="timeLabels"><small>14:27</small><small>14:32</small></div>'
- const action=phase===0?btn('trial',L('Run a trial · 30 s','Проба на 30 с'),'play','primary'):
- trial?btn('compare',L('Compare now','Сравнить сейчас'),'resources','primary')+btn('rollback',L('Roll back','Откатить'),'back'):
+ const action=failed?btn('trial',L('Retry','Повторить'),'back','primary'):phase===0?btn('trial',L('Run a trial · 30 s','Проба на 30 с'),'play','primary'):
+ phase===1?btn('compare',L('Compare now','Сравнить сейчас'),'resources','primary')+btn('rollback',L('Roll back','Откатить'),'back'):
  phase===2?btn('rollback',L('Roll back','Откатить'),'back','primary'):
  btn('history',L('View history','В историю'),'clock','primary')+btn('newTrial',L('Repeat','Повторить'),'back')
  return head(pageName('opt'),btn('page:timeline',L('History','История'),'clock'))+
@@ -102,8 +102,10 @@ function diagnosis(){
  '<div class="actions">'+btn('originObject:'+index,L('View source','К источнику'),'right','link')+'</div></div>'+
  '<div class="card v">'+titleBar(L('Proposed action','Предлагаемое действие'),trial?'<span class="chip amber" id="trialTime">'+trialClock()+'</span>':phase===3?pill(L('Reverted','Отменено'),'green'):'')+
  '<h2>'+d.test+'</h2><p>'+L('In this demo, a trial ends automatically or when you roll it back. No live processes are affected.','Проба в макете закончится по таймеру или после отката. На настоящие процессы она не влияет.')+'</p>'+
- (S.empty?'':('<div class="actions">'+action+'</div>'))+
- '<hr>'+btn('draft',L('Create disabled draft','Создать выключенный черновик'),'board')+'</div></div>'+
- (S.stage!=='alert'?'<div class="card">'+titleBar(L('Test timeline','Ход проверки'))+'<div class="actions">'+
+ (failed?note(L('The sample target has closed. No changes were made.','Тестовое приложение закрыто. Настройки остались прежними.')):'')+
+  (S.empty&&!trial?'':('<div class="actions">'+action+'</div>'))+
+ (!trial&&!S.empty?'<hr>'+btn('draft',S.draft?L('Open disabled draft','Открыть черновик'):L('Create disabled draft','Создать выключенный черновик'),'board')+
+  '<div class="setting">'+label(L('Simulate failure','Имитировать ошибку'),L('Once on the next trial','При следующей пробе'))+toggle('failSample',!!S.failSample,L('Simulate failure','Имитировать ошибку'))+'</div>':'')+'</div></div>'+
+ (phase>0?'<div class="card">'+titleBar(L('Test timeline','Ход проверки'))+'<div class="actions">'+
  stages.slice(0,phase+1).map((_,i)=>pill([L('Cause','Причина'),L('Trial','Проба'),L('Comparison','Сравнение'),L('Rollback','Откат')][i],i===phase?'green':'sky')).join(I('right',14))+'</div></div>':'')
 }

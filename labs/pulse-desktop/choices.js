@@ -205,25 +205,37 @@ function sendReply(v){
  S.floating=S.panel==='visits'?e.id:null
  drawUI()
 }
+const trialActive=()=>S.stage==='trial'||S.stage==='compared'
 function stopTrial(){
+ if(!trialActive())return
  clearInterval(simulationTimer)
+ S.trialDuration=clamp(Math.round((Date.now()-S.trialStart)/1000),0,30)
+ S.lastScope=S.scope??1
  S.stage='restored';S.left=0
  const warning=itemById('ram')
- if(warning)warning.unread=false
+ if(warning&&S.lastScope===1)warning.unread=false
  newStatus('rollback')
  drawUI()
 }
+function checkTrial(){
+ if(!trialActive())return
+ S.left=clamp(Math.ceil((S.trialStart+30000-Date.now())/1000),0,30)
+ if(!S.left)return stopTrial()
+ const n=el('trialTime')
+ if(n)n.textContent=trialClock()
+}
 function beginTrial(){
+ if(S.empty||trialActive())return
  clearInterval(simulationTimer)
- S.stage='trial';S.left=30
- simulationTimer=setInterval(()=>{
-   S.left--
-   if(S.left<=0)return stopTrial()
-   const n=el('trialTime')
-   if(n)n.textContent=trialClock()
- },1000)
+ if(S.failSample){
+  S.stage='failed';S.failSample=false
+ }else{
+  S.stage='trial';S.trialStart=Date.now();S.left=30
+  simulationTimer=setInterval(checkTrial,1000)
+ }
  drawWindow();drawChrome()
 }
+document.addEventListener('visibilitychange',checkTrial)
 function beginInstall(){
  if(S.installing||validateGuest(guestInstallationName()))return
  const planned=guestInstallationName()
@@ -255,7 +267,11 @@ function toggleForm(k){
  if(!Object.hasOwn(switchNames(),k))return
  const c=layoutChange()
  c[k]=!c[k]
- if(k==='privacy'&&c.profile===3&&!c[k])c.profile=0
+ if(k==='privacy'&&c.profile===3&&!c[k]){
+  // Removing the privacy override must not silently escape a presentation.
+  if(ruleData().enabled&&ruleData().observed===3||S.workDraft)c.privacy=true
+  else selectVisualProfile(0)
+ }
 }
 function moved(arr,from,to){
  if(from<0||to<0||to>=arr.length||to===from)return arr
@@ -270,16 +286,6 @@ function modMove(k,by=0,target=''){
  const other=target||room[room.indexOf(k)+by]
  if(room.includes(k)&&room.includes(other))S.workDraft.modules=moved(arr,arr.indexOf(k),arr.indexOf(other))
 }
-function setProfile(i){
- const c=layoutChange()
- const base=S.manual||{layout:c.layout,crowd:c.crowd,quiet:c.quiet,privacy:c.privacy}
- S.manual=i?base:null
- Object.assign(c,base,{profile:i})
- if(i===1)c.crowd=true
- if(i===2){c.layout='Minimal';c.quiet=true}
- if(i===3){c.privacy=true;c.quiet=true}
- if(i===4)c.layout='Minimal'
-}
 function prepareRedraw(){
  clearHover()
  if(privacy()){el('toast').className='';el('toast').textContent=''}
@@ -291,6 +297,7 @@ function dispatch(act,source=null,ev=null){
  const wasMenu=S.panel==='context'
  if(wasMenu)dismiss()
  else S.menuTarget=null
+ if(S.screen==='board'&&['node','and','fold','enterGroup','parentGroup','attach','addNode','zoom','clearPick','wrapGraph','unpack','eraseNode','applyGraph','revertGraph','previousGraph'].includes(k))return graphAction(k,v,source,ev)
  if(k==='hit')return visitHit(a)
  if(k==='project'){const tabs=pathsFor(v);tabs.list[tabs.selected]='/home/demo/projects';S.dir={...S.dir,[v]:tabs.list[tabs.selected]};return openGuest(v,'files')}
  if(k==='incoming')return incoming(v)
@@ -300,7 +307,7 @@ function dispatch(act,source=null,ev=null){
  if(k==='return')return previousPage()
  if(k==='mimic'&&v!=='data')return announce(L('Preview only · no changes','Только пример · без изменений'))
  if(k==='reset'){
-  dismiss();clearInterval(simulationTimer);clearInterval(installTimer);clearTimeout(toastId)
+  dismiss();clearTimeout(contextTimer);clearInterval(simulationTimer);clearInterval(installTimer);clearTimeout(toastId)
   el('toast').className='';S=blank();prepareRedraw();return drawUI(true)
  }
  if(k==='origin'){dismiss();S.original=!S.original;S.active='pulse'}
@@ -324,7 +331,8 @@ function dispatch(act,source=null,ev=null){
  else if(k==='devices'){S.device=v;return popup('devices',source)}
  else if(k==='device')return selectDevice(a)
  else if(k==='keys')c.keys=c.keys==='ENG'?'РУС':'ENG'
- else if(k==='profile'){setProfile(a);dismiss()}
+ else if(k==='profile'){selectVisualProfile(a);dismiss()}
+ else if(['autoContext','context','editProfile','restoreProfile','saveCustom','dropCustom','dropCancel','replaceCustom'].includes(k))contextChoice(k,v,a)
  else if(planControl(k,v,a)){}
  else if(k==='pref'){S.prefsSearch='';S.prefsTab=v;el('view').scrollTop=0}
  else if(k==='updateExample'){
@@ -398,6 +406,7 @@ function dispatch(act,source=null,ev=null){
   S.held=[];S.selected=null;S.ending=null
  }
  else if(!detailCommand(k,v,w,a,c,source))return
+ if((k==='saveLayout'||k==='revertLayout')&&S.profileRules?.enabled&&S.profileRules.manual==null)showContext(S.profileRules.observed)
  prepareRedraw();drawUI()
  if(k==='allApps'||k==='clearQuery')focusSoon(el('query'))
 }
@@ -479,37 +488,18 @@ function detailCommand(k,v,w,a,c,source){
  }
  else if(k==='fail')newStatus('service')
  else if(k==='history'){S.timeId='rollback';return page('timeline')}
- else if(k==='explain'){if(!['trial','compared'].includes(S.stage))S.scope=1;return page('opt')}
+ else if(k==='explain'){if(!trialActive()&&S.scope!==1){S.stage='alert';S.scope=1};return page('opt')}
  else if(k==='originObject')return a===1?openGuest('ubuntu'):page(a===0?'resources':'settings')
  else if(k==='scope'){
   if(S.stage==='trial'||S.stage==='compared')return announce(L('Roll back first','Сначала выполните откат'))
   S.scope=a;S.stage='alert'
  }
  else if(k==='trial')return beginTrial()
- else if(k==='compare'){S.stage='compared';clearInterval(simulationTimer)}
+ else if(k==='compare'&&S.stage==='trial')S.stage='compared'
+ else if(k==='failSample'&&!trialActive())S.failSample=!S.failSample
  else if(k==='rollback')return stopTrial()
- else if(k==='newTrial'){S.stage='alert'}
- else if(k==='draft'){
-  S.draft=true;S.graph={nodes:makeNodes().slice(1),edges:[['wsl','work'],['work','pulse']],and:true}
-  S.node='work';S.graph.nodes[1][2]=L('Trial','Проба');S.graph.nodes[0][2]=scopes()[S.scope??1].title
-  S.savedGraph=structuredClone(S.graph)
-  return page('board')
- }
- else if(k==='node'){
-  if(S.attaching&&S.attaching!==v&&!S.graph.edges.some(x=>x[0]===S.attaching&&x[1]===v))S.graph.edges.push([S.attaching,v])
-  S.node=v;S.attaching=null;S.edge=null
- }
- else if(k==='and')S.graph.and=!a
- else if(k==='fold')S.fold=S.fold===v?'':v
- else if(k==='attach')S.attaching=S.attaching===v?'':v
- else if(k==='addNode'){
-  const id='n'+(++S.clock)
-  S.graph.nodes.push([id,v,v==='ram'?L('Memory','Память'):L('Notify','Уведомить'),'green',60+S.clock%3*3,67+S.clock%3*3])
-  S.node=id
- }
- else if(k==='zoom')S.boardZoom=clamp(S.boardZoom+10*a,80,170)
- else if(k==='applyGraph'){S.savedGraph=structuredClone(S.graph);announce(L('Saved in this demo','Сохранено в макете'))}
- else if(k==='revertGraph'){S.graph=S.savedGraph?structuredClone(S.savedGraph):null;S.node=null;S.edge=null;S.attaching=null}
+ else if(k==='newTrial'&&!trialActive()){S.stage='alert'}
+ else if(k==='draft'&&!S.empty&&!trialActive())return beginDraft()
  else return false
  return true
 }

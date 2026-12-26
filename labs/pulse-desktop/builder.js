@@ -132,7 +132,7 @@ function panelBuilder(){
    '<div class="h wrap">'+btn('pop:profiles',profiles()[c.profile],'point')+btn('pop:visits',activityTitle(),'bell')+
    btn('resetLayout',L('Reset layout','Сбросить раскладку'),'back','push link')+'</div>'+
    (S.workDraft?note(L('Apply or discard this preview before switching displays.','Примените или отмените изменения перед сменой экрана.')):'')+'</div>'+
-   '<div class="card panelControls">'+renderPanelGroup()+'</div>'
+   '<div class="card panelControls">'+renderPanelGroup()+'</div>'+contextPanel()
 }
 function configureBinding(n){
  const [kind,role,action]=n.dataset.select.split(':')

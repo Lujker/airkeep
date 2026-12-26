@@ -12,7 +12,7 @@ const names=()=>[L('Overview','Обзор'),'WSL',L('Resources','Ресурсы'
 const pageName=k=>names()[ids.indexOf(k)]||'WSL Pulse'
 const baseApps=['files','terminal','editor','browser','pulse']
 const paths=['overview','warm','pine']
-const profiles=()=>[L('Work','Работа'),L('Development','Разработка'),L('Gaming','Игра'),L('Presentation','Презентация'),L('Compact','Компактный')]
+const profiles=()=>[L('Default','Обычный'),L('Development','Разработка'),L('Gaming','Игра'),L('Presentation','Презентация'),L('Compact','Компактный'),L('Work','Работа')]
 const layouts=['Islands','Classic','Minimal']
 const initPanel=()=>({...PanelPlan.shape(),layout:'Islands',theme:'dark',glass:true,motion:true,high:false,zoom:true,top:false,wall:0,volume:54,bright:86,
  sound:true,wifi:true,bluetooth:true,eco:false,quiet:false,rate:false,crowd:false,privacy:false,profile:0,keys:'ENG',radius:22,
@@ -56,7 +56,7 @@ const blank=()=>({
 })
 let S=blank()
 const cfg=()=>S.workDraft||S.cfg
-const privacy=()=>cfg().privacy||cfg().profile===3
+const privacy=()=>cfg().privacy||cfg().profile===3||S.profileRules?.enabled&&S.profileRules?.observed===3||false
 const nightly=()=>cfg().theme==='dark'||cfg().theme==='auto'&&matchMedia('(prefers-color-scheme:dark)').matches
 const masked=()=>L('Private content','Содержимое скрыто')
 const itemById=id=>S.events.find(x=>x.id===id)
@@ -65,7 +65,7 @@ const activityTitle=()=>L('Activity','Активность')
 function eventText(e){
  if(privacy())return [masked(),L('Reveal in privacy settings','Измените режим приватности')]
  if(e.mailId)return [e.title,e.description]
- const done=S.stage==='restored'
+ const done=S.stage==='restored'&&S.lastScope===1
  switch(e.id){
    case 'ask':return [e.answer?L('Answer sent to agent','Ответ передан агенту'):L('Review the build?','Проверить сборку?'),
       e.answer||L('Agent A · Run the full test suite before packaging?','Агент A · Прогнать все тесты перед упаковкой?')]
@@ -73,7 +73,7 @@ function eventText(e){
        done?L('Previous settings restored','Возвращены прежние настройки'):L('Ubuntu-24.04 · +820 MB in 5 minutes','Ubuntu-24.04 · +820 МБ за 5 минут')]
    case 'build':return [e.progress===100?L('Checks complete','Проверки завершены'):L('Building the preview','Сборка preview'),
        L('Agent B · Desktop project','Агент B · Проект Desktop')+' · '+e.progress+'%']
-   case 'rollback':return [L('Previous settings restored','Настройки восстановлены'),L('Trial ended · 30 seconds','Проба завершена · 30 секунд')]
+   case 'rollback':return [L('Previous settings restored','Настройки восстановлены'),scopes()[S.lastScope??1].title+' · '+(S.trialDuration??0)+L(' s',' с')]
    case 'service':return [L('WSL service stopped','Остановлена служба WSL'),'Ubuntu-24.04 · nginx']
    default:return [L('Distribution ready','Дистрибутив готов'),L('Ubuntu-24.04 · 42 services','Ubuntu-24.04 · 42 службы')]
  }
