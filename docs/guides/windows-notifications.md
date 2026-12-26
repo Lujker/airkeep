@@ -20,7 +20,7 @@ The installed and portable editions ship **without** a Windows listener. There i
 | --- | --- | --- |
 | Windows 10, unpackaged desktop process | Pulse events only | Local read-only probe found the listener API, no package identity and denied access. No messages queried. |
 | Windows 10 or 11, Inno Setup or portable | Pulse events only | Neither packaging recipe registers a listener capability. The exact installed/portable combinations still need separate OS tests. |
-| Windows 10 or 11, dedicated signed component | Proposed opt-in | UI simulation only. Requires package registration, capability validation, user consent and testing on each OS. |
+| Windows 10 or 11, dedicated signed component | Proposed opt-in | The isolated lab compiles and packages an unsigned AppContainer. Signing, registration, permission dialogs and live tests on both systems remain pending. |
 
 Microsoft documents a [package manifest capability and explicit consent](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener). The consent is broad. Filtering by application happens **after** Windows grants access. A signed [package with external location](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps) is one option to evaluate. Package identity by itself does not establish permission. A separate component would isolate this feature from the service, main feed and MCP.
 
@@ -29,5 +29,7 @@ A lab implementation should check the access state before each read, reconcile a
 ## Reproducing the lab
 
 From a Visual Studio developer shell, build `tests/notification-access.cpp` as a C++20 console program. Run it in the target packaging context. It checks API support and access status without a permission dialog. Run `node tests/windows-notices.js` in the UI test environment to create `build/labs/Windows-notifications.html` and exercise a synthetic snapshot offline. This test never contacts Windows or saves message text.
+
+The separate [notification experiment](../../labs/notification-lab/README.md) has a second fixture. Run `labs\notification-lab\build-lab.cmd` to exercise consent and snapshot handling on synthetic IDs and validate an unsigned package without installing or starting the reader. The package has one notification capability and no network or background extensions. The installer and portable ZIP do not include it.
 
 Before offering the integration, test the packaged component with disposable notifications on Windows 10 and 11. Include first-run denial, revocation, dismissal, lock/unlock, missed events, duplicate IDs, missing text, disabled banners and restart. Compare CPU, private memory and wakeups with the component disabled. Synthetic reconciliation timings exclude the real listener, process startup and rendering. There is no listener process or recurring OS notification scan in this build.

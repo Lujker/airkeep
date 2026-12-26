@@ -38,6 +38,14 @@
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
+!/labs/notification-lab/
+!/labs/notification-lab/AppxManifest.xml
+!/labs/notification-lab/notice-state.hpp
+!/labs/notification-lab/notice-test.cpp
+!/labs/notification-lab/notice.cpp
+!/labs/notification-lab/build-lab.cmd
+!/labs/notification-lab/package.ps1
+!/labs/notification-lab/README.md
 !/labs/pulse-desktop/
 !/labs/pulse-desktop/page.html
 !/labs/pulse-desktop/theme.css
