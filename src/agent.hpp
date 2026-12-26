@@ -643,6 +643,7 @@ J invoke(const string& name,const J& params,int level){
 }
 struct Session{
     bool hello{},initializedClient{};
+    string mailHash;
     J respond(const J& j){
         J id=j.is_object()&&j.contains("id")?j.at("id"):J(nullptr);
         auto error=[&](int code,string message)->J{return {{"jsonrpc","2.0"},{"id",id},{"error",{{"code",code},{"message",message}}}};};
@@ -655,7 +656,8 @@ struct Session{
             return nullptr;
         }
         if(!id.is_number_integer()&&!id.is_string())return error(-32600,"Invalid id");
-        int level=accessLevel();if(!level)return error(-32001,"MCP disabled in WSL Pulse");
+        bool messaging=!mailHash.empty();
+        int level=messaging?letterbox::access(mailHash):accessLevel();if(!level)return error(-32001,"MCP disabled in WSL Pulse");
         J result=J::object();
         try{
             if(method=="initialize"&&!hello){
@@ -665,23 +667,26 @@ struct Session{
                 hello=true;
             }else if(method=="ping"){}
             else if(!initializedClient)return error(-32002,"Initialize first");
-            else if(method=="tools/list")result["tools"]=tools(level);
+            else if(method=="tools/list")result["tools"]=messaging?letterbox::tools(level):tools(level);
             else if(method=="tools/call"){
                 auto& p=j.at("params");string name=p.at("name");
                 string text;
-                try{text=invoke(name,p.value("arguments",J::object()),level).dump();}
-                catch(...){text="Invalid, duplicate, stale or unauthorized proposal. Read pulse_summary and review pending changes.";result["isError"]=true;}
+                try{auto params=p.value("arguments",J::object());
+                    text=(messaging?letterbox::invoke(mailHash,name,params):invoke(name,params,level)).dump();}
+                catch(...){text=messaging?"Message unavailable. Check access, input, expiry or rate limit.":"Invalid, duplicate, stale or unauthorized proposal. Read pulse_summary and review pending changes.";result["isError"]=true;}
                 result["content"]=J::array({{{"type","text"},{"text",text}}});
             }else return error(-32601,"Unknown method");
         }catch(...){return error(-32602,"Invalid parameters");}
         return {{"jsonrpc","2.0"},{"id",id},{"result",result}};
     }
 };
-int run(){
-    if(!accessLevel())return 3;
+int run(bool messaging=false){
+    Session session;
+    if(messaging){
+        try{session.mailHash=letterbox::fromEnvironment();if(!letterbox::access(session.mailHash))return 3;}catch(...){return 3;}
+    }else if(!accessLevel())return 3;
     auto input=GetStdHandle(STD_INPUT_HANDLE),output=GetStdHandle(STD_OUTPUT_HANDLE);
     if(GetFileType(input)!=FILE_TYPE_PIPE||GetFileType(output)!=FILE_TYPE_PIPE)return 4;
-    Session session;
     char buf[4096];DWORD used{};string line;
     while(ReadFile(input,buf,sizeof(buf),&used,nullptr)&&used){
         for(DWORD i=0;i<used;++i){
@@ -713,6 +718,7 @@ void consume(const string& id,const string& code){
 void publish(bool review=false){
     wchar_t file[32768]{};GetModuleFileNameW(nullptr,file,32768);
     J info={{"review",review},{"level",accessLevel()},{"path",utf(file)},{"requests",canRequest()}};
+    try{if(!IsUserAnAdmin())info["mailClients"]=letterbox::info(letterbox::database());}catch(...){}
     auto raw=stored(boxKey);
     if(!raw.empty()&&accessLevel()==2){
         try{

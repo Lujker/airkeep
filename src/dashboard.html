@@ -200,6 +200,7 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .frame button:hover{background:#ffffff18}
 #wpulse .frame button:last-child:hover{background:#c42b1c;color:white}
 #wpulse .frame svg{stroke-width:1.55}
+#wpulse .mailForm{display:grid;gap:12px;padding-top:12px;line-height:1.55}#wpulse .mailForm label{display:flex;align-items:center;gap:12px;justify-content:space-between}#wpulse .mailForm :is(input:not([type=checkbox]),textarea){background:var(--base);padding:8px;min-width:0;flex:1;font-family:Consolas,monospace;color:var(--fg);border:1px solid var(--line);border-radius:5px;max-width:100%;resize:vertical}#wpulse .mailForm input[type=checkbox]{accent-color:var(--accent);height:16px;width:16px}#wpulse .mailForm small,#wpulse .mailAudit{color:var(--sub);font-size:12px}#wpulse .mailAudit{padding:9px 16px}#wpulse .mailAudit summary{cursor:pointer}#wpulse .mailAudit>div{padding-block:3px}
 #wpulse .frame .mailBell{position:relative}
 #wpulse .mailBell[aria-expanded=true]{background:#65cafa18;color:var(--accent)}
 #wpulse .mailCount{position:absolute;top:3px;right:2px;min-width:14px;padding:1px 3px;background:var(--accent);border-radius:8px;color:#0c2431;font-size:10px;font-weight:650;line-height:12px}
@@ -6954,6 +6955,60 @@ function agentChanges(prev,next){
  visit(prev,next)
  return changes
 }
+function mailClientsPanel(a){
+ const data=a.mailClients
+ if(!data)return ''
+ const rights=mailPermissions()
+ const groups=data.clients.map(c=>option('userUnit',c.name,rights.filter((_,idx)=>c.mask&(1<<idx)).join(' · '),
+    '<div class="h wrap">'+btn('mailEdit:'+c.id,T('Access','Права'),'action')+ib('mailRotate:'+c.id,'refresh',T('Issue a new key','Заменить ключ'))+
+      ib('mailRevoke:'+c.id,'trash',T('Revoke access and delete messages','Отозвать доступ и удалить сообщения'))+'</div>')).join('')
+ const audit=data.audit.slice(-12).reverse().map(x=>'<div class="h"><small class="grow">'+esc(data.clients.find(c=>c.id===x.profile)?.name||T('Revoked','Отозван'))+' · '+esc(x.op)+'</small><small>'+esc(new Date(x.at).toLocaleString())+'</small></div>').join('')
+ return optionGroup(T('MCP · Notifications','MCP · Уведомления'),
+    option('bell',T('Separate client keys','Отдельные ключи клиентов'),T('Local stdio. Clients can only access the granted messages. A reply is never permission to run a task.','Локальное подключение stdio. Только выбранные сообщения. Ответ не разрешает запуск задачи.'),btn('mailEdit',I('plus',14)+T('Add client','Добавить клиента'),'action'))+
+    groups+option('shield',T('Local access log','Журнал доступа'),T('Keys identify connections within this Windows account. Keep each key private.','Ключ различает подключения в этой учётной записи Windows. Не передавайте его другим клиентам.'),btn('agentRead',tr('Refresh'),'action'))+
+    (audit?'<details class="mailAudit"><summary>'+T('Recent activity','Последние обращения')+'</summary>'+audit+'</details>':''))
+}
+function mailPermissions(){
+ return [T('Post and update','Отправка и обновление'),T('Read own messages','Чтение своих сообщений'),
+   T('Read shared channel','Чтение общего канала'),T('Get replies','Получение ответов'),T('Publish to shared channel','Публикация в общий канал')]
+}
+function mailAction(k,id){
+ const client=agentInfo?.mailClients?.clients.find(c=>c.id===id)
+ if(k==='mailEdit'){
+   if(id&&!client)return
+   const mask=client?.mask??3
+   dialog(T('Notification access','Доступ к уведомлениям'),
+     '<div class="mailForm"><label>'+T('Client name','Имя клиента')+'<input autocomplete="off" id="piName" maxlength="48" '+(client?'readonly':'')+' value="'+esc(client?.name||'')+'"></label>'+
+     mailPermissions().map((t,i)=>'<label>'+t+'<input type="checkbox" data-right="'+(1<<i)+'" '+(mask&(1<<i)?'checked':'')+'></label>').join('')+
+     '<small>'+T('Sharing is opt-in per post. Replies go to the sender only. Disabling automation access leaves message keys active. Revoke them here.','Публикацию в общий канал выбирают для каждого сообщения. Ответы видит только отправитель. Отключение доступа к автоматизациям не отзывает эти ключи. Отзовите их здесь.')+'</small></div>',
+     btn('close',tr('Cancel'),'action')+btn('mailSave:'+(id||''),client?tr('Save'):T('Issue key','Выдать ключ'),'action accent'))
+   if(!client)$('#piName').focus()
+   return
+ }
+ if(k==='mailSave'){
+   const mask=all('[data-right]:checked').reduce((n,f)=>n+Number(f.dataset.right),0),name=$('#piName').value.trim()
+   if(!name||new TextEncoder().encode(name).length>64||!mask||((mask&16)&&!(mask&1)))return toast(T('Check the name and permissions. Sharing requires Post.','Проверьте имя и права. Для публикации нужна отправка.'))
+   close();return post('mailClients',client?{op:'rights',id,mask}:{op:'add',name,mask})
+ }
+ if(k==='mailReveal'){
+    const el=$('#piKey');el.type=el.type==='text'?'password':'text'
+    if(el.type==='text'){el.focus();el.select()}
+    return
+ }
+ if(client&&['mailRotate','mailRevoke'].includes(k))post('mailClients',{op:k==='mailRotate'?'rotate':'revoke',id})
+}
+function showMailClients(result){
+ const {issued,client,...summary}=result
+ if(agentInfo)agentInfo.mailClients=summary
+ if(s.page===4&&category===5)repaint(true)
+ if(!issued)return
+ const config=JSON.stringify({mcpServers:{'pulse-inbox':{command:agentInfo?.path||'WslPulse.exe',args:['--mcp','--inbox']}}},null,2)
+ dialog(T('Local key','Локальный ключ')+' · '+esc(summary.clients.find(c=>c.id===client)?.name),
+    '<div class="mailForm"><span>'+T('Set WSL_PULSE_MAIL_KEY in the client’s private environment. This key is shown once.','Задайте WSL_PULSE_MAIL_KEY в защищённом окружении клиента. Ключ показывается один раз.')+'</span>'+
+    '<label><input id="piKey" readonly type="password" aria-label="WSL_PULSE_MAIL_KEY" autocomplete="off">'+ib('mailReveal','eye',T('Reveal and select','Показать и выделить'))+'</label>'+
+    '<small>'+T('Example settings without the key','Настройки без ключа')+'</small><textarea rows="7" readonly>'+esc(config)+'</textarea></div>',btn('close',tr('Close'),'action'))
+ $('#piKey').value=issued
+}
 function agentPanel(){
  const a=agentInfo
  if(!a)return optionGroup('MCP',option('refresh',T('Read settings','Загрузить настройки'),'',btn('agentRead',tr('Refresh'),'action')))
@@ -6979,7 +7034,7 @@ function agentPanel(){
  return optionGroup(T('MCP access','Доступ MCP'),optionList('lock',T('Local clients','Локальные клиенты'),desc,'agentAccess',levels,a.level)+
     option('panel',T('Client configuration','Настройка клиента'),T('Select and copy the JSON into your MCP client.','Скопируйте JSON в ваш MCP-клиент.'),btn('agentConfig',T('Show JSON','Показать JSON'),'action'))+
     '<textarea id="agentConfig" hidden readonly aria-label="MCP JSON">'+esc(config)+'</textarea>')+
-   (a.level===2?optionGroup(T('Pending proposal','Предложение агента'),option('lock',T('Action requests','Запросы действий'),T('Manual runs, cancellation, rollback and temporary refresh changes. Always confirm locally.','Ручной запуск, отмена, восстановление и временный интервал обновления. Всегда с вашим подтверждением.'),btn('agentRequests',a.requests?tr('Disable'):tr('Enable'),'action'))+pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('One pending request at a time. Apply the reviewed workflow or discard the proposal.','Одновременно хранится один запрос. Примените проверенный сценарий или удалите предложение.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
+   mailClientsPanel(a)+(a.level===2?optionGroup(T('Pending proposal','Предложение агента'),option('lock',T('Action requests','Запросы действий'),T('Manual runs, cancellation, rollback and temporary refresh changes. Always confirm locally.','Ручной запуск, отмена, восстановление и временный интервал обновления. Всегда с вашим подтверждением.'),btn('agentRequests',a.requests?tr('Disable'):tr('Enable'),'action'))+pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('One pending request at a time. Apply the reviewed workflow or discard the proposal.','Одновременно хранится один запрос. Примените проверенный сценарий или удалите предложение.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
 }
 function agentAction(k){
  if(k==='agentRequests')return post('agent',{op:'requests',on:!agentInfo.requests})
@@ -8823,6 +8878,7 @@ document.addEventListener('keydown',e=>{
  }
 },true)
 function applyUpdate(j){
+ if(j.mailClients)return showMailClients(j.mailClients)
  if(j.mail){mailReceive(j.mail);return}
  if(j.prompt||j.review||j.information)mailClose()
  if(j.fixedPace){selectPace(0);s.interval=j.fixedPace;render();return}
@@ -9528,6 +9584,7 @@ function handle(a,e){
  if(k==='updateCheck')return post('pulseUpdate',{op:'check'})
  if(k==='updateDownload')return post('pulseUpdate',{op:'download'})
  if(k==='updateInstall')return post('pulseUpdate',{op:'install',tag:pulseUpdate.tag})
+ if(k.startsWith('mail'))return mailAction(k,v)
  if(k.startsWith('agent'))return agentAction(k)
  if(k.startsWith('mode'))return modeAction(k,i)
  if(k.startsWith('bp'))return bpAction(k,i,j,e)

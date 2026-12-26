@@ -479,6 +479,7 @@ J canvasState(){
         cfg["hosts"].push_back(utf(d.name));
     return cfg;
 }
+#include "letterbox.hpp"
 #include "agent.hpp"
 #include "timeline.hpp"
 #include "findings.hpp"
@@ -1061,6 +1062,7 @@ void Surface::dispatch(const J& j){
         }
         agent::publish();return;
     }
+    if(type=="mailClients"){letterbox::preferences(j);return;}
     if(type=="agent"){agent::handle(j);return;}
     if(type=="mode"){modes::handle(j);return;}
     if(type=="library"){library::dispatch(j,m);return;}

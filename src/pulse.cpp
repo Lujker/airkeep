@@ -2243,6 +2243,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     if(wstring(options)==L"--pulse-uninstall-service")return int(desk::admin::persistent::uninstall());
     if(wstring(options).starts_with(L"--pulse-service "))return int(desk::admin::persistent::setup(options));
     if(wstring(options).starts_with(L"--pulse-admin "))return desk::admin::worker(options);
+    if(wstring(options)==L"--mcp --inbox")return desk::agent::run(true);
     if(wstring(options)==L"--mcp")return desk::agent::run();
     allowGuest=[](const wstring& name){return !guestBlocked(name);};
     if(wstring(options).starts_with(L"--pulse-boot ")) return bootHelper(options);

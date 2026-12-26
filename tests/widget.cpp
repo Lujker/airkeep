@@ -1449,7 +1449,10 @@ int stopTests(const wstring& distro){
 }
 #include "packaged.cpp"
 #include "efficiency.cpp"
+#include "letterbox.cpp"
 int main(int argc,char** argv) {
+    if(argc==3&&std::string(argv[1])=="--test-mail-hub")return mailFixture(argv[2],true);
+    if(argc==3&&std::string(argv[1])=="--test-mail-client")return mailFixture(argv[2],false);
     if(argc==3&&std::string(argv[1])=="--test-optimization-reader"){
         desk::diagnosis::fixturePublisher=std::strtoul(argv[2],nullptr,10);
         return desk::diagnosis::fixturePublisher?isolatedMigration(true):1;

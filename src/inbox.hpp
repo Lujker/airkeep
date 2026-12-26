@@ -1,5 +1,6 @@
 // Notification feed for a single user session. All changes run on the window
 // thread. The event journal, this feed and OS notification history are separate.
+namespace letterbox {void refresh(bool force,bool notify);void addTo(J&,bool);bool edit(const J&);}
 namespace mail {
 using Event=chronicle::Event;
 constexpr auto feedKey=L"PulseInbox.v1";
@@ -181,7 +182,7 @@ void init(){
     if(initialized||IsUserAnAdmin())return;
     initialized=true;
     feed.restore(vault::get(feedKey),graphs::now());
-    chronicle::sink=ingest;
+    chronicle::sink=ingest;letterbox::refresh(true,false);
 }
 void flush(){
     if(!initialized||!feed.dirty)return;
@@ -194,6 +195,7 @@ J payload(bool full,bool reveal=false){
               {"muted",feed.prefs.muted(localMinute())},{"failed",failedSave}};
     if(reveal)result["open"]=true;
     if(full){result["rows"]=feed.entries();result["prefs"]=feed.prefs.pack();}
+    letterbox::addTo(result,full);
     return result;
 }
 void publish(bool reveal=false,bool reject=false){
@@ -207,6 +209,7 @@ void publish(bool reveal=false,bool reject=false){
 }
 void tick(ULONGLONG now){
     if(!initialized)return;
+    letterbox::refresh(false,true);
     if(now>=expireAt){
         feed.trim(graphs::now());expireAt=now+10000;
         static bool previouslyMuted=false;
@@ -226,7 +229,7 @@ void handle(const J& j){
         ingest({graphs::now(),chronicle::Pulse,chronicle::Ready,"",""});publish();return;
     }
     try{
-        if(!feed.edit(j,graphs::now()))return publish(false,true);
+        if(!letterbox::edit(j)&&!feed.edit(j,graphs::now()))return publish(false,true);
         if(operationName=="clear"||operationName=="settings")flush();
         publish();
     }catch(...){publish(false,true);}
