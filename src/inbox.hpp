@@ -157,6 +157,7 @@ struct FeedBook {
 bool open=false,requested=false,failedSave=false,initialized=false;
 ULONGLONG saveAt{},expireAt{},lastBurst{};
 unsigned sentRevision{};
+J pendingVisit;
 bool allowBanner(int src,bool permission=true){
     if(!permission||!feed.prefs.banner(src,localMinute()))return false;
     QUERY_USER_NOTIFICATION_STATE state{};

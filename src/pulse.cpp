@@ -1324,6 +1324,7 @@ bool fullScreen(HWND bar) {
     return frame.left<=r.left && frame.top<=r.top && frame.right>=r.right && frame.bottom>=r.bottom;
 }
 
+#include "bell.hpp"
 bool stripHot=false;
 DWORD shown=3;
 int bandWidth=168;
@@ -1355,6 +1356,8 @@ void arrangeMetrics(int room,std::vector<Segment>& segments,int& widthUsed,DWORD
 void chooseMetrics(int room) {
     arrangeMetrics(room,band,bandWidth,shown);
     limited=shown!=(prefs.mask&63);
+    bell::start=bell::enabled?bell::reserve(room,bandWidth):-1;
+    if(bell::start>=0)bandWidth=bell::start+bell::width;
 }
 int metricAt(int pixel,int y=0) {
     for(auto s:band) {
@@ -1387,9 +1390,10 @@ void paintStrip(Capsules& art,const std::vector<Segment>& segments,int highlight
     }
 }
 void drawStrip() {
-    if (!widget || band.empty()) return;
+    if (!widget || (band.empty()&&bell::start<0)) return;
     Capsules art(dpi,bandWidth,false);
-    paintStrip(art,band,stripHot?current:-1);
+    paintStrip(art,band,stripHot&&!bell::highlight?current:-1);
+    bell::draw(art,bell::start,bell::highlight,bell::unread,bell::waiting,bell::muted);
     art.display(strip);
 }
 void dismiss() {
@@ -1419,25 +1423,28 @@ void preview() {
     InvalidateRect(mini,nullptr,FALSE);
 }
 // Read geometry only. The optional strip never resizes or subclasses Explorer.
-void locateStrip() {
-    auto hide=[] {dismiss();stripHot=false;if (IsWindowVisible(strip)) ShowWindow(strip,SW_HIDE);};
+void locateStripOn(HWND bar,HWND argus,HWND notifyArea) {
+    auto hide=[] {dismiss();desk::fly::hide();stripHot=bell::highlight=false;bell::start=-1;if (IsWindowVisible(strip)) ShowWindow(strip,SW_HIDE);};
     if (!widget) {limited=false;return hide();}
-    HWND bar=FindWindowW(L"Shell_TrayWnd",nullptr);
     if (!bar || !IsWindowVisible(bar) || (display.fullscreen && fullScreen(bar))) return hide();
-    RECT bounds{}, edge{};
+    RECT bounds{},edge{};bool found=false;
     if(!GetWindowRect(bar,&bounds)) return hide();
-    HWND anchor=FindWindowExW(bar,nullptr,L"ArgusTaskbarMonitor",nullptr);
-    auto valid=[&] {
-        return anchor && IsWindowVisible(anchor) && GetWindowRect(anchor,&edge) &&
-            edge.left>(bounds.left+bounds.right)/2 && edge.right>edge.left && edge.left<bounds.right;
-    };
-    if(!valid()) anchor=FindWindowExW(bar,nullptr,L"TrayNotifyWnd",nullptr);
-    if(!valid()) return hide();
+    for(auto anchor:{argus,notifyArea}){
+        RECT candidate{};
+        if(!anchor||!IsWindowVisible(anchor)||!GetWindowRect(anchor,&candidate))continue;
+        if(candidate.right<=candidate.left||candidate.left>=bounds.right||
+           candidate.bottom<=bounds.top||candidate.top>=bounds.bottom)continue;
+        // A wide neighbor can take the entire right half. Do not fall back
+        // through it to a farther edge and paint over its meters.
+        if(candidate.left<=(bounds.left+bounds.right)/2)return hide();
+        if(!found||candidate.left<edge.left){found=true;edge=candidate;}
+    }
+    if(!found)return hide();
     int gap=MulDiv(4,dpi,96);
     int room=edge.left-gap-(bounds.left+bounds.right)/2;
     auto old=shown;
     chooseMetrics(MulDiv(room,96,dpi));
-    if(!shown) return hide();
+    if(!shown&&bell::start<0) return hide();
     int w=MulDiv(bandWidth,dpi,96),h=MulDiv(Capsules::height,dpi,96);
     int x=edge.left-w-MulDiv(4,dpi,96),y=(bounds.top+bounds.bottom-h)/2;
     if (bounds.bottom-bounds.top<h || bounds.right-bounds.left<480 ||
@@ -1450,6 +1457,13 @@ void locateStrip() {
         drawStrip();
         SetWindowPos(strip,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     }
+}
+
+void locateStrip(){
+    HWND bar=FindWindowW(L"Shell_TrayWnd",nullptr);
+    if(!bar)return locateStripOn(nullptr,nullptr,nullptr);
+    locateStripOn(bar,FindWindowExW(bar,nullptr,L"ArgusTaskbarMonitor",nullptr),
+        FindWindowExW(bar,nullptr,L"TrayNotifyWnd",nullptr));
 }
 
 HICON makeIcon() {
@@ -2035,12 +2049,22 @@ void menu() {
     else if(picked>=5000&&picked<5032)desk::chooseMode(picked-5000);else command(picked);
 }
 #include "desktop.hpp"
+#include "peek.hpp"
 LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if (hwnd==strip) {
         switch (msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;
         case WM_MOUSEMOVE: {
+            if(bell::hit(short(LOWORD(lp)))){
+                if(!bell::highlight){
+                    dismiss();stripHot=bell::highlight=true;drawStrip();
+                    TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,strip,0};TrackMouseEvent(&tracking);
+                    if(prefs.preview)SetTimer(strip,6,hoverTimes[display.hover],nullptr);
+                }
+                return 0;
+            }
+            if(bell::highlight){KillTimer(strip,6);bell::highlight=stripHot=false;desk::fly::hide();drawStrip();}
             int i=metricAt(short(LOWORD(lp)),short(HIWORD(lp)));
             if(i<0) return 0;
             if(!stripHot || i!=current) {
@@ -2056,10 +2080,11 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            stripHot=false;drawStrip();KillTimer(strip,4);
+            stripHot=bell::highlight=false;drawStrip();KillTimer(strip,4);KillTimer(strip,6);
             if(IsWindowVisible(mini)) SetTimer(strip,5,350,nullptr);
             return 0;
         case WM_TIMER:
+            if(wp==6){KillTimer(strip,6);if(bell::highlight)desk::fly::peek();return 0;}
             if(wp==4) preview();
             if(wp==5) {
                 POINT p{};GetCursorPos(&p);
@@ -2067,9 +2092,11 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
+            if(bell::hit(short(LOWORD(lp)))){KillTimer(strip,6);desk::fly::toggle();return 0;}
             picker=0;clearDetails();page=Open;present();
             return 0;
-        case WM_RBUTTONUP: menu();return 0;
+        case WM_RBUTTONUP:
+            if(bell::hit(short(LOWORD(lp)))){KillTimer(strip,6);desk::fly::context();}else menu();return 0;
         }
         return DefWindowProcW(hwnd,msg,wp,lp);
     }
@@ -2125,13 +2152,13 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(msg==WM_RBUTTONUP) {menu();return 0;}
         return DefWindowProcW(hwnd,msg,wp,lp);
     }
-    if (taskbarCreated && msg==taskbarCreated) {tooltip(NIM_ADD);dismiss();locateStrip();drawStrip();return 0;}
+    if (taskbarCreated && msg==taskbarCreated) {desk::fly::hide(true);tooltip(NIM_ADD);dismiss();locateStrip();drawStrip();return 0;}
     switch (msg) {
-    case WM_HOTKEY:if(wp>=5000&&wp<=5009)desk::chooseMode(int(wp)-5000);return 0;
+    case WM_HOTKEY:if(wp==bell::shortcut){desk::fly::toggle(true);return 0;}if(wp>=5000&&wp<=5009)desk::chooseMode(int(wp)-5000);return 0;
     case showPanel: present();return 0;
     case WM_WTSSESSION_CHANGE:
         if(wp==WTS_SESSION_LOCK||wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT){
-            desk::awake::session(false);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();
+            desk::fly::release();desk::awake::session(false);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();
         }
         else if(wp==WTS_SESSION_UNLOCK)desk::awake::session(true);
         else if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT||wp==WTS_SESSION_LOGON)desk::awake::session(desk::awake::sessionUnlocked());
@@ -2144,7 +2171,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         }
         return TRUE;
     case WM_TIMER:
-        if(wp==2) {desk::awake::tick();desk::awake::updateMenu();updateLogin();pollOperations();discoveryTick();desk::poll();}
+        if(wp==2) {desk::awake::tick();desk::awake::updateMenu();updateLogin();pollOperations();discoveryTick();desk::poll();desk::fly::tick();}
         if (wp==1) tick();
         if (wp==2 && scanning.valid() &&
             scanning.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
@@ -2233,7 +2260,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         desk::resumeProcesses();
         desk::shutdown();
         Shell_NotifyIconW(NIM_DELETE,&tray);DestroyIcon(tray.hIcon);
-        DestroyWindow(mini);DestroyWindow(strip);PostQuitMessage(0);return 0;
+        bell::bind(0);desk::fly::release();DestroyWindow(mini);DestroyWindow(strip);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
@@ -2294,7 +2321,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     desk::registerModes();
     desk::admin::persistent::init();
     desk::awake::start();
-    desk::mail::init();
+    desk::mail::init();bell::init();
     scanScheduler();
     tooltip(NIM_ADD);
     tick();

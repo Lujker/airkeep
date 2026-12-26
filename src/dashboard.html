@@ -5287,11 +5287,18 @@ function cardSample(){
 function widgetSample(){
  return '<div class="sampleBox"><div class="h"><b>'+T('Live preview','Предпросмотр')+'</b><small>'+T('Select a tile below','Нажмите на панельку')+'</small></div><div id="sampleStrip">'+stripSample()+'</div></div>'
 }
+function bellOptions(){
+ const note=!s.widget?T('Enable the taskbar widget to show the bell.','Для колокольчика включите виджет на панели задач.'):
+    T('Hover to preview. Click to keep open. The tray is always available when space is limited.','Наведите для просмотра, нажмите ЛКМ для ответа. Если мало места, откройте ленту из трея.')
+ const key=layout.inboxConflict?T('Shortcut in use. Choose another.','Сочетание занято. Выберите другое.'):T('Available outside the main window','Работает и вне окна Pulse')
+ return optionSwitch('bell',T('Notification tile','Плитка уведомлений'),note,'layout.inbox',!!layout.inbox)+
+    optionList('dock',T('Notification shortcut','Вызов уведомлений'),key,'layout.inboxKey',[T('Off','Выкл.'),'Ctrl+Alt+N','Shift+Alt+N','Ctrl+Alt+I'],layout.inboxKey||0)
+}
 function layoutPanel(){
  const l=layout,d=l.tiles?.[tile]
  if(!d)return '<div class="line">'+T('Tile settings unavailable','Настройки панелей недоступны')+'</div>'
  const pair=(label,key,opts,index)=>'<div class="h line"><span class="grow">'+label+'</span>'+select('layout.'+key,opts,index,label)+'</div>'
- return widgetSample()+'<div class="tile-caption">'+T('Drag to reorder. Select a tile to edit its preview and quick actions.','Перетащите для изменения порядка. Выберите панельку, чтобы настроить сводку и быстрые действия.')+'</div><div class="tilegrid"><div>'+l.order.slice(0,6).map((idx,j)=>'<div class="h line tile '+(tile===idx?'active':'')+'" draggable="true" data-tile="'+j+'">'+I('grip',15)+btn('tile:'+idx,esc(l.tiles[idx].name),'grow','style="text-align:left"')+sw('layout.mask:'+idx,l.mask&(1<<idx),l.tiles[idx].name)+'</div>').join('')+'<div id="sampleCard">'+cardSample()+'</div></div><div>'+
+ return widgetSample()+bellOptions()+'<div class="tile-caption">'+T('Drag to reorder. Select a tile to edit its preview and quick actions.','Перетащите для изменения порядка. Выберите панельку, чтобы настроить сводку и быстрые действия.')+'</div><div class="tilegrid"><div>'+l.order.slice(0,6).map((idx,j)=>'<div class="h line tile '+(tile===idx?'active':'')+'" draggable="true" data-tile="'+j+'">'+I('grip',15)+btn('tile:'+idx,esc(l.tiles[idx].name),'grow','style="text-align:left"')+sw('layout.mask:'+idx,l.mask&(1<<idx),l.tiles[idx].name)+'</div>').join('')+'<div id="sampleCard">'+cardSample()+'</div></div><div>'+
  pair('Group','group',['—','1','2','3'],d.group)+toggleLine('Hover previews','','layout.enabled',d.enabled)+toggleLine('Expanded','','layout.expanded',d.expanded)+d.blocks.map((x,i)=>pair(tr('Content')+' '+(i+1),'block.'+i,l.blocks,x)).join('')+d.buttons.map((x,i)=>pair(tr('Quick action')+' '+(i+1),'button.'+i,l.actions.map(a=>a.label),l.actions.findIndex(a=>a.id===x))).join('')+'</div></div>'
 }
 function navigateTable(page,machine){
@@ -8849,6 +8856,13 @@ function mailOpen(){
  if($('#overlay')?.childElementCount)return
  post('mail',{op:'open'})
 }
+function mailVisit(row,kind){
+        mailClose()
+        if(kind==='history')return chron.seek(row.e[0])
+        if(row.e[1]===4&&row.e[2]===7){s.page=3;s.auto=6;return render()}
+        if(row.e[1]===1&&!machines.some(m=>m.name===row.e[4])){s.page=2;storePage=true;setupOpen=false;return render()}
+        chron.jump(row.e)
+}
 function mailReceive(data){
  const changed=data.unread!==mailBadge.unread||data.waiting!==mailBadge.waiting
  mailBadge={unread:data.unread,waiting:data.waiting}
@@ -8856,13 +8870,7 @@ function mailReceive(data){
     const host=document.createElement('div')
     host.id='wpMail';document.body.appendChild(host)
     const panel=globalThis.PulseInbox({host,ru:!!s.lang,send:m=>post('mail',m),close:()=>mailClose(true),
-      visit:(row,kind)=>{
-        mailClose()
-        if(kind==='history')return chron.seek(row.e[0])
-        if(row.e[1]===4&&row.e[2]===7){s.page=3;s.auto=6;return render()}
-        if(row.e[1]===1&&!machines.some(m=>m.name===row.e[4])){s.page=2;storePage=true;setupOpen=false;return render()}
-        chron.jump(row.e)
-      }})
+      visit:mailVisit})
     mailDrawer={host,panel}
  }
  if(changed&&$('.mailBell'))$('.mailBell').outerHTML=mailButton()
@@ -8878,6 +8886,7 @@ document.addEventListener('keydown',e=>{
  }
 },true)
 function applyUpdate(j){
+ if(j.mailVisit)return mailVisit(j.mailVisit,j.mailVisit.where)
  if(j.mailClients)return showMailClients(j.mailClients)
  if(j.mail){mailReceive(j.mail);return}
  if(j.prompt||j.review||j.information)mailClose()

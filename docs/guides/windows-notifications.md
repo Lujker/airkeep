@@ -4,6 +4,12 @@ The bell, Alt+N and the tray menu open the same local inbox. Open the sliders to
 
 Pulse groups repeated failures by source and target. The original time and repeat count appear on the count badge. A successful check marks the incident recovered. Click the chart to examine resource history at the last failure. Available detail depends on the history you enabled. The feed stores at most 160 local cards, including up to 20 pins, for 1, 7 or 30 days. Expiration also applies to pins. Pulse encrypts its own feed for the current Windows user. Clearing it leaves delivery settings, workflow history and Windows notifications unchanged.
 
+## Optional taskbar tile
+
+Turn on the taskbar widget, then enable **Notification tile** under **Settings → Taskbar** or **Tiles**. The tile uses spare room after the metrics. If it cannot fit, use the tray or choose a global notification shortcut. A shortcut already in use is reported. The previous Pulse icon and Windows taskbar stay in place.
+
+Hover for a preview without marking messages read. Click to keep it open, search and reply. Right-click for quiet mode and delivery settings. Escape or another window closes the flyout. Text can be hidden outside the dashboard. A session lock clears the preview. Screen sharing tools that Windows does not report as presentation mode can still capture visible text. Turn on text hiding before sharing.
+
 ## Notifications from other apps
 
 The installed and portable editions ship **without** a Windows listener. There is no request for access to other apps, forwarding, background task or automatic change to Windows.

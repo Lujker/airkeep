@@ -1,4 +1,31 @@
+void notificationGeometry(){
+    auto previous=dpi;
+    for(int scale:{96,120,144,168,192}){
+        dpi=scale;
+        for(auto area:{RECT{0,0,1920,1040},RECT{-1280,-120,0,720},RECT{110,-900,940,-50},RECT{50,20,670,500}}){
+            for(bool top:{true,false})for(bool hoverOnly:{true,false}){
+                LONG y=top?area.top:area.bottom;
+                RECT edge{area.right-110,y,area.right-22,y};
+                auto r=bell::placement(edge,area,scale,hoverOnly),intersection=RECT{};
+                assert(!IsRectEmpty(&r)&&IntersectRect(&intersection,&area,&r)&&EqualRect(&r,&intersection));
+                assert(top?r.top==area.top+6:r.bottom==area.bottom-6);
+            }
+        }
+        for(int room:{31,53,54,121,362,588}){
+            int pos=bell::reserve(room,120);assert(pos<0||pos+bell::width<=room);
+            if(pos>=0){
+                bell::start=pos;
+                assert(bell::hit(MulDiv(pos,dpi,96))&&!bell::hit(MulDiv(pos+bell::width,dpi,96)));
+            }
+        }
+        auto hidden=bell::placement({},{0,0,135,90},scale,false);
+        assert(IsRectEmpty(&hidden));
+    }
+    bell::start=-1;dpi=previous;
+    std::cout<<"Taskbar geometry, negative coordinates, both edges, tight work areas and 100-200% hit testing passed."<<std::endl;
+}
 void inboxTests(){
+    notificationGeometry();
     using namespace desk::mail;
     using namespace desk::chronicle;
     using dashboard::J;

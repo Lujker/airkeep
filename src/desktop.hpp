@@ -8,6 +8,7 @@ struct Surface {
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
     bool ready=false,failed=false,freeze=false,persistView=true,backgrounded=false;
+    int auxiliary=0;
     int targetPage=-1,view=1,wslPanel=-1,overviewSensors=0,diagnosticScope=0;
     wstring focus,initialUrl;
     string webRuntime;
@@ -179,7 +180,7 @@ bool available(const wstring& name){
         std::any_of(inventory.entries.begin(),inventory.entries.end(),[&](auto& d){return d.name==name;});
 }
 J options(){
-    J o={{"compact",compact},{"fullscreen",display.fullscreen},{"hover",display.hover},{"scan",display.scan},
+    J o={{"inbox",bell::enabled},{"inboxKey",bell::hotkey},{"inboxConflict",bell::conflict},{"compact",compact},{"fullscreen",display.fullscreen},{"hover",display.hover},{"scan",display.scan},
         {"preview",prefs.preview},{"mask",prefs.mask},{"order",prefs.order}};
     for(int i=0;i<6;i++){
         auto& d=prefs.details[i];
@@ -194,7 +195,12 @@ void layout(const J& j){
     string field=j.at("field");int i=j.value("index",0),v=j.value("value",0),pos=j.value("slot",0);
     if(i<0||i>5||pos<0||pos>2)return;
     auto& d=prefs.details[i];
-    if(field=="preview")prefs.preview=!prefs.preview;
+    if(field=="inbox"){
+        bell::enabled=!bell::enabled;remember(bell::keyTile,bell::enabled);
+        if(!bell::enabled)fly::hide(true);
+    }else if(field=="inboxKey"&&v>=0&&v<=3){
+        bell::bind(v);remember(bell::keyHot,v);
+    }else if(field=="preview")prefs.preview=!prefs.preview;
     else if(field=="move")prefs.move(i,v);
     else if(field=="mask")prefs.toggle(i);
     else if(field=="enabled")d.enabled=!d.enabled;
@@ -293,8 +299,11 @@ J tileImages(int tileIndex){
         if(opaque)for(int i=3;i<surface.w*surface.h*4;i+=4)pixels[i]=255;
         return encodePng(surface.w,surface.h,pixels,262144);
     };
+    auto bellAt=bell::enabled?bell::reserve(1024,length):-1;
+    if(bellAt>=0)length=bellAt+bell::width;
     Capsules line(scale,length,false);
     paintStrip(line,parts,tileIndex);
+    bell::draw(line,bellAt,false,bell::unread,bell::waiting,bell::muted);
     J out={{"tile",tileIndex},{"strip",image(line,false)},{"width",length},{"light",line.light},
            {"visible",bool(mask&(1u<<tileIndex))},{"segments",J::array()}};
     for(auto& part:parts)out["segments"].push_back({part.id,part.x,lengths[part.id],part.lane});
@@ -925,7 +934,7 @@ void Surface::dispatch(const J& j){
     if(type=="ready"){
         ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
         send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
-        mail::publish();modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
+        mail::publish();if(!mail::pendingVisit.empty()){send({{"mailVisit",mail::pendingVisit}});mail::pendingVisit=nullptr;}modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
     if(!ready)return;
     if(type=="mail"){mail::handle(j);return;}
@@ -1228,7 +1237,7 @@ void Surface::dispatch(const J& j){
     sync();
 }
 void Surface::shutdown(){
-    console::closeAll();connections::local::stop();connections::dock::cancel();
+    mail::open=false;console::closeAll();connections::local::stop();connections::dock::cancel();
     ready=false;
     inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
     if(this==&primary&&!scmJob.valid()){scmImages={};nativeServices=nullptr;scmFull=true;}
@@ -1250,7 +1259,7 @@ void Surface::bounds(){
     if(!window||!controller)return;
     RECT r{};GetClientRect(window,&r);
     // Keep a client-coloured resize target outside the child WebView.
-    if(!IsZoomed(window)&&r.right>8&&r.bottom>8)InflateRect(&r,-4,-4);
+    if(!auxiliary&&!IsZoomed(window)&&r.right>8&&r.bottom>8)InflateRect(&r,-4,-4);
     controller->put_Bounds(r);
 }
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
@@ -1383,8 +1392,8 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
                 const bool queued=commit&&std::any_of(inbox.begin(),inbox.end(),[](auto& item){
                     return item.contains("cmd")&&item.at("cmd")=="studio";
                 });
-                if(j.is_object()&&inbox.size()<64&&!queued&&(commit||!oversized)){
-                    if(j["cmd"]=="workspace"&&j.contains("op")&&j["op"]=="fileop"&&j.contains("action")&&j["action"]=="import"){
+                if(j.is_object()&&(!auxiliary||wcslen(raw)<8192)&&inbox.size()<64&&!queued&&(commit||!oversized)){
+                    if(!auxiliary&&j["cmd"]=="workspace"&&j.contains("op")&&j["op"]=="fileop"&&j.contains("action")&&j["action"]=="import"){
                         j.erase("source");
                         ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> a2;
                         ComPtr<ICoreWebView2ObjectCollectionView> extra;
@@ -1401,9 +1410,9 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
             CoTaskMemFree(source);CoTaskMemFree(raw);return S_OK;
         }).Get(),&t)))return E_FAIL;
     ComPtr<ICoreWebView2Controller4> drops;
-    if(SUCCEEDED(controller.As(&drops)))drops->put_AllowExternalDrop(TRUE);
+    if(SUCCEEDED(controller.As(&drops)))drops->put_AllowExternalDrop(!auxiliary);
     bounds();c->put_IsVisible(TRUE);
-    auto module=GetModuleHandleW(nullptr);auto res=FindResourceW(module,MAKEINTRESOURCEW(101),RT_RCDATA);
+    auto module=GetModuleHandleW(nullptr);auto res=FindResourceW(module,MAKEINTRESOURCEW(auxiliary?auxiliary:101),RT_RCDATA);
     auto bytes=LockResource(LoadResource(module,res));if(!bytes)return E_FAIL;
     auto html=wide(string(static_cast<const char*>(bytes),SizeofResource(module,res)));
     auto resourceText=[&](int id){
@@ -1413,6 +1422,10 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
     };
     auto at=html.find(L"</head>");
     if(at==wstring::npos)return E_FAIL;
+    if(auxiliary){
+        html.insert(at,L"<script>\n"+resourceText(112)+L"\n</script>");
+        return web->NavigateToString(html.c_str());
+    }
     html.insert(at,L"<style>"+resourceText(108)+L"</style><script>\n"+resourceText(106)+L"\n"+resourceText(107)+L"\n</script>");
     html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n</script>");
     return web->NavigateToString(html.c_str());

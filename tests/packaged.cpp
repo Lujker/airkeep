@@ -1,11 +1,11 @@
 // Included from the widget fixture. The installed monitor never runs here.
 // Drive Surface::attach on a hidden, inert parent whose message procedure
 // cannot dispatch a command. Compare embedded resources to the shipping EXE.
-int packagedDashboard(int benchMode=-1){
+int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     using namespace Microsoft::WRL;
     using dashboard::J;
     Apartment apartment;
-    if(benchMode<0){
+    if(benchMode<0&&!auxiliary){
     auto module=LoadLibraryExW(L"build\\WslPulse.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
     assert(module);
     auto resource=[](HMODULE object,int id){
@@ -16,7 +16,7 @@ int packagedDashboard(int benchMode=-1){
         assert(size&&data);
         return std::string(static_cast<const char*>(data),size);
     };
-    for(int id=101;id<=112;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    for(int id=101;id<=113;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
     FreeLibrary(module);
     std::cout<<"The monitor and test host have identical resources."<<std::endl;
 
@@ -34,7 +34,7 @@ int packagedDashboard(int benchMode=-1){
         return true;
     };
     desk::Surface surface;
-    surface.persistView=false;
+    surface.persistView=false;if(auxiliary)surface.auxiliary=113;
     surface.window=CreateWindowExW(WS_EX_NOACTIVATE,L"STATIC",L"Embedded UI fixture",WS_POPUP|WS_CLIPCHILDREN,
         0,0,2080,1600,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     assert(surface.window&&!IsWindowVisible(surface.window));
@@ -72,6 +72,34 @@ int packagedDashboard(int benchMode=-1){
     command("ready");
     assert(evaluate(LR"((()=>{window.qaErrors=[];addEventListener('error',e=>qaErrors.push(String(e.message)+' '+e.lineno));return true})())")==true);
     surface.ready=true;
+    if(auxiliary){
+        assert(evaluate(L"typeof PulseInbox==='function'&&typeof createPulseStudio==='undefined'")==true);
+        assert(!IsWindowVisible(surface.window));
+        using namespace desk;
+        auto originalFeed=mail::feed;
+        auto at=graphs::now();
+        mail::feed.take({at,chronicle::Service,chronicle::Failed,"demo-unit","Demo"});
+        auto data=fly::snapshot(true);
+        assert(data.dump().find("demo-unit")==std::string::npos);
+        data=fly::snapshot(false);
+        surface.send({{"mail",data},{"peek",true},{"ru",false}});
+        auto preview=LR"((()=>document.querySelector('#panel')?.shadowRoot?.querySelector('article .title')?.textContent.includes('demo-unit')&&document.activeElement===document.body)())";
+        bool shownPreview=false;
+        for(int i=0;i<50&&!shownPreview;++i){shownPreview=evaluate(preview)==true;if(!shownPreview)Sleep(20);}
+        assert(shownPreview);
+        assert(surface.inbox.empty());
+        surface.send({{"mail",data},{"peek",false},{"ru",false}});
+        auto press=LR"((()=>{const btn=document.querySelector('#panel').shadowRoot.querySelector('[data-do="read"]');if(!btn)return false;btn.click();return true})())";
+        bool sent=false;
+        for(int i=0;i<50&&!sent;++i){sent=evaluate(press)==true;if(!sent)Sleep(20);}
+        assert(sent);
+        auto action=command("edit");assert(action.at("op")=="read"&&action.at("on")==true);
+        assert(mail::feed.edit(action,at)&&mail::feed.unread()==0);mail::feed=originalFeed;
+        surface.controller->Close();surface.controller.Reset();surface.web.Reset();
+        DestroyWindow(surface.window);surface.window=nullptr;
+        std::cout<<"Embedded taskbar inbox: inert hover, privacy projection, shared actions and accessible controls passed."<<std::endl;
+        return 0;
+    }
     auto config=J::parse(R"({"known":true,"lang":0,"pulse":true,"widget":true,"login":"On",
         "machines":[{"name":"Demo","managed":true,"running":false,"start":true,"keep":true,"revision":"fixture","delay":15,"plan":[]}],
         "history":[],"held":[],"selected":"Demo","rules":[],"flow":{"steps":[],"runs":[]}})");

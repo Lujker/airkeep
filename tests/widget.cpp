@@ -1462,6 +1462,7 @@ int main(int argc,char** argv) {
     if(argc==3&&std::string(argv[1])=="--bench-guest")return guestReadingCheck(dashboard::wide(argv[2]));
     if(argc==3&&std::string(argv[1])=="--pace-test")return packagedDashboard(std::stoi(argv[2]));
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
+    if(argc==2&&std::string(argv[1])=="--peek-test")return packagedDashboard(-1,true);
     if(argc==2&&std::string(argv[1])=="--download-fixture"){
         char block[8192]{};DWORD written=0;
         for(int i=0;i<200;++i){
@@ -1858,6 +1859,47 @@ int main(int argc,char** argv) {
             assert(EqualRect(&before,&after));
         }
     }
+    // Recreate only our own offscreen windows. Do not send messages to Explorer.
+    display.fullscreen=false;bell::enabled=true;
+    prefs.mask=63;bell::unread=38;bell::waiting=2;
+    auto fake=[](HWND owner,int x,int w,int h){
+        HWND hWnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,L"STATIC",L"Pulse geometry fixture",
+            owner?WS_CHILD:WS_POPUP,x,owner?0:-16000,w,h,owner,nullptr,GetModuleHandleW(nullptr),nullptr);
+        assert(hWnd);ShowWindow(hWnd,SW_SHOWNOACTIVATE);return hWnd;
+    };
+    for(int density:{96,120,144,168,192}){
+        dpi=density;
+        for(int pass=0;pass<2;pass++){
+            auto px=[&](int size){return MulDiv(size,density,96);};
+            auto shell=fake(nullptr,-16000,px(1920),px(40));
+            auto notification=fake(shell,px(1730),px(190),px(40));
+            auto neighbor=fake(shell,px(1510),px(220),px(40));
+            auto checkPosition=[&](HWND limit,bool active){
+                locateStripOn(shell,neighbor,notification);
+                RECT edge{},position{};
+                assert(IsWindowVisible(strip)&&GetWindowRect(strip,&position)&&GetWindowRect(limit,&edge));
+                assert(position.right<edge.left&&position.left>=-16000+px(960));
+                assert((bell::start>=0)==active);
+            };
+            checkPosition(neighbor,true);
+            assert(SendMessageW(strip,WM_MOUSEACTIVATE,0,0)==MA_NOACTIVATE);
+            SendMessageW(strip,WM_MOUSEMOVE,0,MAKELPARAM(px(bell::start+10),12));
+            assert(stripHot&&bell::highlight);
+            SendMessageW(strip,WM_MOUSELEAVE,0,0);assert(!stripHot&&!bell::highlight);
+            // At high occupancy, keep every metric that used to fit.
+            MoveWindow(neighbor,px(1375),0,px(340),px(40),FALSE);
+            checkPosition(neighbor,false);
+            assert(shown==63);
+            ShowWindow(neighbor,SW_HIDE);checkPosition(notification,true);
+            ShowWindow(shell,SW_HIDE);locateStripOn(shell,neighbor,notification);
+            assert(!IsWindowVisible(strip));
+            ShowWindow(shell,SW_SHOWNOACTIVATE);checkPosition(notification,true);
+            DestroyWindow(shell);
+            locateStripOn(nullptr,nullptr,nullptr);assert(!IsWindowVisible(strip));
+        }
+    }
+    bell::enabled=false;
+    std::cout<<"Offscreen shell recreation, neighbor clearance, crowded taskbar and auto-hide passed."<<std::endl;
     DestroyWindow(mini);
     DestroyWindow(strip);
     std::cout << "Widget hover and DPI tests passed\n";
