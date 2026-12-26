@@ -1,6 +1,16 @@
 void sceneTests(){
     using namespace dashboard;
     namespace s=scene;
+    namespace m=desk::modes;
+    m::holdManual(100,15);
+    assert(m::manual(110)&&m::manual(900099)&&!m::manual(900100));
+    assert(m::adaptiveChoice(true,false,false,1,2,true)==-1);
+    assert(m::adaptiveChoice(false,true,false,1,2,true)==-1);
+    assert(m::adaptiveChoice(false,false,true,1,2,true)==-1);
+    assert(m::adaptiveChoice(false,false,false,1,2,true)==1);
+    assert(m::adaptiveChoice(false,false,false,-1,2,true)==2);
+    assert(m::adaptiveChoice(false,false,false,-1,-1,true)==4);
+    m::holdManual(200,0);assert(!m::manual(200));
     auto sanitized=desk::flow::graphOps::visibleVars(J{{"x",22},{"apiToken",8321},{"name","secret-value"}});
     assert(sanitized.at("x")==22&&sanitized.dump().find("8321")==std::string::npos&&sanitized.dump().find("secret-value")==std::string::npos);
     scene::Edge e;

@@ -371,6 +371,12 @@ function createPulseStudio(host,io){
 #pulse-studio .prop [data-live-run]:empty{display:none}
 #pulse-studio .prop [data-live-run]{display:grid;gap:4px;overflow-wrap:anywhere}
 #pulse-studio .presets{display:grid;gap:5px}
+#pulse-studio .adaptive .presets,#pulse-studio .personal .presets{padding:7px 3px;grid-template-columns:minmax(0,1fr)}
+#pulse-studio .adaptive label{display:grid;gap:4px;min-width:0;font-size:12px}
+#pulse-studio .adaptive select{width:100%;min-width:0}
+#pulse-studio .shelfItem{display:flex;gap:4px;min-width:0}
+#pulse-studio .shelfItem button:first-child{min-width:0;flex:1}
+#pulse-studio .shelfItem button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pulse-studio .presets button{justify-content:start;padding:5px 7px;font-size:12px}
 #pulse-studio .savedCopy select{width:100%;margin:7px 0}
 #pulse-studio .savedCopy button{display:flex;gap:6px;align-items:center}
@@ -726,7 +732,7 @@ function identity(){
    for(const [,x,y,xx,yy] of byCard.get(a.id)||[])if(a.x===xx&&a.y===yy){a.x=x;a.y=y}
    return a
  })
- return JSON.stringify({nodes,links:s.links,rules:s.rules})
+ return JSON.stringify({nodes,links:s.links,rules:s.rules,shelf:personal()})
 }
 let savedKey='';
 const local=(x,y)=>{const r=view.getBoundingClientRect();return {x:(x-r.left-tx)/zoom,y:(y-r.top-ty)/zoom}};
@@ -1028,12 +1034,104 @@ function tape(){
  const panel=aside.querySelector('[data-tape-panel]')
  if(panel&&!lanes.length)panel.innerHTML=io.tape?.()||''
 }
+// Portable local templates live in the same inert draft as the layout.
+// Resolve targets explicitly on this computer; never start an app to detect it.
+const personal=()=>Array.isArray(s.shelf)?s.shelf:[]
+const bindingApps=()=>records.startup.filter(x=>x[4]==='app'&&/\.exe$/i.test(x[1]))
+const leafOf=x=>String(x||'').split(/[\\/]/).at(-1)
+const freshCopy=r=>{
+ const draft=structuredClone(r)
+ delete draft.flowId;delete draft.board;delete draft.index
+ draft.on=false
+ draft.graph=draft.graph.map(row=>identifyStep(row,true))
+ return draft
+}
+function rememberPart(n,stepOnly=false){
+ try{
+   const group=stepOnly?node(n.p):n
+   const compiled=compiledGroup(group)
+   if(!compiled?.graph||!compiled.graph.length)throw Error()
+   let draft=freshCopy(compiled)
+   if(stepOnly){
+      const step=draft.graph[n.step];if(!step)throw Error()
+      delete step.failTo;delete step.finish;step.okTo=-1
+      draft={name:step.kind==='app'?leafOf(step.name):step.name,t:7,c:0,windows:true,machine:'',unit:'',a:2,next:-1,v:2,on:false,limit:85,script:0,startAt:0,graph:[step]}
+   }
+   const shelf=[...personal(),draft]
+   if(shelf.length>16||new TextEncoder().encode(JSON.stringify(shelf)).length>64000)return status(tr2('До 16 шаблонов и 64 КБ','Limit of 16 templates and 64 KB'))
+   remember();s.shelf=shelf;save()
+   status(tr2('Добавлено в «Мои шаблоны». Сохраните изменения доски.','Added to My templates. Apply board changes to save.'),'check')
+ }catch{status(tr2('Сначала завершите связи сценария','Finish connecting this workflow first'))}
+}
+function shelfView(){
+ const hostOptions=distros.map((name,i)=>'<option value="'+i+'">'+esc(name)+'</option>').join('')
+ const apps=bindingApps()
+ const appOptions=apps.map((x,i)=>'<option value="'+i+'">'+esc(x[0])+' · '+esc(leafOf(x[1]))+'</option>').join('')
+ const use=(key,title,disabled)=>'<button data-adapt="'+key+'" '+(disabled?'disabled':'')+'>'+ico('plus')+esc(title)+'</button>'
+ const prompt=tr2('Выберите источник','Choose a target')
+ return '<details class="adaptive"><summary>'+tr2('На этом ПК','On this PC')+'</summary><div class="presets">'+
+ '<label>WSL<select data-bind="host" aria-label="WSL"><option value="">'+(hostOptions?prompt:tr2('Нет доступных ОС','No available distributions'))+'</option>'+hostOptions+'</select></label>'+
+ '<small data-binds="host"></small>'+use('wsl',tr2('Проверка при запуске WSL','Check on WSL start'),true)+
+ '<label>'+tr2('Приложение','Application')+'<select data-bind="app"><option value="">'+(appOptions?prompt:tr2('Нет подходящих EXE','No matching EXE'))+'</option>'+appOptions+'</select></label>'+
+ '<small data-binds="app"></small>'+use('game',tr2('Профиль для игры','Gaming profile'),true)+
+ use('battery',tr2('Экономия на батарее','On battery power'),false)+
+ '<small>'+tr2('Шаблон добавляется выключенным. Просмотр не запускает процессы.','Templates start disabled. Preview does not launch anything.')+'</small>'+
+ '</div></details>'+
+ '<details class="personal"><summary>'+tr2('Мои шаблоны','My templates')+' · '+personal().length+'</summary><div class="presets">'+
+ (personal().map((r,i)=>{
+    const issues=bindingIssues(r)
+    return '<div class="shelfItem"><button data-reuse="'+i+'" '+(issues.length?'disabled':'')+'>'+ico('plus')+'<span>'+esc(r.name)+'</span></button><button data-forget="'+i+'" aria-label="'+tr2('Удалить из библиотеки','Remove from library')+'">'+ico('trash-2')+'</button></div><small>'+esc(issues.length?issues.join(' · '):tr2('Шагов','Steps')+' · '+r.graph.length)+'</small>'
+ }).join('')||'<small>'+tr2('Выберите сценарий или блок и нажмите «Сохранить как шаблон».','Select a workflow or step and choose Save as template.')+'</small>')+
+ '</div></details>'
+}
+function bindingIssues(r){
+ const notices=new Set(),apps=bindingApps()
+ const checkHost=name=>{
+    if(!name)return
+    if(!distros.includes(name))notices.add(tr2('Нет дистрибутива','Missing distribution')+' · '+name)
+    else if(io.current(name)?.blocked||io.current(name)?.paused)notices.add(tr2('Ручная пауза','On hold')+' · '+name)
+ }
+ const app=path=>{if(path&&!apps.some(x=>x[1].toLowerCase()===path.toLowerCase()))notices.add(tr2('Нет в каталоге','Not in app list')+' · '+leafOf(path))}
+ const visit=(group,depth)=>{
+    if(!Array.isArray(group.graph)||depth>4){notices.add(tr2('Неверный шаблон','Invalid template'));return}
+    for(const row of group.graph){
+       checkHost(row.machine)
+       if(row.kind==='app')app(row.name)
+       if(row.kind==='tune'&&row.tune==='priority')app(row.subject)
+       if(row.kind==='tune'&&row.tune==='profile'&&io.profileId?.(row.level)!==row.profileName)notices.add(tr2('Профиль изменён','Profile changed'))
+       if(row.parts)for(const part of row.parts)visit(part,depth+1)
+    }
+ }
+ checkHost(r.machine);if(r.t===4&&r.triggerApp?.includes('\\'))app(r.triggerApp)
+ visit(r,0);return [...notices]
+}
+function adaptiveChoice(kind){
+ const host=aside.querySelector('[data-bind=host]')?.value,app=aside.querySelector('[data-bind=app]')?.value
+ const distro=host!==''&&host!=null?distros[+host]:null,entry=app!==''&&app!=null?bindingApps()[+app]:null
+ const m=distro&&io.current(distro)
+ const locked=m&&(m.blocked||m.paused||m.hold==='manual')
+ if(kind==='host'||kind==='app'){
+    const useHost=kind==='host',valid=useHost?m&&!locked:entry
+    aside.querySelector('[data-adapt='+(useHost?'wsl':'game')+']').disabled=!valid
+    aside.querySelector('[data-binds='+kind+']').textContent=useHost?(locked?tr2('Пауза. Сначала возобновите вручную.','On hold. Resume manually first.'):m?distro+' · '+tr2('проверка после запуска, без пробуждения','check after start, no wake-up'):tr2('Нужен дистрибутив','Choose a distribution')):(entry?leafOf(entry[1])+' · '+tr2('полный экран, 15 мин','full screen, 15 min'):tr2('Нужен EXE из списка приложений','Select an EXE from the app list'))
+    return
+ }
+ const wsl=kind==='wsl',game=kind==='game'
+ if(wsl&&(!m||locked)||game&&!entry)return
+ const name=wsl?distro+' · '+tr2('Проверка','Check'):game?leafOf(entry[1])+' · '+tr2('Игры','Gaming'):tr2('Питание от батареи','On battery')
+ const tune=game?3:4
+ const row=wsl?{...newRaw('builtin'),machine:distro}:{...newRaw('tune'),tune:'profile',level:tune,minutes:15,profileName:io.profileId(tune)}
+ const draft={name,windows:!wsl,machine:wsl?distro:'',unit:'',script:0,a:2,c:0,next:-1,limit:85,t:wsl?6:8,v:2,on:false,startAt:0,graph:[{...row,okTo:-1}]}
+ if(!wsl)draft.watch={kind:game?'game':'batteryPower',value:0,subject:game?leafOf(entry[1]):''}
+ importWorkflow(draft,-1)
+}
 function palette(){
  const groups=s.nodes.filter(group),all=Object.fromEntries([[0,'Общая доска'],...groups.map(n=>[n.id,n.title])]);
  const who=Object.fromEntries([[0,'Без связи'],...s.nodes.filter(n=>n.t!=='frame').map(n=>[n.id,(n.p?node(n.p).title+' / ':'')+n.title])]);
  aside.innerHTML='<div class="libtop"><b>Компоненты</b><small>'+entries.length+'</small><span class="spacer"></span><button data-a="back" aria-label="Закрыть библиотеку">'+ico('x')+'</button></div>'+
  '<details><summary>'+tr2('Шаблоны и скрипты','Templates and scripts')+'</summary><div class="presets">'+io.templates().map((t,i)=>'<button data-template="'+i+'">'+ico('plus')+esc(t)+'</button>').join('')+'</div></details>'+
- (lanes.length?'':'<div data-tape-panel>'+(io.tape?.()||'')+'</div>')+
+ (lanes.length?'':shelfView())+
+  (lanes.length?'':'<div data-tape-panel>'+(io.tape?.()||'')+'</div>')+
  '<input type="search" data-find aria-label="Поиск компонентов" placeholder="Поиск по библиотеке…" value="'+esc(searchTerm)+'">'+
  '<div class="dirs">'+[['all','Все'],...families.map((a,i)=>[String(i),a[0]]),['local','Из профиля']].map(([k,t])=>'<button data-family="'+k+'" aria-pressed="'+(k===category)+'">'+t+'</button>').join('')+'</div>'+
  '<div class="targetLabel">Добавить в '+selectField('','p',all,String(adding.p),'place')+'</div>'+
@@ -1897,7 +1995,7 @@ function groupForm(n){
  '<button class="choice" data-fold="'+n.id+'">'+ico('layers')+(n.open?'Свернуть':'Раскрыть')+'</button>'+
  (!exec&&!n.binding?'<button class="choice" data-a="ungroup">'+ico('ungroup')+'Разгруппировать</button>':'')+
  (!children(n.id).length?'<button class="danger" data-a="remove">'+ico('trash-2')+'Удалить пустую группу</button>':'')+
- (exec?testForm()+savedCopies(n)+componentBox()+'<div data-live-run>'+liveTools()+'</div><details><summary>'+tr2('Действия и условия','Actions and conditions')+'</summary><div class="presets">'+kindsAdvanced.map((k,i)=>'<button data-technical="'+k+'">'+ico('plus')+advancedNames()[i]+'</button>').join('')+'</div></details>':'')+
+ (exec?testForm()+(!lanes.length?'<button data-save-part="flow">'+ico('copies')+tr2('Сохранить как шаблон','Save as template')+'</button>':'')+savedCopies(n)+componentBox()+'<div data-live-run>'+liveTools()+'</div><details><summary>'+tr2('Действия и условия','Actions and conditions')+'</summary><div class="presets">'+kindsAdvanced.map((k,i)=>'<button data-technical="'+k+'">'+ico('plus')+advancedNames()[i]+'</button>').join('')+'</div></details>':'')+
  (n.binding||n.template?removeRule(n)+(n.binding&&n.trigger==='Вручную'?'<button data-native="manual">Выполнить</button>':''):'')+'</div>'+childList(n)+(has?'<div class="connected">'+ls.map(line).join('')+'</div>':'')
 }
 function extra(n){
@@ -2013,7 +2111,7 @@ function inspector(){
  }
  if(!edge&&!adding&&!multi.length&&s.page==='setup'&&n.step!=null&&!n.origin){
    const owner=node(n.p),row=under(n,6)?base.steps[n.step]:(owner?.template||base.rules[owner?.index])?.graph?.[n.step]
-   if(row&&!row.parts)aside.insertAdjacentHTML('beforeend',componentBox(row))
+   if(row&&!row.parts)aside.insertAdjacentHTML('beforeend',componentBox(row)+(!lanes.length&&owner?.t==='folder'&&!under(n,6)?'<button data-save-part="step">'+ico('copies')+tr2('Сохранить блок как шаблон','Save step as template')+'</button>':''))
  }
  icons()
 }
@@ -2539,6 +2637,16 @@ root.addEventListener('click',e=>{
     q('[data-condition-result]').textContent=io.condition(n)?tr2('Условие выполнено · без запуска','Condition met · no commands run'):tr2('Условие не выполнено','Condition not met')
     return
  }
+ if(d.adapt)return adaptiveChoice(d.adapt)
+ if(d.savePart)return rememberPart(node(s.sel),d.savePart==='step')
+ if(d.reuse!=null){
+    const r=personal()[+d.reuse]
+    if(r&&!bindingIssues(r).length)return importWorkflow(freshCopy(r),-1)
+    return status(tr2('Проверьте привязки шаблона','Check template bindings'))
+ }
+ if(d.forget!=null&&personal()[+d.forget]){
+    remember();s.shelf=personal().filter((_,i)=>i!==+d.forget);palette();aside.querySelector('.personal').open=true;save();return
+ }
  if(d.previewRoute)return testRoute(node(s.sel),b)
  if(d.jsonAdd)return jsonCopy(b)
  if(d.native)return runNative(d.native,node(s.sel))
@@ -2639,6 +2747,7 @@ root.addEventListener('click',e=>{
 });
 aside.addEventListener('input',e=>{if(e.target.hasAttribute('data-find')){pageIndex=0;filterPalette(e.target.value)}});
 aside.addEventListener('change',e=>{
+ if(e.target.dataset.bind)return adaptiveChoice(e.target.dataset.bind)
  if(e.target.dataset.position)return reorder(e.target.closest('[data-lane]').dataset.lane,+e.target.dataset.position,+e.target.value)
  if(e.target.dataset.sequence)return alterSequence(e.target,list=>list[+e.target.dataset.index]=e.target.value)
  if(e.target.dataset.extra){

@@ -32,7 +32,7 @@ bool runTuning(const J& e,ULONGLONG now){
         diagnosis::measure(now);modes::status();return true;
     }
     bool selectProfile=e.at("tune")=="profile";
-    if(selectProfile&&(size_t(level)>=modes::data.at("profiles").size()||modes::profileAt(level).at("name")!=e.at("profileName")))return false;
+    if(selectProfile&&(modes::manual(now)||size_t(level)>=modes::data.at("profiles").size()||modes::profileAt(level).at("name")!=e.at("profileName")))return false;
     J request={{"minutes",minutes},{"index",selectProfile?level:-1},{"pace",selectProfile?0:level},
                {"serial",diagnosis::trial.serial},{"rev",modes::data.at("rev")},{"active",modes::active()}};
     modes::startTrial(request,true,true);return true;

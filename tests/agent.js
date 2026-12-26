@@ -9,7 +9,7 @@ const requests=[
  rpc('tools/call',4,{name:'invalid',arguments:{}}),rpc('ping',5),
  rpc('tools/call',6,{name:'pulse_check_optimization',arguments:{}})
 ]
-const child=spawnSync('build/widget.exe',['--test-stdio'],{input:requests.map(j=>JSON.stringify(j)+'\n').join(''),encoding:'utf8',timeout:15000})
+const child=spawnSync(process.env.PULSE_WIDGET||'build/widget.exe',['--test-stdio'],{input:requests.map(j=>JSON.stringify(j)+'\n').join(''),encoding:'utf8',timeout:15000})
 assert.equal(child.status,0,child.stderr)
 const res=child.stdout.trim().split('\n').map(line=>JSON.parse(line))
 assert.deepEqual(res.map(j=>j.id),[1,2,3,4,5,6])
@@ -27,7 +27,7 @@ assert.deepEqual(JSON.parse(res[5].result.content[0].text),{available:false,queu
 const example=JSON.parse(require('node:fs').readFileSync('docs/guides/access.md','utf8').split('```json')[1].split('```')[0])
 example.revision=summary.revision
 const submit=rpc('tools/call',6,{name:'pulse_propose_workflow',arguments:example})
-const roundTrip=spawnSync('build/widget.exe',['--test-stdio'],{input:[...requests.slice(0,2),submit,submit,requests[3]].map(j=>JSON.stringify(j)+'\n').join(''),encoding:'utf8',timeout:15000})
+const roundTrip=spawnSync(process.env.PULSE_WIDGET||'build/widget.exe',['--test-stdio'],{input:[...requests.slice(0,2),submit,submit,requests[3]].map(j=>JSON.stringify(j)+'\n').join(''),encoding:'utf8',timeout:15000})
 assert.equal(roundTrip.status,0,roundTrip.stderr)
 const [,proposal,repeat,after]=roundTrip.stdout.trim().split('\n').map(line=>JSON.parse(line).result)
 const draft=JSON.parse(proposal.content[0].text)
@@ -46,7 +46,7 @@ const advanced={...example,requestId:'typed-1',steps:[
 ]}
 const attempt=(arg,name='pulse_propose_workflow')=>{
  const input=[...requests.slice(0,2),rpc('tools/call',7,{name,arguments:arg})].map(j=>JSON.stringify(j)+'\n').join('')
- const result=spawnSync('build/widget.exe',['--test-stdio'],{input,encoding:'utf8',timeout:15000})
+ const result=spawnSync(process.env.PULSE_WIDGET||'build/widget.exe',['--test-stdio'],{input,encoding:'utf8',timeout:15000})
  assert.equal(result.status,0,result.stderr)
  return JSON.parse(result.stdout.trim().split('\n').at(-1)).result
 }
@@ -54,11 +54,11 @@ assert.equal(JSON.parse(attempt(advanced).content[0].text).queued,true)
 assert.equal(summary.canvas.manualTrigger,7)
 assert.equal(summary.capabilities.directExecution,false)
 assert.equal(summary.capabilities.requestActions,false)
-assert.deepEqual(summary.capabilities.triggers,['login','daily','service','memory','app','resume','wsl','manual'])
+assert.deepEqual(summary.capabilities.triggers,['login','daily','service','memory','app','resume','wsl','manual','system'])
 const sources=[
  {trigger:'login',beforeQueue:true},{trigger:'daily',time:'10:15'},{trigger:'service',triggerService:'DemoService'},
  {trigger:'memory',threshold:80},{trigger:'app',triggerApp:'Demo.exe'},{trigger:'resume'},
- {trigger:'wsl',triggerMachine:'PrivateDemoWSL'},{trigger:'manual'}
+ {trigger:'wsl',triggerMachine:'PrivateDemoWSL'},{trigger:'manual'},{trigger:'system',event:'cpu',eventValue:80}
 ]
 for(const [i,data] of sources.entries()){
  const response=attempt({...advanced,...data},'pulse_check_workflow')
@@ -88,6 +88,18 @@ assert.equal(JSON.parse(attempt(manual).content[0].text).queued,true)
 assert.equal(attempt({...manual,folders:['a/b']}).isError,true)
 const wrap=steps=>[{kind:'sub',name:'Group',okTo:-1,parts:[{name:'Private name',startAt:0,steps}]}]
 const nested={...manual,steps:wrap(wrap(manual.steps))}
+const optimized={...advanced,trigger:'system',event:'game',eventApp:'PrivateGame.exe',steps:[
+ {kind:'tune',name:'Private action',tune:'profile',level:3,minutes:15,okTo:-1}
+]}
+const review=JSON.parse(attempt(optimized,'pulse_check_workflow').content[0].text)
+assert.ok(review.review.disabled&&review.review.localApproval&&!review.queued)
+assert.equal(review.review.after,1)
+assert.ok(!JSON.stringify(review).includes('Private'))
+assert.equal(review.steps[0].setting,'profile')
+assert.equal(attempt({...optimized,event:'file',eventApp:'C:\\private.txt'},'pulse_check_workflow').isError,true)
+assert.equal(attempt({...optimized,revision:'old'},'pulse_check_workflow').isError,true)
+assert.equal(attempt({...optimized,steps:[{...optimized.steps[0],tune:'priority',subject:'private.exe'}]},'pulse_check_workflow').isError,true)
+assert.equal(attempt({...optimized,steps:[{...optimized.steps[0],tune:'awake',level:0,minutes:900}]},'pulse_check_workflow').isError,true)
 const checked=JSON.parse(attempt(nested,'pulse_check_workflow').content[0].text)
 assert.equal(checked.forecast.executed,false)
 assert(checked.forecast.trace.some(([loc,code])=>loc==='1/1/3'&&code==='no'))

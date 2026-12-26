@@ -130,7 +130,16 @@ bool defer(ULONGLONG now){
 int temporary=-1,returnTo=-1;
 bool memorySwitch=false;
 bool alarm=false,muted=false;
-ULONGLONG nextCheck{},snooze{};
+ULONGLONG nextCheck{},snooze{},manualUntil{};
+bool manual(ULONGLONG now){return manualUntil>now;}
+void holdManual(ULONGLONG now,int minutes){
+    if(minutes!=0&&minutes!=15&&minutes!=60&&minutes!=240)throw std::runtime_error("priority");
+    manualUntil=minutes?now+60000ull*minutes:0;
+}
+int adaptiveChoice(bool manualHold,bool temporaryMode,bool trialRunning,int scheduled,int app,bool pressure){
+    if(manualHold||trialRunning||temporaryMode)return -1;
+    return scheduled>=0?scheduled:app>=0?app:pressure?4:-1;
+}
 std::set<int> unavailable;
 std::set<string> runningApps;
 string lastMinute;
@@ -183,7 +192,7 @@ void status(){
         {"memory",sample.memory},{"cpu",sample.cpu},
         {"total",sample.total/1048576},{"free",sample.total?J(sample.available/1048576):J(nullptr)},
         {"vm",sample.vm?J(*sample.vm/1048576):J(nullptr)},{"rev",data.at("rev")},{"returnTo",returnTo},
-        {"refresh",selectedMode().at("refresh")},{"temporary",temporary>=0},{"trial",diagnosis::trial.state(now)},
+        {"manualMinutes",manual(now)?(manualUntil-now+59999)/60000:0},{"refresh",selectedMode().at("refresh")},{"temporary",temporary>=0},{"trial",diagnosis::trial.state(now)},
         {"interval",interval},{"regular",regularRate(interval)},{"effective",refresh(interval)}};
     if(view==9&&primary.diagnosticScope!=3){
         if(!primary.diagnosticScope){
@@ -221,6 +230,7 @@ void change(int n,bool automatic=false,bool transient=false,bool inFlow=false){
         auto next=data;next["previous"]=temporary>=0?returnTo:active();next["active"]=n;
         persist(next);temporary=returnTo=-1;
     }
+    if(!automatic&&!transient)holdManual(GetTickCount64(),60);
     const bool finishingTrial=!transient&&diagnosis::trial.index>=0;
     if(finishingTrial)diagnosis::trial.clear();
     if(!automatic){muted=true;alarm=false;snooze=GetTickCount64()+1000ull*signal().cooldown;}
@@ -328,6 +338,10 @@ void handle(const J& j){
     require(j.at("rev")==data.at("rev")&&j.at("active")==active()&&!blocked());
     if(op=="trial"){startTrial(j);return;}
     if(op=="apply"){change(j.at("index"));return;}
+    if(op=="manual"){
+        require(temporary<0&&integer(j.at("minutes"),0,240));
+        holdManual(GetTickCount64(),j.at("minutes"));status();return;
+    }
     require(op=="save"&&temporary<0);
     auto next=j.at("data");
     require(valid(next));
@@ -388,6 +402,8 @@ void pollModes(ULONGLONG now){
     if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
     diagnosis::share(now);
     if(primary.visible()&&!primary.freeze&&view==9&&primary.diagnosticScope!=3)status();
+    if(manualUntil&&view==8&&primary.visible())status();
+    if(manualUntil&&!manual(now))manualUntil=0;
     if(blocked()||!initialized||!schedulesKnown)return;
     SYSTEMTIME t;GetLocalTime(&t);
     string clock=std::format("{:02}:{:02}",t.wHour,t.wMinute);
@@ -407,9 +423,10 @@ void pollModes(ULONGLONG now){
               !runningApps.contains(profileAt(temporary)["value"].get<string>())))change(returnTo,true);
         return;
     }
-    if(scheduled>=0)change(scheduled,true);
-    else if(target>=0){memorySwitch=false;change(target,true,true);}
-    else if(high&&data["autoEco"]==true&&!muted&&active()!=4){memorySwitch=true;change(4,true,true);}
+    auto next=adaptiveChoice(manual(now),false,diagnosis::trial.active(),scheduled,target,high&&data["autoEco"]==true&&!muted&&active()!=4);
+    if(next<0||next==active())return;
+    if(scheduled>=0)change(next,true);
+    else{memorySwitch=target<0;change(next,true,true);}
 }
 } // namespace modes
 bool autoMachine(const Policy& p){return modes::machineEnabled(p);}

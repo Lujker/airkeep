@@ -23,6 +23,7 @@
 !/tests/processes.js
 !/tests/chronicle.js
 !/tests/diagnostics.js
+!/tests/portable.js
 !/tests/compatibility.js
 !/tests/parity.js
 !/tests/transport.js

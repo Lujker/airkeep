@@ -7502,7 +7502,10 @@ function modePage(){
  '<div class="line h wrap"><span class="grow">'+esc(modeValue(p))+'</span>'+actions+'</div>')+
  optionGroup(T('Automatic launches','Автоматический запуск'),'<div class="tile-caption">'+T('Applies to Pulse only. Running apps, native startup and manual WSL pauses stay unchanged.','Управляет запусками через Pulse. Запущенные приложения, штатная автозагрузка и ручные паузы WSL сохраняются.')+'</div>'+
  (body||option('list',T('No active entries','Нет активных записей'),T('Configure startup and rules first.','Настройте автозапуск и правила.'))))+
- optionGroup(T('Switching','Переключение'),optionSwitch('bolt',T('Global shortcuts','Горячие клавиши'),'Ctrl + Alt + 0 … 9'+(badKeys.length?' · '+T('Unavailable','Заняты')+' '+badKeys.join(', '):''),'modeKeys',modes.hotkeys))+'</div></div>'
+ optionGroup(T('Switching','Переключение'),option('pin',T('Manual priority','Ручной приоритет'),modeStatus.manualMinutes?T('Automatic profiles paused for ','Автоматические профили приостановлены на ')+modeStatus.manualMinutes+T(' min',' мин'):
+ T('Manual profile changes take priority for an hour. Otherwise, schedule → app → memory pressure. Temporary settings return automatically.','После ручного выбора профиль действует час. Далее по приоритету идут расписание, приложение и нагрузка на ОЗУ. Временный профиль вернётся автоматически.'),
+ modeStatus.temporary?'':modeStatus.manualMinutes?btn('modePin:0',T('Resume switching','Вернуть автоматику'),'action'):select('pinMinutes',['15 '+T('min','мин'),'1 '+T('h','ч'),'4 '+T('h','ч')],1,T('Duration','Длительность'))+btn('modePin:1',T('Pin','Закрепить'),'action'))+
+ optionSwitch('bolt',T('Global shortcuts','Горячие клавиши'),'Ctrl + Alt + 0 … 9'+(badKeys.length?' · '+T('Unavailable','Заняты')+' '+badKeys.join(', '):''),'modeKeys',modes.hotkeys))+'</div></div>'
 }
 function modeSave(next,wasActive=next.active){
  if(modeStatus.temporary)return toast(T('Revert the temporary mode before editing.','Перед изменением верните предыдущий режим.'))
@@ -7554,6 +7557,7 @@ function editMode(){
  modeSave(data)
 }
 function modeAction(k,i){
+ if(k==='modePin')return modeRequest('manual',{minutes:i?[15,60,240][+$('[data-field=pinMinutes]').value]:0})
  if(k==='modePick'){modeIndex=i;$('#main').scrollTop=0;repaint(true)}
  if(k==='modeClone'||k==='modeEdit')modeDialog(i,k==='modeClone')
  if(k==='modeSave')editMode()
@@ -8520,10 +8524,10 @@ function modeMessage(j){
     if(s.page===9)repaint(true)
  }
  if(j.modeStatus){
-    const changedMode=modeStatus.temporary!==j.modeStatus.temporary||modeStatus.returnTo!==j.modeStatus.returnTo
+    const changedMode=modeStatus.temporary!==j.modeStatus.temporary||modeStatus.returnTo!==j.modeStatus.returnTo||modeStatus.manualMinutes!==j.modeStatus.manualMinutes
     if(s.freeze&&s.page===9&&optimizerTab===0&&modeStatus.series){
        // A frozen graph must not hide a trial ending or a user-initiated undo.
-       for(const key of ['trial','comparison','active','title','rev','temporary','returnTo','effective','regular','refresh','alarm'])
+       for(const key of ['trial','comparison','active','title','rev','temporary','returnTo','effective','regular','refresh','alarm','manualMinutes'])
          if(key in j.modeStatus)modeStatus[key]=j.modeStatus[key]
     }else modeStatus=j.modeStatus
     if(changedMode&&s.page===9&&optimizerTab===2)repaint(true)

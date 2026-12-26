@@ -34,11 +34,11 @@ bool replay(const string& id){
 }
 J workflowTriggers(){
     // Same order as dashboard::eventMatches and the Studio trigger picker.
-    return J::array({"login","daily","service","memory","app","resume","wsl","manual"});
+    return J::array({"login","daily","service","memory","app","resume","wsl","manual","system"});
 }
 void bindEvent(J& flowRule,const J& args){
     if(!args.contains("trigger")){
-        for(auto keyName:{"time","threshold","triggerMachine","triggerService","triggerApp"})require(!args.contains(keyName));
+        for(auto keyName:{"time","threshold","triggerMachine","triggerService","triggerApp","event","eventValue","eventApp"})require(!args.contains(keyName));
     }else{
         const auto names=workflowTriggers();
         const auto pos=std::find(names.begin(),names.end(),args.at("trigger"));
@@ -52,6 +52,14 @@ void bindEvent(J& flowRule,const J& args){
             (event!=2||(flow::textOK(unit)&&!unit.empty()))&&(event!=4||(flow::textOK(exe)&&!exe.empty())));
         flowRule.update(J{{"t",event},{"windows",machine.empty()},{"machine",machine},{"unit",unit},
             {"triggerApp",exe},{"time",args.value("time","09:00")},{"limit",args.value("threshold",85)},{"c",event==3?2:0}});
+        if(event==8){
+            auto desc=J{{"kind",args.at("event")},{"value",args.value("eventValue",0)},{"subject",args.value("eventApp","")}};
+            // Local file names are deliberately limited to the on-device editor.
+            require(desc.at("kind")!="file"&&scene::valid(desc));flowRule["watch"]=desc;
+        }else{
+            for(auto field:{"event","eventValue","eventApp"})require(!args.contains(field));
+            flowRule.erase("watch");
+        }
         if(event!=0)flowRule.erase("beforeQueue");
     }
     if(args.contains("beforeQueue")){
@@ -60,7 +68,7 @@ void bindEvent(J& flowRule,const J& args){
     }
 }
 J nodeKinds(){
-    return J::array({"note","wait","distro","unit","service","probe","compare","logic","branch","log","sub","repeat","parallel","http","channel","browser","desktop"});
+    return J::array({"note","wait","distro","unit","service","probe","compare","logic","branch","log","sub","repeat","parallel","http","channel","browser","desktop","tune"});
 }
 J graphContract(){
     // Fields describe the public contract only. Private arguments never enter
@@ -166,6 +174,8 @@ J tools(int level){
         add("pulse_propose_component","Draft a wait or notification for the workflow editor. Optional gate ready/time/net/cpu/ram/port, limit, delay and timeout in seconds. Requires review.",p,J::array({"revision","requestId","name","kind"}));
         auto wf=common;
         wf["trigger"]={{"type","string"},{"enum",workflowTriggers()}};
+        wf["event"]={{"type","string"},{"enum",J::array({"cpu","free","battery","batteryPower","ac","online","removable","game","foreground","fullscreen","exit"})}};
+        wf["eventValue"]=number;wf["eventApp"]=text;
         wf["triggerMachine"]=text;wf["triggerService"]=text;wf["beforeQueue"]=flag;
         wf["folders"]={{"type","array"},{"maxItems",4},{"items",{{"type","string"},{"maxLength",48}}},
                        {"description","Visual group path inside the host. Does not change the trigger."}};
@@ -175,7 +185,8 @@ J tools(int level){
             {"name",text},{"machine",text},{"gate",{{"type","string"},{"enum",J::array({"time","ready","net","cpu","ram","port"})}}},
             {"limit",number},{"delay",number},{"timeout",number},{"okTo",number},{"failTo",number}};
         for(auto keyName:{"sensor","subject","arg","arg2","op","out"})node[keyName]=text;
-        node["sensor"]["enum"]=J::array({"number","bool","cpu","memory","free","vm","disk","battery","ac","hour","online","tcp","serviceUp","appUp","distroUp","unitUp","wslFree","uptime"});
+        node["sensor"]["enum"]=J::array({"number","bool","cpu","memory","free","vm","disk","battery","ac","hour","online","tcp","serviceUp","appUp","distroUp","unitUp","wslFree","uptime","foreground","fullscreen","removable"});
+        node["tune"]={{"type","string"},{"enum",J::array({"pace","profile","awake"})}};node["minutes"]=number;node["level"]=number;
         node["value"]={{"type",J::array({"integer","boolean"})}};node["format"]=flag;
         for(auto f:{"connection","payload","method","pointer","severity"})node[f]=text;
         node["channels"]={{"type","array"},{"items",text},{"maxItems",3}};
@@ -187,14 +198,14 @@ J tools(int level){
         node["parts"]={{"type","array"},{"items",{{"oneOf",J::array({number,partSchema})}}},{"minItems",1},{"maxItems",4}};
         wf["steps"]={{"type","array"},{"minItems",1},{"maxItems",20},{"items",{{"type","object"},
             {"properties",node},{"required",J::array({"name","kind","okTo"})},{"additionalProperties",false}}}};
-        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp, wsl triggerMachine, service triggerService and optional triggerMachine for WSL. Login accepts beforeQueue. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
+        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp, wsl triggerMachine, service triggerService and optional triggerMachine for WSL. System needs event plus eventApp (EXE name for game, foreground or exit) or eventValue (CPU or battery percent, free MiB). Tune needs tune, minutes 5/15/30/60, level (profile index, pace 5/10 seconds, awake 0 sleep or 1 display). Login accepts beforeQueue. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
         add("pulse_inspect_workflow","Analyze a saved workflow by zero-based rule index. Returns structure without paths, names, message text or arguments.",{{"revision",text},{"index",number}},J::array({"revision","index"}));
         wf["sample"]={{"type","object"},{"description","Simulation only. Optional cpu, memory percentages, freeMiB, online (boolean), outcome ok/fail/timeout/cancel and zero-based target."}};
         add("pulse_check_workflow","Check a proposed workflow without saving or executing. Same input as pulse_propose_workflow. Returns redacted topology and typed outputs.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
         J change={{"index",number},{"branch",number}};
         J edit={{"revision",text},{"requestId",text},{"index",number},{"copyAs",text},
             {"folders",wf.at("folders")},{"canvasHost",text},{"beforeQueue",flag},
-            {"trigger",wf.at("trigger")},{"triggerMachine",text},{"triggerService",text},{"triggerApp",text},{"time",text},{"threshold",number},
+            {"trigger",wf.at("trigger")},{"event",wf.at("event")},{"eventValue",number},{"eventApp",text},{"triggerMachine",text},{"triggerService",text},{"triggerApp",text},{"time",text},{"threshold",number},
             {"path",{{"type","array"},{"maxItems",4},{"items",{{"type","object"},{"properties",change},{"required",J::array({"index","branch"})},{"additionalProperties",false}}}}},
             {"startAt",number},{"node",number},{"okTo",number},{"failTo",number},{"delay",number},{"timeout",number},{"on",flag}};
         edit["edits"]={{"type","array"},{"minItems",1},{"maxItems",32},{"items",{
@@ -247,6 +258,11 @@ J topology(const J& wf){
         for(auto prop:{"kind","gate","okTo","failTo","on","delay","timeout","loops","interval"})
             if(e.contains(prop))info[prop]=e.at(prop);
         if(connections::handles(e.at("kind"))&&e.contains("out"))info["output"]="integer";
+        if(e.at("kind")=="tune"){
+            info["setting"]=e.at("tune");info["minutes"]=e.at("minutes");
+            if(e.at("tune")=="priority")info["preserveOnly"]=true;
+            else info["level"]=e.at("level");
+        }
         if(e.at("kind")=="probe")info["output"]=flow::graphOps::numeric(e.at("sensor"))?"integer":"boolean";
         if(e.at("kind")=="logic"||e.at("kind")=="compare")info["output"]="boolean";
         if(flow::graphOps::oneOf(e.at("kind"),{"app","script","builtin"}))info["preserveOnly"]=true;
@@ -260,6 +276,7 @@ J topology(const J& wf){
     if(wf.contains("t")){
         result["trigger"]=wf.at("t");
         result["source"]=wf.value("windows",true)?"windows":"wsl";
+        if(wf.at("t")==8)result["event"]=wf.at("watch").at("kind");
         if(wf.at("t")==0)result["beforeQueue"]=wf.value("beforeQueue",false);
     }
     return result;
@@ -315,6 +332,7 @@ void identify(J& wf,const J& args,bool renew=false){
 bool permittedField(const string& type,const string& field){
     using flow::graphOps::oneOf;
     if(oneOf(field,{"kind","name","machine","gate","limit","delay","timeout","okTo","failTo"}))return true;
+    if(type=="tune")return oneOf(field,{"tune","level","minutes"});
     if(type=="probe")return oneOf(field,{"out","sensor","subject","value"});
     if(type=="logic")return oneOf(field,{"out","arg","arg2","op"});
     if(type=="compare")return oneOf(field,{"out","arg","op","value"});
@@ -341,10 +359,20 @@ J decodeSteps(const J& rowsIn,const J& list,const J& schema,int initialDepth=0){
                     fieldType=="boolean"?v.is_boolean():fieldType=="integer"?v.is_number_integer():v.is_string());
             }
             auto type=row.at("kind").get<string>();
-            require(type=="note"||type=="wait"||type=="distro"||type=="unit"||type=="service"||flow::graphOps::operation(type));
+            require(type=="tune"||type=="note"||type=="wait"||type=="distro"||type=="unit"||type=="service"||flow::graphOps::operation(type));
             auto item=flow::migration(type,row.at("name"),row.value("machine",""),"");
             item["okTo"]=row.at("okTo");item["delay"]=0;item["gate"]="time";
             for(auto field:{"delay","gate","limit","timeout","failTo"})if(row.contains(field))item[field]=row.at(field);
+            if(type=="tune"){
+                require(flow::graphOps::oneOf(row.at("tune"),{"pace","awake","profile"}));
+                for(auto prop:{"tune","minutes","level"})item[prop]=row.at(prop);
+                if(item.at("tune")=="profile"){
+                    auto cfg=load(modes::storage,modes::defaults());
+                    require(modes::valid(cfg)&&modes::integer(row.at("level"),0,int(cfg.at("profiles").size())-1));
+                    item["profileName"]=cfg.at("profiles").at(row.at("level").get<int>()).at("name");
+                }
+            }
+            if(type=="probe")require(row.at("sensor")!="fileExists");
             if(flow::graphOps::operation(type)){
                 for(auto prop:{"sensor","subject","out","arg","arg2","op","value","loops","interval"})if(row.contains(prop))item[prop]=row.at(prop);
                 if(type=="probe"&&row.at("sensor")=="appUp")require(row.contains("subject"));
@@ -594,6 +622,15 @@ J invoke(const string& name,const J& params,int level){
         auto check=prepare(name=="pulse_check_revision"?"pulse_revise_workflow":"pulse_propose_workflow",args).at("value");
         auto result=topology(check);
         result["forecast"]=Forecast{}.simulate(check,sampleData);
+        auto before=load(ruleKey,J::array());
+        bool replace=args.contains("index")&&!args.contains("copyAs");
+        auto prior=replace?before.at(args.at("index").get<size_t>()):J::object();
+        auto previousGraph=prior.value("graph",J::array());
+        size_t changed=0;
+        for(size_t i=0;i<check.at("graph").size();++i)
+            if(i>=previousGraph.size()||check.at("graph").at(i)!=previousGraph.at(i))++changed;
+        result["review"]={{"replaces",replace},{"changedSteps",changed},{"before",previousGraph.size()},{"after",check.at("graph").size()},
+            {"newTrigger",check.at("t")},{"disabled",true},{"localApproval",true},{"revision",stamp()}};
         result["valid"]=true;result["queued"]=false;return result;
     }
     Guard lock;
