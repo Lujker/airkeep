@@ -4,31 +4,50 @@ function popHeading(t,more=''){
 }
 const appNames=k=>apps()[k]?.[0]||k
 function indexed(){
+ const labels=names(),system=L('Unavailable · ','Недоступно · ')
+ const unavailable=message=>system+message
  const base=[
- ...Object.keys(apps()).filter(k=>k!=='agent').map(k=>['launch:'+k,appNames(k),L('Application','Приложение')+' · Windows',pad(k),k,'apps']),
- ...ids.map((k,i)=>['page:'+k,pageName(k),'WSL Pulse · '+(i===9?'Alt+N':'Alt+'+(i+1)),glyph(k==='feed'?'bell':k),k+' '+['обзор overview','wsl','ресурсы resources','службы services','автозагрузка startup','автоматизации automation','оптимизация optimization','настройки settings','о программе about','активность activity'][i],'actions']),
- ...S.guests.map(g=>['guest:'+g.id,g.name,'WSL · '+guestState(g),glyph(g.icon,g.color),'distribution дистрибутив '+g.id,'guest']),
+ ...Object.keys(apps()).filter(k=>k!=='agent').map(k=>['launch:'+k,appNames(k),L('Application','Приложение')+' · Windows',pad(k),k,'apps',
+    k==='docker'&&!S.guests.some(g=>g.id==='docker')?unavailable(L('Docker not found','Docker не найден')):'']),
+ ...ids.map((k,i)=>['page:'+k,pageName(k),'WSL Pulse · '+(i===9?'Alt+N':'Alt+'+(i+1)),glyph(k==='feed'?'bell':k),k+' '+['обзор overview','wsl','ресурсы resources','службы services','автозагрузка startup','автоматизации automation scenario workflow','оптимизация optimization','настройки settings','о программе about','активность activity'][i],'actions']),
+ ...S.guests.map(g=>['guest:'+g.id,g.name,'WSL · '+guestState(g)+(g.held?' · '+L('Manual stop','Остановлен вручную'):''),glyph(g.icon,g.color),'distribution дистрибутив '+g.id,'guest']),
  ['guestTab:catalog',L('Install a distribution','Установить дистрибутив'),'WSL · '+L('Catalog','Каталог'),glyph('plus'),'wsl','actions'],
  ['page:permissions',L('Permissions','Разрешения'),settingsLabel()+' · WSL Pulse',glyph('shield'),'permissions права','actions'],
- ['page:agents','MCP · '+L('Agent connections','Подключения агентов'),activityTitle(),glyph('spark','violet'),'agents агенты','actions']
+ ['page:agents','MCP · '+L('Agent connections','Подключения агентов'),activityTitle(),glyph('spark','violet'),'agents агенты','actions'],
+ ...baseDials().map(([k,t,n,u,,shade],i)=>['metric:'+k,t,labels[2]+' · '+(S.empty?noData():n+u),glyph(k,shade),['cpu процессор','ram memory память','disk диск','network сеть','gpu видеокарта'][i],'metric'])
  ]
  if(!privacy()){
-  base.push(...serviceData.map(([k,os,t,state])=>['service:'+k,k,pageName('services')+' · '+os+' · '+t,glyph('services','green'),'service служба '+state,'objects']))
-  base.push(...S.windows.map(w=>['win:'+w.id,w.title,L('Window','Окно')+' · '+appNames(w.app),pad(w.app),'окно window '+w.pid,'objects']))
-  base.push(['port:8080',L('Port 8080','Порт 8080'),'WSL · Ubuntu-24.04 · nginx',glyph('net','green'),'port порт 8080','objects'])
+  for(const [k,os,t,state] of serviceData){
+   if(os!=='Windows'&&!S.guests.some(g=>g.name===os))continue
+   const locked=os!=='Windows'&&!S.guests.find(g=>g.name===os)?.on
+   base.push(['service:'+k,k,labels[3]+' · '+os+' · '+t,glyph('services','green'),'service служба '+state,'service',
+    locked?unavailable(L('distribution stopped','дистрибутив остановлен')):''])
+  }
+  base.push(...S.windows.map(w=>['win:'+w.id,w.title,L('Window','Окно')+' · '+appNames(w.app)+' · '+w.pid,pad(w.app),'окно window '+w.pid,'objects']))
+  const ubuntu=S.guests.find(g=>g.id==='ubuntu')
+  if(ubuntu)base.push(['port:8080',L('Port 8080','Порт 8080'),'WSL · '+ubuntu.name+' · nginx',glyph('net','green'),'port порт 8080','port',ubuntu.on?'':unavailable(L('distribution stopped','дистрибутив остановлен'))])
+  for(const [i,id] of ['ask','build'].entries()){
+   const e=itemById(id)
+   if(e&&!S.revoked?.[i])base.push(['focusEvent:'+id,eventSource(e),activityTitle()+' · '+eventText(e)[0],eventIcon(e),'agent агент '+(i?'b':'a'),'agent'])
+  }
   base.push(...S.events.map(e=>['focusEvent:'+e.id,eventText(e)[0],activityTitle()+' · '+e.time,eventIcon(e),e.src,'objects']))
+  if(ubuntu)base.push(['project:ubuntu','index.ts',L('File · ','Файл · ')+ubuntu.name+' /home/demo/projects',pad('files'),'desktop folder project проекты','file',ubuntu.on?'':unavailable(L('distribution stopped','дистрибутив остановлен'))])
  }
  return base
 }
-function filtered(q){
- const p={'@':'guest','>':'actions','#':'objects','/':'apps'},prefix=p[q[0]]
- const terms=q.slice(prefix?1:0).trim().toLocaleLowerCase().split(/\s+/g).filter(Boolean)
- return indexed().filter(r=>(!prefix||prefix===r[5])&&terms.every(s=>[r[1],r[2],r[4]].some(x=>x.toLocaleLowerCase().includes(s))))
- .sort((a,b)=>score(b)-score(a)).slice(0,40)
- function score(r){
-  const t=r[1].toLowerCase(),v=terms.join(' ')
-  return (t===v?20:t.startsWith(v)?10:0)+(r[5]==='guest'?4:r[5]==='actions'?2:0)
+function filtered(q){return PulseLookup.pick(PulseLookup.parse(q),indexed())}
+function visitHit(i){
+ const hit=S.hits[i]
+ if(!hit)return
+ // Re-resolve the exact key. Never open a replacement selected by a stale index.
+ const current=indexed().find(r=>r[0]===hit[0])
+ if(!current||current[6]||hit[6]){
+  const msg=current?.[6]||L('This item is no longer available','Объект больше недоступен')
+  const box=el('lookupNotice')
+  if(box){box.textContent=msg;box.hidden=false}
+  return
  }
+ dispatch(hit[0])
 }
 function results(){
  const q=(S.query||'').trim()
@@ -38,17 +57,17 @@ function results(){
   return titleBar(L('Pinned','Закреплено'),cmd('allApps',L('All apps','Все приложения')+I('right',13),'link'))+
     '<div class="launchGrid">'+grid.map(k=>cmd('launch:'+k,pad(k,36)+'<span class="cut">'+esc(appNames(k))+'</span>','',appNames(k),'data-launch="'+k+'"')).join('')+'</div>'+
     titleBar(L('Recent','Недавние'))+S.recent.slice(0,2).map(k=>row('launch:'+k,pad(k),appNames(k),privacy()?masked():k==='editor'?'Desktop · index.ts':k==='terminal'?'Ubuntu-24.04':'Windows')).join('')+
-    '<p class="hint">'+L('Try','Попробуйте')+' <kbd>@ Debian</kbd> <kbd># nginx</kbd> <kbd>&gt; '+L('settings','настройки')+'</kbd></p>'
+    '<p class="hint">'+L('Try','Попробуйте')+' <kbd>@ Debian</kbd> <kbd>@ '+L('Agent','агент')+'</kbd> <kbd># nginx</kbd> <kbd>&gt; '+L('settings','настройки')+'</kbd></p>'
  }
  S.hits=filtered(q||'/')
  S.hit=clamp(S.hit,0,Math.max(0,S.hits.length-1))
  return titleBar(q?L('Results','Результаты'):L('All apps','Все приложения'),btn('clearQuery',backLabel(),'left','link'))+
-  (S.hits.length?S.hits.map(([a,t,d,g],i)=>cmd(a,g+label(t,d)+(i===S.hit?'<kbd>Enter</kbd>':''),'row '+(i===S.hit?'sel':''),'','id="hit'+i+'" data-hit="'+i+'"')).join(''):
+  (S.hits.length?S.hits.map(([,t,d,g,,,reason],i)=>cmd('hit:'+i,g+label(t,reason||d)+(i===S.hit?'<kbd>Enter</kbd>':''),'row '+(i===S.hit?'sel':''),'','id="hit'+i+'" data-hit="'+i+'"'+(reason?' aria-disabled="true"':''))).join(''):
     empty(privacy()?L('Personal results are hidden','Личные результаты скрыты'):L('No matches','Совпадений нет')))
 }
 function launchPanel(){
  return inputSearch('query',L('Find an app, Linux service or Pulse action','Приложение, служба Linux или команда Pulse'),S.query)+
-   '<div id="hits" aria-live="polite">'+results()+'</div><div class="launchBottom">'+
+   '<div id="lookupNotice" class="notice" role="status" hidden></div><div id="hits" aria-live="polite">'+results()+'</div><div class="launchBottom">'+
    cmd('pop:profiles',glyph('point','violet')+label(profiles()[cfg().profile],L('Visual profile','Профиль оформления')),'row grow')+
    ib('page:settings','settings',settingsLabel())+ib('pop:power','power',L('Power · demo','Питание · пример'))+'</div>'
 }

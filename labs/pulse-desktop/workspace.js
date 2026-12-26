@@ -111,9 +111,7 @@ function guestContent(g){
    '<label>'+esc(g.name)+'<input id="confirmName" class="field" placeholder="'+esc(g.name)+'"></label>'+
    '<label><input id="copyFirst" type="checkbox" checked> '+L('Save a backup first','Сначала сохранить резервную копию')+'</label><p id="backupHint">'+L('With backup','С резервной копией')+'</p>'+
    '<div class="actions">'+btn('deleteCancel',cancelLabel())+btn('remove:'+g.id,L('Remove in demo','Удалить в макете'),'stop','danger','','disabled id="removeGuest"')+'</div></div>'
-  return titleBar(L('Management','Управление'))+row('mimic:backup',I('stack'),L('Backups','Копии'),'TAR · 14:15')+
-   row('mimic:config',I('sliders'),L('Configuration','Конфигурация'),'.wslconfig · /etc/wsl.conf')+
-   row('askRemove:'+g.id,I('stop'),L('Delete distribution…','Удалить дистрибутив…'),g.name)
+  return guestMaintenance(g)
  }
  if(!g.on)return note(L('This distribution is stopped. Viewing details will not start it.','Дистрибутив остановлен. Просмотр настроек его не запустит.'),'pause')+
  '<div class="setting">'+glyph('disk')+label(L('On disk','На диске'),units(g.used,'GB'))+btn('guestTab:manage',L('Manage','Управление'),'sliders')+'</div>'
@@ -122,25 +120,16 @@ function guestContent(g){
  row('guestTab:services',I('services'),pageName('services'),g.units+' · systemd')+
  row('guestTab:net',I('net'),L('Network','Сеть'),g.id==='docker'?'Docker Engine':'localhost · 8080')+
  row('explain',I('ram'),L('Memory details','Анализ памяти'),units(g.mem))
+ if(S.sub==='terminal'&&privacy())return empty(masked())
  if(S.sub==='terminal')return titleBar(L('Terminal preview','Макет терминала'),pill(L('Offline','Автономно')))+
  '<div class="term"><code>$ pwd<br>/home/demo<br>$ </code><input id="consoleDraft" aria-label="'+L('Unexecuted text','Текст без выполнения')+'" value="'+esc(S.term?.[g.id]||'')+'"></div>'+
  '<p>'+L('Text stays in the mock terminal. Commands are not executed.','Текст сохраняется в макете терминала. Команды не выполняются.')+'</p>'
- if(S.sub==='files')return titleBar(S.dir?.[g.id]||'/home/demo',ib('folder:home','up',L('Parent directory','Вверх')))+['projects','src','docs','build'].map((t,i)=>row('folder:'+t,pad('files'),t,'drwxr-xr-x',units(145-i*23))).join('')
+ if(S.sub==='files')return filePage(g)
  if(S.sub==='services')return serviceRows(g.name)
  if(S.sub==='net')return titleBar(L('Listening ports','Открытые порты'))+row('service:nginx',I('globe'),'nginx','127.0.0.1 · TCP','8080')+row('service:ssh',I('terminal'),'OpenSSH','127.0.0.1 · TCP','22')
  if(S.sub==='packages')return titleBar(L('Packages','Пакеты'))+['nginx','bash','systemd'].map((p,i)=>row('mimic:package',I('cube'),p,'apt · amd64',['1.26','5.2','255'][i])).join('')
  return titleBar(L('Journal','Журнал'))+note('14:32 · systemd · '+L('Started','Запущено')+' nginx')+note('14:28 · '+g.name+' · '+L('Ready','Готово'))
 }
-function catalogPage(){
- const id='openSUSE-Tumbleweed',exists=S.guests.some(g=>g.id==='suse')
- return head(L('Distribution catalog','Каталог дистрибутивов'))+
- '<div class="card v">'+note(L('Example installation only. No download.','Пример установки. Ничего не скачивается.'))+
- '<div class="h">'+glyph('cube','green',38)+label(id,'Microsoft WSL · x64')+
- (exists?btn('guest:suse',openLabel(),'right'):S.installing?'<div class="v grow">'+progress(S.installing)+btn('cancelInstall',cancelLabel(),'close','link')+'</div>':btn('install',L('Install in demo','Установить в макете'),'plus'))+'</div>'+
- (S.installError?note(L('Download interrupted. Try again.','Загрузка прервана. Можно повторить.'),'alert'):'')+
- (S.installing?btn('interrupt',L('Simulate failure','Проверить ошибку'),'alert','link'):'')+'</div>'
-}
-
 function serviceRows(os){
  const visible=serviceData.filter(([,host])=>host===os)
  return visible.map(([k,host,t,origin,mode])=>{

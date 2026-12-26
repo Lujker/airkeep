@@ -579,3 +579,13 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
 .guestGrid>span>.cut{flex:1}
 .pageHead h1{overflow-wrap:anywhere}
 #floater h3,.boardWrap h2{overflow-wrap:anywhere}
+
+.fileTabs{gap:4px;padding-bottom:10px}
+.fileTabs .h{gap:2px}
+.fileTabs .btn{font-size:12px}
+#installWarning{font-size:12px}
+#lookupNotice{margin-top:7px}
+#hits [aria-disabled=true].sel{opacity:.82}
+#lookupNotice:not([hidden]){display:block;color:var(--amber)}
+.rail .v>.progress{min-width:80px}
+.rail .card .h:has(>#installBtn),.rail .card .h:has(#installPhase){flex-wrap:wrap}

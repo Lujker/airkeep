@@ -71,12 +71,13 @@ document.addEventListener('contextmenu',e=>{if(menuFor(e.target,e.clientX||null,
 document.addEventListener('input',e=>{
  const t=e.target
  if(t.id==='query'){
-  S.query=t.value;S.hit=0;S.allApps=false
+  S.query=t.value;S.hit=0;S.allApps=false;el('lookupNotice').hidden=true
   el('hits').innerHTML=results();el('hits').scrollTop=0;positionPopup()
  }
  if(t.id==='reply')S.answer=t.value
  if(t.id==='processQuery'){S.filter=t.value;S.procScroll=0;el('processTable').scrollTop=0;drawProcessRows()}
  if(t.id==='consoleDraft')S.term={...S.term,[S.dist]:t.value}
+ if(t.id==='installName'){S.nextName=t.value;guestFormState()}
  if(t.id==='confirmName')el('removeGuest').disabled=t.value!==selectedGuest()?.name
  if(t.id==='copyFirst')el('backupHint').textContent=t.checked?L('With backup','С резервной копией'):L('Permanent · no backup','Безвозвратно · без копии')
  if(t.dataset.slide){
@@ -123,7 +124,7 @@ document.addEventListener('keydown',e=>{
  else if(k==='F10'&&e.shiftKey){if(!menuFor(e.target))return}
  else if(id==='query'&&['ArrowDown','ArrowUp','Enter'].includes(k)){
    if(k==='Enter'){
-    if(S.hits[S.hit])dispatch(S.hits[S.hit][0])
+    visitHit(S.hit)
    }else if(S.hits.length)selectHit(S.hit+(k==='ArrowDown'?1:-1))
    else $('#hits button')?.focus()
  }else if(id==='reply'&&k==='Enter')dispatch('send:custom')

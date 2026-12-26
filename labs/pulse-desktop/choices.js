@@ -83,7 +83,7 @@ function openGuest(id,tab){
  S.localTabs??={}
  if(S.dist&&S.sub!=='catalog')S.localTabs[S.dist]=S.sub
  S.dist=id;S.sub=tab||S.localTabs[id]||'summary'
- S.deleting=null
+ S.deleting=null;S.maintenance='main'
  page('wsl',prev)
 }
 function goProcess(id){
@@ -111,6 +111,7 @@ function activate(id){
 function launch(app,source,immediate=false){
  const list=S.windows.filter(x=>x.app===app)
  if(app==='settings')return page('settings')
+ if(app==='docker'&&!S.guests.some(g=>g.id==='docker'))return announce(L('Docker Desktop is unavailable','Docker Desktop недоступен'))
  if(!apps()[app])return
  if(!immediate&&list.length>1){S.group=app;return popup('windows',source)}
  S.recent=[app,...S.recent.filter(x=>x!==app)].slice(0,3)
@@ -219,17 +220,20 @@ function beginTrial(){
  drawWindow();drawChrome()
 }
 function beginInstall(){
- if(S.installing)return
+ if(S.installing||validateGuest(guestInstallationName()))return
+ const planned=guestInstallationName()
  S.installing=1;S.installError=false
  drawWindow()
  installTimer=setInterval(()=>{
   S.installing=Math.min(100,S.installing+5)
   if(S.installing>=100){
    clearInterval(installTimer);S.installing=0
-   if(!S.guests.find(x=>x.id==='suse'))S.guests.push({id:'suse',name:'openSUSE-Tumbleweed',color:'green',icon:'cube',on:false,used:1.2,cpu:0,mem:0,units:0})
+   if(!validateGuest(planned)&&!S.guests.find(x=>x.id==='suse'))S.guests.push({id:'suse',name:planned,color:'green',icon:'cube',on:false,used:1.2,cpu:0,mem:0,units:0})
    drawUI()
   }else if(S.screen==='wsl'&&S.sub==='catalog'){
    const bar=$('#view .progress')
+   if(el('installPhase'))el('installPhase').textContent=S.installing<25?L('Checking','Проверка'):S.installing<78?L('Downloading','Загрузка'):L('Registering','Регистрация')
+   if(el('installValue'))el('installValue').textContent=S.installing+'%'
    if(bar){bar.setAttribute('aria-valuenow',S.installing);bar.firstElementChild.style.width=S.installing+'%'}
   }
  },320)
@@ -282,6 +286,8 @@ function dispatch(act,source=null,ev=null){
  const wasMenu=S.panel==='context'
  if(wasMenu)dismiss()
  else S.menuTarget=null
+ if(k==='hit')return visitHit(a)
+ if(k==='project'){const tabs=pathsFor(v);tabs.list[tabs.selected]='/home/demo/projects';S.dir={...S.dir,[v]:tabs.list[tabs.selected]};return openGuest(v,'files')}
  if(k==='incoming')return incoming(v)
  if(k==='pop')return popup(v,source)
  if(k==='dismiss')return dismiss(true)
@@ -384,14 +390,14 @@ function dispatch(act,source=null,ev=null){
 
 function detailCommand(k,v,w,a,c,source){
  if(k==='guest')return openGuest(v)
- if(k==='guestTab')return v==='catalog'&&!selectedGuest()?(S.sub='catalog',page('wsl')):openGuest(S.dist,v)
+ if(k==='guestTab')return v==='catalog'&&!selectedGuest()?(S.sub='catalog',page('wsl')):openGuest(selectedGuest()?.id,v)
  if(k==='inspectGuest')return openGuest(v,'manage')
  if(k==='guestFiles')return openGuest(v,'files')
  if(k==='guestRun'){
   const g=S.guests.find(x=>x.id===v)
   if(g){g.on=!g.on;g.held=!g.on;g.mem??=256;g.cpu??=.3}
  }
- else if(k==='folder'){S.dir={...S.dir,[S.dist]:v==='home'?'/home/demo':'/home/demo/'+v}}
+ else if(guestExtraAction(k,v,a))return true
  else if(k==='askRemove')S.deleting=v
  else if(k==='deleteCancel')S.deleting=null
  else if(k==='remove'){
