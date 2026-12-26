@@ -20,7 +20,11 @@
 #include <commdlg.h>
 #include <fstream>
 #include <bcrypt.h>
+#include "transport.hpp"
+#include "interactive.hpp"
 #include <wininet.h>
+#include <wincrypt.h>
+#pragma comment(lib,"crypt32.lib")
 #include <wtsapi32.h>
 #include <powrprof.h>
 #include <aclapi.h>
@@ -2114,7 +2118,9 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_HOTKEY:if(wp>=5000&&wp<=5009)desk::chooseMode(int(wp)-5000);return 0;
     case showPanel: present();return 0;
     case WM_WTSSESSION_CHANGE:
-        if(wp==WTS_SESSION_LOCK||wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT)desk::awake::session(false);
+        if(wp==WTS_SESSION_LOCK||wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT){
+            desk::awake::session(false);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();
+        }
         else if(wp==WTS_SESSION_UNLOCK)desk::awake::session(true);
         else if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT||wp==WTS_SESSION_LOGON)desk::awake::session(desk::awake::sessionUnlocked());
         return 0;

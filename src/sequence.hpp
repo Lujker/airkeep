@@ -27,22 +27,24 @@ J recent=load(runsKey,J::array()),eventsInRun=J::array();
 ULONGLONG runAt{},enteredAt{};
 string runId;
 std::set<string> stops;
-bool singleStep=false;
+bool singleStep=false,requestedRun=false;
 string routeKey(const J& item){
     auto copy=item;
-    for(auto field:{"board","folders","canvasHost","beforeQueue","on"})copy.erase(field);
+    for(auto field:{"board","folders","canvasHost","beforeQueue","on","flowId"})copy.erase(field);
     auto dropLayout=[](auto& self,J& parent,int depth)->void{
-        if(depth>=4||!parent.contains("graph"))return;
-        for(auto& child:parent.at("graph"))if(child.contains("parts"))
-            for(auto& part:child.at("parts"))if(part.is_object()){
+        if(depth>4||!parent.contains("graph"))return;
+        for(auto& child:parent.at("graph")){
+            child.erase("stepId");
+            if(child.contains("parts"))for(auto& part:child.at("parts"))if(part.is_object()){
                 part.erase("board");self(self,part,depth+1);
             }
+        }
     };
     dropLayout(dropLayout,copy,0);
     return modes::token("g",copy);
 }
 void openRun(ULONGLONG now){
-    stackPath.clear();stops.clear();singleStep=false;eventsInRun=J::array();
+    stackPath.clear();stops.clear();singleStep=requestedRun=false;eventsInRun=J::array();
     runAt=enteredAt=now;runId=custom()?routeKey(chain):modes::token("q",steps);
 }
 void mark(size_t index,const string& code,ULONGLONG now){
@@ -252,6 +254,7 @@ void start(ULONGLONG now){
 // Bounded DAG. Check disconnected islands as well, even in disabled drafts.
 bool validWires(const J& rule){
     auto& nodes=rule.at("graph");
+    if(!nodes.is_array()||nodes.empty()||nodes.size()>20)return false;
     int n=int(nodes.size());
     auto index=[&](const J& wireTarget,int low){return wireTarget.is_number_integer()&&wireTarget>=low&&wireTarget<n;};
     if(!index(rule.at("startAt"),rule.at("on")==true?0:-1))return false;
@@ -290,7 +293,7 @@ bool validPart(const J& part,int depth=1,bool host=false){
     for(auto& child:part.at("graph")){
         string kind=child.at("kind");
         if(!valid(child,true)||child.at("origin")!="")return false;
-        if(!host&&(!(kind=="wait"||kind=="note"||graphOps::operation(kind))||graphOps::group(kind)))return false;
+        if(!host&&(connections::handles(kind)||!(kind=="wait"||kind=="note"||graphOps::operation(kind))||graphOps::group(kind)))return false;
         if(graphOps::group(kind))for(auto& nested:child.at("parts"))
             if(!validPart(nested,depth+1,kind=="sub"))return false;
         if(child.at("on")==true)enabled=true;
@@ -314,6 +317,22 @@ bool validPlacement(const J& rule){
     }
     return true;
 }
+// Opaque graph identifiers are stable through layout changes and reordering.
+// Legacy rules without IDs keep their original byte representation until edited.
+bool validId(const J& id){
+    if(!id.is_string())return false;
+    auto& value=id.get_ref<const string&>();
+    return value.size()>=2&&value.size()<=40&&value.find_first_not_of(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==string::npos;
+}
+bool uniqueSteps(const J& list,std::set<string>& ids){
+    for(auto& step:list){
+        if(step.contains("stepId")&&(!validId(step["stepId"])||!ids.insert(step["stepId"].get<string>()).second))return false;
+        if(graphOps::group(step.at("kind")))for(auto& part:step.at("parts"))
+            if(!uniqueSteps(part.at("graph"),ids))return false;
+    }
+    return true;
+}
 bool validChain(const J& rule){
     try{
         if(!validPlacement(rule))return false;
@@ -333,7 +352,11 @@ bool validChain(const J& rule){
             if(e.at("on")==true)enabled=true;
         }
         graphOps::Types types;
-        return enabled&&(rule.at("v")==1||validWires(rule))&&graphOps::declare(list,types)&&graphOps::typed(list,types);
+        graphOps::Names exits;
+        std::set<string> ids;
+        return enabled&&(!rule.contains("flowId")||validId(rule.at("flowId")))&&uniqueSteps(list,ids)
+            &&(rule.at("v")==1||validWires(rule))&&graphOps::declare(list,types)&&graphOps::typed(list,types)
+            &&(rule.at("v")==1||graphOps::dataflow(rule,{},exits));
     }catch(...){return false;}
 }
 bool beginChain(const J& rule,ULONGLONG now){
@@ -346,20 +369,27 @@ bool beginChain(const J& rule,ULONGLONG now){
 }
 void tick(ULONGLONG now){
     if(!running)return;
-    if(graphOps::task){
-        auto& run=*graphOps::task;
+    auto collect=[](graphOps::Session& run){
         std::lock_guard lock(run.guard);
         run.current=sample;
         if(cancelled||std::find(rules.begin(),rules.end(),chain)==rules.end())run.stop=true;
         for(auto& event:run.events)graphOps::trace(event[0],event[1]);
         run.events.clear();
-    }
+        for(auto& event:run.completed)if(eventsInRun.size()<127)eventsInRun.push_back(event);
+        run.completed.clear();
+    };
+    if(graphOps::task)collect(*graphOps::task);
     if(work.valid()){
         if(!done(work))return;
         bool ok=false,choseNo=false;try{ok=work.get();}catch(...){}
+        string failure;bool late=now>deadline;
         if(auto run=graphOps::task){
+            collect(*run); // drain events emitted between the last sample and worker exit
             if(!cancelled&&load(ruleKey,J::array())==rules&&std::find(rules.begin(),rules.end(),chain)!=rules.end()){
-                if(run->alive()){
+                late=run->finishedAt?run->finishedAt>run->until:late;
+                failure=run->stopReason;
+                if(failure=="cancelled"||run->stop)cancelled=true;
+                else if(!late&&run->finishedAt){
                     choseNo=run->choseNo;
                     graphOps::values.update(run->result);
                     for(auto& [channel,text]:run->messages)sendMessage(channel,text,wide(chain.at("name")));
@@ -371,9 +401,8 @@ void tick(ULONGLONG now){
             if(!cancelled&&!scriptReport->empty())recordEvent(wide(chain.at("name")),*scriptReport);
             scriptReport.reset();
         }
-        if(!cancelled)complete(ok,now,choseNo,(!ok&&!choseNo&&now>deadline)?"timeout":"");
+        if(!cancelled)complete(ok,now,choseNo,(!ok&&!choseNo&&late)?"timeout":failure);
         if(!running)return;
-        if(!running)graphOps::paused=false;
     }
     if(graphOps::paused&&!cancelled){
         if(custom()&&(std::find(rules.begin(),rules.end(),chain)==rules.end()||load(ruleKey,J::array())!=rules))

@@ -3,6 +3,9 @@
 AppId={{1DD5B30A-25F9-46D9-A4CC-43A94BFEB405}
 AppName=WSL Pulse
 AppVersion={#AppVersion}
+VersionInfoVersion={#GetVersionNumbersString("..\build\WslPulse.exe")}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 AppPublisher=WSL Pulse contributors
 AppPublisherURL=https://github.com/Lujker/wsl-pulse
 AppSupportURL=https://github.com/Lujker/wsl-pulse/issues
@@ -34,8 +37,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
 english.Login=Start the monitor when I sign in
-english.PendingStartup=Some startup entries are managed by Pulse. To restore them, cancel and use Startup apps and Automations > Pulse startup queue before removing Pulse. Remove anyway?
-russian.PendingStartup=Часть записей автозапуска передана Pulse. Для возврата отмените удаление и откройте «Автозагрузка» и «Автоматизации > Очередь запуска Pulse». Всё равно удалить приложение?
+english.PendingStartup=Some startup entries are managed by Pulse. To restore them, cancel and use Startup apps and Automations > Editor > Pulse queue before removing Pulse. Remove anyway?
+russian.PendingStartup=Часть записей автозапуска передана Pulse. Для возврата отмените удаление и откройте «Автозагрузка» и «Автоматизации > Редактор > Очередь Pulse». Всё равно удалить приложение?
 russian.Login=Запускать монитор при входе в Windows
 
 english.ServiceRemoval=Removing Pulse also removes the privileged service registered to this account. Confirm the Windows administrator prompt to continue. Proceed?

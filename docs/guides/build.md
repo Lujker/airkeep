@@ -9,7 +9,7 @@ build.cmd
 build\WslPulse.exe --host
 ```
 
-The build runs the core and off-screen widget tests. For additional checks in a non-elevated session, run the following after building. The dashboard test uses Edge with playwright-core available to Node. The migration and MCP fixtures redirect registry writes to a temporary test key.
+The build runs the core and off-screen widget tests. For the preview, use [the full local regression suite](testing.md) to check the packaged WebView2 interface, automation engine, Windows controls, local HTTP and MCP. For additional checks in a non-elevated session, run the following after building. The dashboard test uses Edge with playwright-core available to Node. The migration and MCP fixtures redirect registry writes to a temporary test key.
 
 ```bat
 build\widget.exe --migration-test

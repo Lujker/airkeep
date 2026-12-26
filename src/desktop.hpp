@@ -278,6 +278,8 @@ bool enabled(const string&,const J&);
 bool machineEnabled(const Policy&);
 }
 bool deferStep(ULONGLONG,const J&);
+#include "vault.hpp"
+#include "connections.hpp"
 #include "sequence.hpp"
 namespace updates {std::array<int,3> version(const string&);}
 #include "first_run.hpp"
@@ -366,6 +368,18 @@ void saveLoginOrder(const J& request){
     record(L"Pulse",tr(L"Sign-in order saved for next sign-in",L"Порядок сохранён для следующего входа"));
     sync();
 }
+// Moving a workflow between visible hosts or expanding a group is not a new
+// event. Keep cooldown, time and edge detection independent from layout.
+string eventIdentity(const J& row){
+    if(!row.contains("graph"))return row.dump();
+    if(row.contains("flowId")&&flow::validId(row.at("flowId"))){
+        J trigger={{"id",row.at("flowId")}};
+        for(auto field:{"windows","machine","t","c","unit","triggerApp","app","limit","time"})
+            if(row.contains(field))trigger[field]=row.at(field);
+        return trigger.dump();
+    }
+    return flow::routeKey(row);
+}
 void schedule(ULONGLONG now){
     if(IsUserAnAdmin())return;
     bool wslReady=inventory.known&&initialized&&schedulesKnown;
@@ -390,13 +404,15 @@ void schedule(ULONGLONG now){
             if(!validRule(r)||!r["on"].get<bool>()||!modes::enabled("r",r))continue;
             bool win=r.value("windows",false),first=win?firstWindows:initial;
             auto m=wide(r["machine"]);if(!win&&(!wslReady||!available(m)))continue;
-            auto ruleId=r.dump();bool up=win||isUp(m);
-            if(up&&(r["t"]==2||r["c"]==3))check.push_back(r);
-            auto& state=events[ruleId];
-            if(first&&r["t"]==1)state.clock=minute;
+            bool up=win||isUp(m);
+            const bool checkService=up&&(r["t"]==2||r["c"]==3);
+            const auto ruleId=checkService?r.dump():string();
+            if(checkService)check.push_back(r);
+            auto& state=events[eventIdentity(r)];
+            if((first||state.first)&&r["t"]==1)state.clock=minute;
             bool fired=eventMatches(r,state,first&&signInSession,woke,up,
                 r["t"]==4&&appRunning(wide(r.value("triggerApp",r.value("app","")))),sample.memory,
-                up&&unitStates.contains(ruleId)?unitStates[ruleId]:-1,minute,now);
+                checkService&&unitStates.contains(ruleId)?unitStates[ruleId]:-1,minute,now);
             if(fired&&login&&r.at("t")==0)due.insert(int(ruleIndex));
             else if(fired&&queue.size()<64)queue.push_back({r,0});
         }
@@ -501,7 +517,7 @@ void runStartup(ULONGLONG now){
             (launchApp(path)?tr(L" · Started",L" · Запущено"):tr(L" · Failed",L" · Ошибка")));
     }
 }
-bool editProfile(const wstring& m,const J& j,Policy* candidate=nullptr){
+bool editProfile(const wstring& m,const J& j,Policy* candidate=nullptr,bool sameInstallation=false){
     if(!controllable(m))return false;
     auto& rt=runtimes.at(m);auto p=rt.config;
     auto source=stored(L"Runtime/"+m);
@@ -519,7 +535,9 @@ bool editProfile(const wstring& m,const J& j,Policy* candidate=nullptr){
         auto parsed=service({{"unit",id}});
         if(parsed.empty()||!seen.insert(id).second)return false;
         if(std::none_of(rt.config.services.begin(),rt.config.services.end(),[&](auto& step){return utf(step.unit.id())==id;})){
-            if(!unitCatalog[m].contains(id)||!isUp(m))return false;
+            // An authenticated restore on the same registered installation
+            // can re-add previously approved units without waking the guest.
+            if(!(candidate&&sameInstallation)&&(!unitCatalog[m].contains(id)||!isUp(m)))return false;
             additions+=L"\n"+wide(id);
         }
         parsed.front().optional=item.at("optional").get<bool>();p.services.push_back(parsed.front());
@@ -533,12 +551,16 @@ void poll(){
     try{
         auto now=GetTickCount64();
         if(busy)return;
+        if(!pending.is_null()&&now>=expires){
+            pending=nullptr;challenge.clear();send({{"expiredPrompt",serial}});
+        }
         if(done(batch::detail)){
             auto line=batch::detail.get();
             information(line.empty()?tr(L"Process unavailable",L"Процесс недоступен"):line);
         }
         if(done(batch::worker))batch::report(batch::worker.get());
         emergency::tick();admin::tick();center::finish();firstRun::tick();workspace::tick();
+        connections::poll();
         updates::tick(now);
         if(done(job)){
             auto msg=job.get();serviceJob.clear();
@@ -595,6 +617,7 @@ void describeSteps(wstring& details,const J& nodes,int depth=0){
     for(auto& step:nodes)if(step.at("on")==true){
         if(step.at("machine")!=""&&!available(wide(step.at("machine"))))throw std::runtime_error("target");
         details+=L"\n"+wstring(size_t(depth)*3,L' ')+wide(step.at("kind"))+L" · "+wide(step.at("machine"))+L" · "+wide(step.at("name"))+L" "+wide(step.at("args"));
+        if(connections::handles(step.at("kind")))details+=connections::describe(step);
         if(step.at("kind")=="builtin")
             details+=L" · "+wstring(std::array{L"Health check",L"Backup /home",L"Listening ports"}[step.at("script").get<int>()]);
         if(flow::graphOps::group(step.at("kind")))for(auto& part:step.at("parts"))
@@ -605,7 +628,10 @@ void editRules(const J& request,wstring* preview=nullptr){
     auto list=request.at("rules");
     if(request.contains("base")&&request.at("base")!=rules)throw std::runtime_error("changed");
     if(!list.is_array()||list.size()>64||list.dump().size()>150000||load(ruleKey,J::array())!=rules)throw std::runtime_error("rules");
+    std::set<string> ids;
     for(auto& r:list){
+        if(r.contains("flowId")&&(!flow::validId(r["flowId"])||!ids.insert(r.at("flowId").get<string>()).second))
+            throw std::runtime_error("workflow identity");
         if(std::find(rules.begin(),rules.end(),r)!=rules.end())continue;
         if(r.is_object()&&r.contains("on")&&r.at("on")==false){
             auto enabled=r;enabled["on"]=true;
@@ -655,11 +681,34 @@ void Surface::dispatch(const J& j){
         return;
     }
     if(type=="targetCheck"){center::probe(j);return;}
-    if(type=="studioLoad"){send({{"studio",studio::layout()}});return;}
+    if(type=="connections"){
+        try{
+            if(flow::running&&!connections::revoking(j)&&!connections::oneOf(j.at("op"),{"read","recordPause","recordStop","recordCancel","cancelPick"}))return send(connections::state("busy"));
+            connections::handle(j);
+        }catch(const Prompt&){throw;}catch(...){send(connections::state("invalid"));}
+        return;
+    }
+    if(type=="forecast"){
+        J result={{"id",j.at("id")},{"valid",false}};
+        try{result["result"]=agent::Forecast{}.simulate(j.at("rule"),j.at("options"),true);result["valid"]=true;}catch(...){}
+        send({{"forecast",result}});return;
+    }
+    if(type=="studioLoad"){send(connections::state());send(studio::state());return;}
     if(type=="studio"){
-        try{studio::apply(j);send({{"studioResult",true},{"studio",studio::layout()},{"config",configuration()}});}
+        try{
+            if(j.contains("proposal")){
+                agent::Guard lock;
+                auto proposal=agent::pendingDraft({{"token",j.at("proposal")}});
+                center::require(!proposal.contains("operation")&&!proposal.value("profile",false));
+                studio::apply(j);
+                agent::consume(proposal.at("id"),"applied");
+                agent::publish();
+            }else if(j.value("restore",false))studio::apply(studio::rollbackRequest(j));else studio::apply(j);
+            auto response=studio::state();response["studioResult"]=true;response["config"]=configuration();send(response);
+        }
         catch(const Prompt&){throw;}
-        catch(...){send({{"studioResult",false},{"config",configuration()}});}
+        catch(...){send({{"studioResult",false},{"config",configuration()},
+            {"studioError",utf(tr(L"Check the steps, targets and profile revision.",L"Проверьте шаги, доступность целей и версию профиля."))}});}
         return;
     }
     if(type=="ready"){
@@ -754,6 +803,29 @@ void Surface::dispatch(const J& j){
     if(type=="awake"){awake::handle(j);return;}
     if(type=="pulseUpdate"){updates::handle(j);return;}
     if(type=="timeline"){timeline::handle(j);return;}
+    if(type=="agent"&&j.at("op")=="confirmAction"){
+        agent::Guard lock;
+        auto draft=agent::pendingDraft(j);
+        string op=draft.at("operation");
+        center::require(agent::canRequest()&&rules==load(ruleKey,J::array()));
+        if(op=="restore"){
+            studio::apply(studio::rollbackRequest(draft));agent::consume(draft.at("id"),"restored");
+            auto response=studio::state();response["config"]=configuration();send(response);
+        }else if(op=="run"){
+            center::require(!flow::running);
+            auto idx=draft.at("index").get<size_t>();
+            dispatch({{"cmd","runManual"},{"index",idx},{"rule",rules.at(idx)}});
+            if(flow::running&&flow::runId==draft.at("route").get<string>()){
+                flow::requestedRun=true;agent::consume(draft.at("id"),"ran");
+            }
+        }else{
+            center::require(op=="cancel"&&flow::running&&flow::requestedRun&&flow::runId==draft.at("route").get<string>()&&
+                flow::chain==rules.at(draft.at("index").get<size_t>()));
+            center::require(approve(tr(L"Stop the run requested by MCP?",L"Остановить запрошенный через MCP запуск?")+wstring(L"\n")+wide(draft.at("title"))));
+            flow::cancelled=true;agent::consume(draft.at("id"),"cancelled");
+        }
+        agent::publish();return;
+    }
     if(type=="agent"){agent::handle(j);return;}
     if(type=="mode"){modes::handle(j);return;}
     if(type=="library"){library::dispatch(j,m);return;}
@@ -910,7 +982,7 @@ void Surface::dispatch(const J& j){
     sync();
 }
 void Surface::shutdown(){
-    console::closeAll();
+    console::closeAll();connections::local::stop();connections::dock::cancel();
     ready=false;
     inbox.clear();initialUrl.clear();
     if(controller)controller->Close();
@@ -960,9 +1032,12 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     }
     if(msg==WM_SIZE){bounds();if(controller)controller->put_IsVisible(wp!=SIZE_MINIMIZED);return 0;}
     if(msg==WM_GETMINMAXINFO){reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={660,540};return 0;}
-    if(msg==WM_SETFOCUS&&controller){controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);return 0;}
+    if(msg==WM_SETFOCUS&&controller&&!connections::dock::active()){controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);return 0;}
     if(msg==WM_TIMER&&wp==console::timer){console::pump();return 0;}
     if(msg==WM_CLOSE){
+        if(connections::dock::active()){
+            connections::dock::cancel();ShowWindow(h,SW_HIDE);return 0;
+        }
         if(console::active()){ShowWindow(h,SW_HIDE);return 0;}
         if(!IsZoomed(h)&&!IsIconic(h)){
             RECT r{};GetWindowRect(h,&r);remember(L"DeskWidth",r.right-r.left);remember(L"DeskHeight",r.bottom-r.top);
@@ -994,7 +1069,7 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
                 if(pending.value("cmd","")=="center"&&center::installOp(pending.value("op","")))review["installationReview"]=pending;
                 send(review);
             }catch(...){notice(tr(L"Unable to apply changes. Check the selected values.",L"Проверьте выбранные значения."));sync();}
-            accepted.clear();busy=false;
+            accepted.clear();if(pending.is_null())challenge.clear();busy=false;
             if(window&&!inbox.empty())PostMessageW(window,WM_APP+89,0,0);
         }
         return 0;
@@ -1031,9 +1106,16 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
             LPWSTR source{},raw{};args->get_Source(&source);
 
             if(h==window&&source&&!initialUrl.empty()&&(!wcscmp(source,L"about:blank")||initialUrl==source)&&
-               SUCCEEDED(args->get_WebMessageAsJson(&raw))&&raw&&wcslen(raw)<320000){
+               SUCCEEDED(args->get_WebMessageAsJson(&raw))&&raw&&wcslen(raw)<1400000){
                 auto j=J::parse(utf(raw),nullptr,false);
-                if(j.is_object()&&inbox.size()<64){
+                // Only board commits can carry two full sets of validated
+                // workflows, queue and layout. Never enqueue two large saves.
+                const bool commit=j.is_object()&&j.contains("cmd")&&j.at("cmd")=="studio";
+                const bool oversized=wcslen(raw)>=320000;
+                const bool queued=commit&&std::any_of(inbox.begin(),inbox.end(),[](auto& item){
+                    return item.contains("cmd")&&item.at("cmd")=="studio";
+                });
+                if(j.is_object()&&inbox.size()<64&&!queued&&(commit||!oversized)){
                     if(j["cmd"]=="workspace"&&j.contains("op")&&j["op"]=="fileop"&&j.contains("action")&&j["action"]=="import"){
                         j.erase("source");
                         ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> a2;

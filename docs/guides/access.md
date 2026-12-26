@@ -20,9 +20,9 @@ In **Services**, select a Windows service to request start or stop or change its
 
 In **Settings → MCP**, start with **Summary only**. Copy **Show JSON** into your trusted client to use `WslPulse.exe --mcp` over stdio. The summary includes aggregate memory, profile options, rule types and startup order. A client may forward data to its provider. The configuration contains your local path. Keep it private.
 
-**Summary and drafts** allows a single proposal for a profile, Windows notification rule, wait or notification block, or a full workflow. Review it in Pulse, save through the editor, then dismiss the proposal. The agent cannot run commands or apply a draft. MCP defaults to off and is unavailable when elevated.
+**Summary and drafts** exposes the capability catalog and accepts one pending proposal. A local agent can propose a profile, a Windows notification rule, a component or a workflow. Review the differences in Pulse. Saving the reviewed draft consumes the proposal. Dismiss it to reject the changes. Stale proposals must be recreated against the latest revision. MCP starts disabled and is unavailable when elevated.
 
-Use `pulse_propose_workflow` with the current `pulse_summary` revision and a unique request ID. Review opens a disabled draft. Use zero-based indices for the entry and both outputs. Set `okTo` to -1 to end or omit `failTo` to stop on failure. The tool accepts `wait`, `note`, `distro`, `unit`, `service`, `log`, `probe`, `compare`, `logic`, `branch`, `sub`, `parallel` and `repeat` nodes. Choose apps, scripts and arguments locally in Pulse. Example arguments follow.
+Read `pulse_summary` and check `capabilities` to learn the permitted node types, ports, triggers and [connection IDs](connections.md). Use `pulse_check_workflow` with the current revision and a unique request ID to validate a graph. Submit the same arguments with `pulse_propose_workflow` for local review. The board opens a disabled draft. Use zero-based indices for the entry and both outputs. Set `okTo` to -1 to end or omit `failTo` to stop on failure. Choose executable paths, scripts and arguments locally. This example proposes a network check after resume.
 
 ```json
 {
@@ -54,9 +54,28 @@ Use `pulse_propose_workflow` with the current `pulse_summary` revision and a uni
 }
 ```
 
-In 1.11.0 **Summary and drafts** also enables `pulse_inspect_workflow`. Pass the current revision and a zero-based rule index to inspect wiring, step kinds and timing without private names, paths, arguments or message text. To propose replacement of an existing workflow, include its `index` and a complete new workflow. The user reviews the replacement before saving. It starts disabled.
+### Edit an existing workflow
 
-Use `probe` with `sensor` and `out` to name a value. A `compare` node takes `arg`, `op` (gt, ge, lt, le, eq or ne), integer `value` and boolean output name `out`. A `branch` follows `okTo` for true and `failTo` for false. Set `format` to true for substitutions in `note` and `log`. For composition, `parts` contains saved rule indices. See [Workflow canvas](automation.md) for limits.
+Use `pulse_inspect_workflow` with the current revision and a zero-based rule index. The reply contains wiring, step references, timing, support status and a redacted trace. It excludes private titles, paths, arguments, selectors, field contents and message text. Honor `editable` and `support`. Existing local-only steps can be preserved without exposing their settings.
+
+Use `pulse_check_revision` to preview a change and `pulse_revise_workflow` to submit it. For a nested branch add `path`, for example `[{"index":0,"branch":1}]`. Use `copyAs` to make an independent workflow. A batch of up to 32 edits can insert, replace, move, remove or change a step. Each edit uses indices after previous edits in that batch. Pass the step's `ref` to guard the target. Include the current revision on every proposal. Use a new request ID when submitting a different proposal.
+
+```json
+{
+  "index": 0,
+  "revision": "<pulse_summary.revision>",
+  "requestId": "review-02",
+  "edits": [{"op": "set", "node": 0, "timeout": 45}]
+}
+```
+
+Set `trigger` to `login`, `daily`, `service`, `memory`, `app`, `resume`, `wsl` or `manual` and use the matching event fields from the tool schema. `canvasHost` and `folders` place the card. They never start it. The two check tools only forecast a route. Include optional sample inputs to check a different outcome.
+
+Use `probe` with `sensor` and `out` to name a value. A `compare` node takes `arg`, `op` (gt, ge, lt, le, eq or ne), integer `value` and boolean output name `out`. A `branch` follows `okTo` for true and `failTo` for false. A group can use inline `parts` with `name`, `startAt` and `steps`, or eligible saved rule indices. See [Workflow canvas](automation.md) for limits.
+
+### Request a real action
+
+**Action requests** is a separate opt-in under **Settings → MCP**. With both permissions, `pulse_request_action` can ask to run an enabled manual workflow, cancel the matching agent-requested run or restore the last saved board. Use `action` of `run`, `cancel` or `restore`, a fresh revision and a new request ID. Include `index` only for run or cancel. Each request waits for the user's confirmation in Pulse. The tool cannot approve its own changes. Read the updated summary and trace to verify the outcome. Restoring a plan cannot reverse completed external actions.
 
 ## Privacy and integration
 

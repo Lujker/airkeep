@@ -26,6 +26,7 @@ Windows 10/11 x64 · Microsoft Edge WebView2 Runtime · Английский и 
 - [WSL, файлы и терминал](docs/guides/wsl.ru.md)
 - [Виджеты, процессы и панель задач](docs/guides/monitor.ru.md)
 - [Автозагрузка и автоматизации](docs/guides/automation.ru.md)
+- [Подключения, веб-сценарии и запись действий Windows · предварительная версия](docs/guides/connections.ru.md)
 - [Разрешения и приватность](docs/guides/access.ru.md)
 - [Сборка и тестирование (EN)](docs/guides/build.md)
 

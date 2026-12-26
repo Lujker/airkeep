@@ -13,22 +13,30 @@ function createPulseStudio(host,io){
   <button data-a="stop" hidden aria-label="Остановить просмотр"><i data-lucide="square"></i></button>
   <button data-a="panel" aria-expanded="true" aria-controls="pulse-inspector"><i data-lucide="panel-right"></i><span>Свойства</span></button>
  </div>
+ <div class="laneNav" hidden></div>
  <div class="work">
   <div class="space">
    <div class="view" role="group" aria-label="Холст. Перемещайте блоки за заголовок, соединяйте точки справа и слева. Стрелки сдвигают выбранный блок.">
     <div class="stage"></div>
    </div>
+   <div class="atlas" role="group" tabindex="0" aria-label="Карта" hidden></div>
+   <div class="routes" hidden></div>
    <div class="bar">
     <button data-a="out" aria-label="Уменьшить"><i data-lucide="minus"></i></button>
     <output>100%</output>
     <button data-a="in" aria-label="Увеличить"><i data-lucide="plus"></i></button>
     <button data-a="fit" aria-label="Показать всю доску" title="Вместить все блоки"><i data-lucide="scan"></i></button>
+    <button data-a="arrange" aria-label="Выровнять блоки" title="Выровнять блоки"><i data-lucide="align-grid"></i></button>
+    <button data-a="atlas" title="Карта" aria-pressed="false"><i data-lucide="map"></i></button>
+    <button data-a="refs" title="Привязки" aria-pressed="true"><i data-lucide="cable"></i></button>
+    <button data-a="routes" aria-expanded="false"><i data-lucide="list-ordered"></i> События</button>
+    <button data-a="return" hidden><i data-lucide="arrow-left"></i> Esc</button>
     <span class="spacer"></span><span class="stats"></span>
    </div>
   </div>
   <aside id="pulse-inspector" aria-label="Параметры блока"></aside>
  </div>
- <div class="commit"><div class="changes"></div><span class="spacer"></span><button data-a="revert">Откатить</button><button data-a="apply">Применить</button></div>
+ <div class="commit"><div class="changes"></div><span class="spacer"></span><button data-a="restore" hidden><i data-lucide="undo-2"></i></button><button data-a="revert">Откатить</button><button data-a="apply">Применить</button></div>
  <footer aria-live="polite"></footer>
  </section>
 </div>
@@ -51,8 +59,28 @@ function createPulseStudio(host,io){
 #pulse-studio svg{flex:none}
 #pulse-studio .tools button:first-child{background:#323337;border-color:#494a4d}
 #pulse-studio .tools .accent,#pulse-studio .tools button[aria-expanded=true]{color:var(--cyan);background:#253840;border-color:#39525b}
+#pulse-studio .laneNav{display:flex;align-items:center;gap:8px;padding:4px 9px;border-bottom:1px solid var(--edge);background:#292c32}
+#pulse-studio .laneNav small{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pulse-studio .laneNav button:first-child{color:var(--cyan)}
 #pulse-studio .work{display:flex;align-items:stretch}
-#pulse-studio .space{flex:1;display:flex;flex-direction:column}
+#pulse-studio .bar button[aria-pressed=true],#pulse-studio .bar button[aria-expanded=true]{background:#293b44;color:var(--cyan)}
+#pulse-studio .space>.atlas,#pulse-studio .space>.routes{position:absolute;z-index:10;bottom:calc(var(--bar-h,42px) + 10px);left:10px;border:1px solid #494b51;border-radius:8px;background:#28292cfa;box-shadow:0 6px 16px #0005;overflow:auto}
+#pulse-studio .space>.atlas{left:auto;right:10px;width:min(34%,204px);height:116px;cursor:crosshair;touch-action:none;overflow:hidden}
+@container (max-width:960px){#pulse-studio .space>.atlas{width:min(24%,136px);height:76px;bottom:calc(var(--bar-h,40px) + 6px);right:6px;opacity:.84}}
+#pulse-studio .space>.atlas:is(:hover,:focus-visible){opacity:1}
+@container(max-width:960px){#pulse-studio .space:has(.routes:not([hidden]))>.atlas{visibility:hidden}}
+@container(max-width:660px){#pulse-studio .atlas{z-index:3!important}}
+#pulse-studio .atlas svg{width:100%;height:100%;display:block}
+#pulse-studio .routes{padding:9px;width:min(380px,96%);max-height:calc(100% - var(--bar-h,42px) - 18px);scrollbar-width:thin}
+#pulse-studio .routes button{display:flex;width:100%;gap:7px;justify-content:start;padding:5px 8px;align-items:center}
+#pulse-studio .routes button b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#pulse-studio .routes .rTitle{padding:5px 8px;display:block;font-size:12px;color:var(--cyan);font-weight:600}
+#pulse-studio .routes .rInfo{border-top:1px solid var(--edge);padding:7px 8px 3px;display:block}
+#pulse-studio .activityLine{font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pulse-studio .activityLine[data-active=true]{color:var(--cyan)}
+#pulse-studio .activityLine[data-failed=true]{color:#ffb48f}
+#pulse-studio .node.executing{outline:2px solid var(--cyan);outline-offset:3px}
+#pulse-studio .space{position:relative;flex:1;display:flex;flex-direction:column}
 #pulse-studio .view{position:relative;overflow:hidden;isolation:isolate;flex:1;min-height:260px;touch-action:none;user-select:none;cursor:grab;background-color:#1b1c1e;background-image:radial-gradient(circle,#414247 1px,transparent 1.15px);background-size:var(--grid) var(--grid)}
 #pulse-studio .edgeLabel{position:absolute;transform:translate(-50%,-50%);z-index:8;min-height:25px;padding:3px 7px;font-size:12px;border:1px solid var(--ink);border-radius:6px;white-space:nowrap;color:var(--ink);background:#22262a;box-shadow:0 2px 6px #0005}
 #pulse-studio .edgeLabel.current{color:#172126;background:var(--cyan);border-color:var(--cyan)}
@@ -179,7 +207,12 @@ function createPulseStudio(host,io){
 #pulse-studio .intro h2{margin:0}
 #pulse-studio aside .prop .proof{padding:8px 10px}
 #pulse-studio .result{padding-top:0;border-top:0}
+#pulse-studio .expandedMeta{position:absolute;top:38px;left:14px;right:10px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 #pulse-studio .prop .row{font-size:12px}
+#pulse-studio .actionStep{gap:4px;cursor:grab}
+#pulse-studio .actionStep select{min-width:0;flex:1}
+#pulse-studio .actionStep button{padding:3px;flex-shrink:0}
+#pulse-studio .actionStep>span{display:flex;color:#919196}
 #pulse-studio .prop .choice{padding:6px 9px}
 #pulse-studio .helper{font-size:12px;line-height:1.5;color:var(--mut)}
 #pulse-studio aside input[data-find]{border-color:#5a9eb8}
@@ -287,6 +320,9 @@ function createPulseStudio(host,io){
 #pulse-studio .deploy{display:grid;gap:8px;border-block:1px solid #444649;padding:11px 0}
 #pulse-studio .groupNote{color:#b4c1cc;font-size:12px;line-height:1.45}
 #pulse-studio .library details{font-size:12px}
+#pulse-studio [data-tape-panel]:empty{display:none}
+#pulse-studio .library .tapeTools{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:12px}
+#pulse-studio .tapeTools .tapeDot{color:#ff9dae}
 #pulse-studio .library details summary,#pulse-studio aside summary{color:#bcd3de;cursor:pointer}
 #pulse-studio .library details[open] summary,#pulse-studio aside details[open] summary{margin-bottom:7px}
 #pulse-studio .library .targetLabel{font-size:12px;color:#bdd1de}
@@ -333,12 +369,54 @@ function createPulseStudio(host,io){
 #pulse-studio .prop [data-live-run]{display:grid;gap:4px;overflow-wrap:anywhere}
 #pulse-studio .presets{display:grid;gap:5px}
 #pulse-studio .presets button{justify-content:start;padding:5px 7px;font-size:12px}
+#pulse-studio .savedCopy select{width:100%;margin:7px 0}
+#pulse-studio .savedCopy button{display:flex;gap:6px;align-items:center}
 #pulse-studio .component textarea{display:block;width:100%;height:160px;background:#1c1d20;border:1px solid #444;color:#d6e0e6;padding:6px;resize:vertical;font:12px Consolas,monospace}
 #pulse-studio .testRoute small{white-space:pre-wrap;overflow-wrap:anywhere}
+#pulse-studio .testRoute .prop{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+#pulse-studio .testRoute .prop>button,#pulse-studio .testRoute .prop>small{grid-column:1/-1}
+#pulse-studio .testRoute .prop label{min-width:0}
+#pulse-studio .testRoute input,#pulse-studio .testRoute select{width:100%;min-width:0}
+#pulse-studio .forecastStep strong{font-weight:400;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+#pulse-studio .testRoute small:empty{display:none}
+#pulse-studio .testRoute [data-forecast]{display:grid;gap:4px}
+#pulse-studio .forecastStep{display:flex;align-items:center;gap:6px;min-width:0;background:#28282b;padding:5px 7px;border-radius:4px}
+#pulse-studio .forecastStep b{color:#d7d9de;font-variant-numeric:tabular-nums;margin-right:auto}
+#pulse-studio .forecastStep em{color:var(--cyan);font-style:normal}
+#pulse-studio .forecastStep em.issue{color:#f2b58b}
+#pulse-studio .forecastStep span{font-variant-numeric:tabular-nums}
 #pulse-studio .orderBadge{position:absolute;left:8px;top:-11px;border:1px solid #477284;color:#abe2ff;border-radius:7px;background:#22353c;padding:1px 5px;font-size:11px;z-index:5;pointer-events:none}
 </style>`;
 const root=shadow.querySelector('#pulse-studio'),q=s=>root.querySelector(s),view=q('.view'),stage=q('.stage'),aside=q('aside');
-const shapes={x:'M5 5l14 14M19 5L5 19',minus:'M5 12h14',scan:'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5', 'undo-2':'M8 4L3 9l5 5M3 9h11a6 6 0 010 12h-2','redo-2':'M16 4l5 5-5 5M21 9H10a6 6 0 000 12h2',terminal:'M4 5l7 7-7 7m9-1h7',layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',container:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M8 5l9 5',blocks:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','arrow-up-right':'M5 19L19 5M6 5h13v13','log-in':'M15 4h6v16h-6m-5-3l5-5-5-5m5 5H2','grip-vertical':'M9 5h.3M15 5h.3M9 12h.3M15 12h.3M9 19h.3M15 19h.3','chevrons-down-up':'M7 3l5 5 5-5M7 21l5-5 5 5','chevrons-up-down':'M7 8l5-5 5 5M7 16l5 5 5-5'};
+const shapes={
+ 'arrow-left':'M11 5l-7 7 7 7M4 12h16','arrow-right':'M13 5l7 7-7 7M4 12h16','arrow-down':'M5 13l7 7 7-7M12 4v16',
+ 'corner-down-right':'M4 4v8q0 3 3 3h13m-5-5 5 5-5 5','mouse-pointer-2':'M4 3l16 9-7 1-3 8z',
+ 'circle-alert':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 4h.1',
+ 'circle-stop':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9h6v6H9z',
+ 'battery-charging':'M8 6H2v12h6m7-12h5v12h-5m8-8v4M13 4l-5 9h6l-4 7',
+ 'git-branch':'M6 3v12m0 0a3 3 0 1 0 0 6 3 3 0 1 0 0-6m12-6a3 3 0 1 0 0-6 3 3 0 1 0 0 6m0 0q0 8-9 9',
+ 'git-fork':'M12 21v-6L4 7V3M1 6l3-3 3 3m5 9 8-8V3m-3 3 3-3 3 3',
+ 'log-out':'M10 4H4v16h6m5-13 5 5-5 5m5-5H9',
+ 'file-check':'M5 3h9l5 5v13H5zM14 3v6h5M8 14l3 3 5-6',
+ 'folder-open':'M3 18V5h7l3 3h7v3M3 19l3-8h16l-3 8z',
+ 'message-square':'M3 4h18v13H9l-6 4zM7 9h10M7 13h7',
+ 'shield-alert':'M12 2l9 4v6q0 5-9 10Q3 17 3 12V6zM12 7v5m0 4h.1',
+ 'shield-check':'M12 2l9 4v6q0 5-9 10Q3 17 3 12V6zM8 12l3 3 5-6',
+ 'align-grid':'M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z',
+ clock:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18m0 4v5l4 2',
+ power:'M12 2v10M6.5 5a9 9 0 1 0 11 0',
+ pencil:'M4 15L17 2l5 5L9 20l-6 1zM14 5l5 5',
+ radio:'M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14m14-14a10 10 0 0 1 0 14M12 10a2 2 0 1 1 0 4 2 2 0 1 1 0-4',
+ copy:'M8 8h13v13H8zM15 5V3H3v12h2',square:'M5 5h14v14H5z',
+ wifi:'M2 8q10-8 20 0M5 12q7-6 14 0m-11 4q4-4 8 0m-4 4h.1',
+ zap:'M14 2L4 14h7l-1 8 10-13h-7z',braces:'M9 3H7q-2 0-2 3v3l-2 3 2 3v3q0 3 2 3h2m6-18h2q2 0 2 3v3l2 3-2 3v3q0 3-2 3h-2',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1m0-14-1 1M6 18l-1 1',
+ repeat:'M18 2l4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m3 11-4-4 4-4m-4 4h15a4 4 0 0 0 4-4v-1',
+ split:'M12 21v-7q0-3-3-3H7q-2 0-2-2V3M2 6l3-3 3 3m4 8q0-3 3-3h2q2 0 2-2V3m-3 3 3-3 3 3',
+ puzzle:'M4 4h5a3 3 0 1 1 6 0h5v6a3 3 0 1 0 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 1 0-6z',
+ ungroup:'M3 4h7v7H3zM14 13h7v7h-7zM3 15v5h5M21 9V4h-5',
+ unlink:'M9 4L4 9a4 4 0 0 0 0 6l2 2m9 3 5-5a4 4 0 0 0 0-6l-2-2M3 3l18 18',
+ cable:'M5 8a3 3 0 1 1 3-3v14a3 3 0 1 0 3-3H5M8 12h8a3 3 0 1 0 0-6h-2', map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',x:'M5 5l14 14M19 5L5 19',minus:'M5 12h14',scan:'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5', 'undo-2':'M8 4L3 9l5 5M3 9h11a6 6 0 010 12h-2','redo-2':'M16 4l5 5-5 5M21 9H10a6 6 0 000 12h2',terminal:'M4 5l7 7-7 7m9-1h7',layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',container:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M8 5l9 5',blocks:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','arrow-up-right':'M5 19L19 5M6 5h13v13','log-in':'M15 4h6v16h-6m-5-3l5-5-5-5m5 5H2','grip-vertical':'M9 5h.3M15 5h.3M9 12h.3M15 12h.3M9 19h.3M15 19h.3','chevrons-down-up':'M7 3l5 5 5-5M7 21l5-5 5 5','chevrons-up-down':'M7 8l5-5 5 5M7 16l5 5 5-5'};
 const ico=k=>shapes[k]?'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(k==='grip-vertical'?3:1.75)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[k]+'"/></svg>':io.icon(k),icons=()=>root.querySelectorAll('i[data-lucide]').forEach(x=>x.outerHTML=ico(x.dataset.lucide)),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const types={
  win:['panels-top-left','#62caff','Система','Windows','Вход в систему'],
@@ -360,12 +438,41 @@ const types={
  docker:['container','#71beff','Дистрибутив Docker','docker-desktop','Под управлением Docker'],
  admin:['shield-check','#78d7c2','Служба Windows','Права Pulse','Постоянный режим']
 };
+// IDs belong to execution nodes, never to an array slot, display name or camera position.
+function opaqueId(prefix){
+ return prefix+Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('')
+}
+function identifyStep(row,renew=false){
+ if(renew||!row.stepId)row.stepId=opaqueId('n')
+ for(const part of row.parts||[])for(const step of part.graph)identifyStep(step,renew)
+ return row
+}
 const make=(id,t,x,y,p=0,title=types[t][3],delay=0)=>({id,t,x,y,p,title,delay,on:true,detail:types[t][4]});
 const kinds={start:'При старте',success:'После успеха',fail:'При ошибке',end:'При завершении',ref:'Только привязка'};
 const rule=k=>s.rules[k]||{when:'success',delay:0};
 const isNative=n=>['app','auto'].includes(n.t)&&n.mode==='Windows'||n.t==='ws'&&n.mode!=='Вручную';
 let drag=null,armed=null,edge=null,adding=null,run=null,history=[],future=[],zoom=1,tx=0,ty=0;
-const node=id=>s.nodes.find(n=>n.id===id),children=p=>s.nodes.filter(n=>n.p===p),group=n=>['win','queue','wsl','folder','frame'].includes(n.t),shade=n=>types[n.t][1],visible=n=>!n.p||node(n.p).open&&visible(node(n.p));
+// Rebuild the lookup only when a mutation invalidates it. A paint pass is
+// read-only, so all cables and cards can share parent and geometry lookups.
+let nodeRows=null,lookup=new Map(),paint=null
+function node(id){
+ const cached=lookup.get(id)
+ if(nodeRows===s.nodes&&cached!==undefined&&s.nodes[cached]?.id===id)return s.nodes[cached]
+ if(nodeRows!==s.nodes||cached!==undefined||lookup.size!==s.nodes.length){
+   lookup=new Map(s.nodes.map((n,i)=>[n.id,i]));nodeRows=s.nodes
+ }
+ const i=lookup.get(id)
+ return i===undefined?undefined:s.nodes[i]
+}
+function indexPaint(){
+ const items=new Map()
+ for(const n of s.nodes){
+   if(!items.has(n.p))items.set(n.p,[])
+   items.get(n.p).push(n)
+ }
+ return {items,size:new Map()}
+}
+const children=p=>paint?(paint.items.get(p)||[]).slice():s.nodes.filter(n=>n.p===p),group=n=>['win','queue','wsl','folder','frame'].includes(n.t),shade=n=>stepArt(n)[1],visible=n=>!n.p||node(n.p).open&&visible(node(n.p));
 const shown=n=>visible(n)?n:shown(node(n.p)),under=(n,p)=>!!n.p&&(n.p===p||under(node(n.p),p));
 const same=(a,b)=>io.stable(a)===io.stable(b);
 const fingerprint=a=>{
@@ -410,6 +517,56 @@ function inventory(){
   })
  };
 
+// Execution stays on the workflow. Ancestor frames are only its visual path.
+function visualPath(item,tree=s){
+ const names=[]
+ for(let id=item?.p;id;){
+   const f=tree===s?node(id):tree.nodes.find(a=>a.id===id)
+   if(f?.t!=='frame'||f.binding)break
+   names.unshift(f.title);id=f.p
+ }
+ return names
+}
+function placeWorkflow(g,r,reveal=false){
+ const path=Array.isArray(r.folders)?r.folders.slice(0,4):[]
+ let owner=0
+ const moveInto=(item,parent)=>{
+    if(item.p===parent)return
+    item.p=parent;item.x=parent?22:20
+    item.y=Math.max(parent?65:40,...children(parent).filter(x=>x!==item).map(x=>x.y+size(x).h+32))
+ }
+ const oldParent=g.p
+ if(!same(visualPath(g),path)||reveal&&g.context!==r.canvasHost&&path.length){
+   for(const name of path){
+     let f=children(owner).find(a=>a.t==='frame'&&!a.binding&&a.title===name&&(a.folderHost||'')===(r.canvasHost||''))
+     if(!f){
+       f=make(s.next++,'frame',g.x,g.y,owner,name)
+       f.folderHost=r.canvasHost||''
+       if(owner)f.y=Math.max(65,...children(owner).map(a=>a.y+size(a).h+32))
+       s.nodes.push(f)
+     }
+     owner=f.id
+   }
+   moveInto(g,owner)
+   // Only empty frames synthesized by this importer are disposable.
+   for(let id=oldParent;id;){
+     const f=node(id)
+     if(!f||f.t!=='frame'||!Object.hasOwn(f,'folderHost')||children(id).length||links(id).length)break
+     id=f.p;erase([f.id])
+   }
+ }
+ if(reveal)for(let f=node(g.p);f;f=node(f.p))f.open=true
+ if(r.canvasHost)wireContext(g,r.canvasHost)
+}
+function wireContext(n,value){
+ for(const l of s.links.filter(l=>l[1]===n.id&&rule(key(l)).context&&rule(key(l)).when==='ref')){
+   s.links=s.links.filter(link=>link!==l);delete s.rules[key(l)]
+ }
+ const host=value&&s.nodes.find(a=>a.host===value)
+ if(host&&!s.links.some(l=>l[0]===host.id&&l[1]===n.id)){
+   s.links.push([host.id,n.id]);s.rules[host.id+'-'+n.id]={when:'ref',delay:0,context:true}
+ }
+}
 function project(){
  const prior=base.layout;
  s=valid(prior)?structuredClone(prior):{v:6,page:'setup',nodes:[
@@ -469,6 +626,7 @@ function project(){
   Object.assign(g,{beforeQueue:!!r.beforeQueue,index:i,binding:fingerprint(r),on:r.on,trigger:triggerName(r.t),atTime:r.time,legacy:!r.graph,original:true});
   place(g);if(r.t===0)wire(1,g.id,'start');
   if(r.graph)loadSteps(g.id,r.graph,r)
+  placeWorkflow(g,r)
  });
  if(!valid(prior)){
   // Reserve the first column for Windows and the Pulse queue. Keep each distribution visible.
@@ -498,18 +656,20 @@ function refresh(){
  const next=io.read();
  if((base.login!==next.login||base.pulse!==next.pulse)&&!drag){base.login=next.login;base.pulse=next.pulse;draw()}
  if(changeBase(next)){
-  if(identity()!==savedKey){stale=true;changes();status('Профиль изменился. Откати черновик для загрузки новой версии.');return}
+  if(lanes.length||identity()!==savedKey){stale=true;changes();status('Профиль изменился. Откати черновик для загрузки новой версии.');return}
   reload(next);return
  }
  inventory();
  if(adding&&!libDrag&&q('.items')&&catalogStamp!==catalogKey()){catalogStamp=catalogKey();filterPalette(searchTerm)}
  const live=q('[data-live-run]')
+ renderActivity()
  if(live){const next=liveTools();if(live._last!==next){live.innerHTML=next;live._last=next}}
  const reportNode=q('[data-report]')
  if(reportNode)reportNode.textContent=(io.live().report||[]).join(' · ')
  for(const el of stage.querySelectorAll('[data-health]'))el.textContent=statusOf(node(+el.dataset.health))
 }
 function reload(next){
+ camReturn=null;q('[data-a=return]').hidden=true;closeRoutes()
  base=next;stale=false;reset();history=[];future=[];report={};inventory();project();
  baseline=clone();savedKey=identity();draw();center()
 }
@@ -519,18 +679,32 @@ function answer(ok,why){
  else{changes();status(why||'Изменения отклонены. Черновик сохранён.')}
 }
 function commit(apply){
+ if(lanes.length)return exitLane(apply)
  if(pending)return;
  if(!apply){const current=io.read();reload(current);status('Черновик отменён. Восстановлено последнее применённое состояние.','check');return}
  if(stale||changeBase(io.read())){stale=true;status('Изменения в профиле. Откати черновик и повтори.');return}
  if(savedKey===identity())return;
  try{
   stop();const payload=compileBoard();
-  if(JSON.stringify(payload).length>302000)throw Error('Доска слишком большая для сохранения');
+  // A save includes both revisions for conflict detection. Keep storage
+  // budgets per section instead of charging the duplicated base to layout.
+  const bytes=v=>new TextEncoder().encode(JSON.stringify(v)).length
+  if(bytes(payload.layout)>420000||JSON.stringify(payload).length>1350000)
+    throw Error(tr2('Доска слишком большая для сохранения','Board too large to save'))
+  if(!same(payload.rules,payload.base)&&bytes(payload.rules)>150000)
+    throw Error(tr2('Слишком много данных сценариев. Сократите текст или число шагов.','Too much workflow data. Shorten text or reduce the number of steps.'))
+  if(!same(payload.steps,payload.old)&&bytes(payload.steps)>100000)
+    throw Error(tr2('Слишком много данных в очереди запуска','Too much data in the startup queue'))
   pending=true;root.inert=true;status('Проверка и сохранение…');io.apply(payload);
  }catch(e){answer(false,e.message)}
 }
 const triggerName=t=>['При входе','По расписанию','Остановка службы','Порог памяти','Запуск приложения','Пробуждение','Запуск WSL','Вручную'][t];
 function size(n){
+ if(!paint)return measureNode(n)
+ if(!paint.size.has(n.id))paint.size.set(n.id,measureNode(n))
+ return paint.size.get(n.id)
+}
+function measureNode(n){
  if(!n.open)return n.p?{w:(n.id===11||n.profile)?221:n.unit?196:165,h:86}:{w:(n.id===6||n.host||n.binding)?264:179,h:95};
  const x=n.id===1?150:0;
  return {w:Math.max((n.id===1||n.host)?275:205,...children(n.id).map(a=>a.x+size(a).w+25)),h:Math.max((n.id===1||n.host)?366:168,...children(n.id).map(a=>a.y+size(a).h+27+x))}
@@ -539,16 +713,27 @@ const at=n=>{const a=n.p?at(node(n.p)):{x:0,y:0};return {x:n.x+a.x,y:n.y+a.y}};
 const port=(n,out)=>{const a=at(n),d=size(n);return {x:a.x+(out?d.w:0),y:a.y+(n.open?d.h*.54:n.p?60:68)}};
 let multi=[],baseline='',approved=false;
 const selected=()=>multi.length?multi:[s.sel],isSelected=id=>selected().includes(id)&&!edge&&!adding;
-const identity=()=>JSON.stringify({nodes:s.nodes.map(({open,shifts,...a})=>{
- for(const b of s.nodes)for(const [id,x,y,xx,yy] of [...b.shifts||[]].reverse())if(id===a.id&&a.x===xx&&a.y===yy){a.x=x;a.y=y}
- return a
-}),links:s.links,rules:s.rules});
+function identity(){
+ const byCard=new Map()
+ for(const b of s.nodes)if(b.shifts?.length)for(const shift of [...b.shifts].reverse()){
+   if(!byCard.has(shift[0]))byCard.set(shift[0],[])
+   byCard.get(shift[0]).push(shift)
+ }
+ const nodes=s.nodes.map(({open,shifts,...a})=>{
+   for(const [,x,y,xx,yy] of byCard.get(a.id)||[])if(a.x===xx&&a.y===yy){a.x=x;a.y=y}
+   return a
+ })
+ return JSON.stringify({nodes,links:s.links,rules:s.rules})
+}
 let savedKey='';
 const local=(x,y)=>{const r=view.getBoundingClientRect();return {x:(x-r.left-tx)/zoom,y:(y-r.top-ty)/zoom}};
 const links=id=>s.links.filter(l=>l.includes(id)),key=l=>l.join('-');
 const clone=()=>JSON.stringify(s);
 function changes(){
  const dirty=identity()!==savedKey||stale;
+ const restore=q('[data-a=restore]')
+ restore.hidden=lanes.length>0||!base.canRestore||dirty;restore.title=tr2('Восстановить предыдущую сохранённую доску','Restore the previous saved board')
+ restore.setAttribute('aria-label',restore.title)
  q('[data-a=apply]').disabled=!dirty||stale;q('[data-a=revert]').disabled=!dirty;
  q('.changes').textContent=stale?'Профиль изменён · откатите черновик':dirty?'Черновик · есть изменения':approved?'Изменения применены':'Текущий профиль';
  q('.changes').classList.toggle('changed',dirty)
@@ -572,7 +757,9 @@ function clearReport(){report={};pickedTest=0;badges();if(q('.result'))q('.resul
 function buttons(){q('[data-a=undo]').disabled=!history.length;q('[data-a=redo]').disabled=!future.length;q('.stats').textContent='Блоки · '+s.nodes.length+'     /     Связи · '+s.links.length}
 function remember(snapshot=clone()){history.push(snapshot);if(history.length>35)history.shift();future=[];stop();clearReport();buttons()}
 function undo(redo){const from=redo?future:history;if(!from.length)return;(redo?history:future).push(clone());s=JSON.parse(from.pop());reset();clearReport();draw();center();save();status(redo?'Правка повторена':'Правка отменена','history')}
+let showReferences=true,camReturn=null,mapFrame=0
 function camera(){
+ paintAtlas()
  stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+zoom+')';
  view.style.backgroundSize=22*zoom+'px '+22*zoom+'px';view.style.backgroundPosition=tx+'px '+ty+'px';q('output').textContent=Math.round(zoom*100)+'%';
 }
@@ -592,6 +779,12 @@ function fit(explicit){
  if(explicit)snapshot();camera();
 }
 function scale(f,x=view.clientWidth/2,y=view.clientHeight/2){const z=Math.max(.16,Math.min(2.2,zoom*f));tx=x-(x-tx)*z/zoom;ty=y-(y-ty)*z/zoom;zoom=z;camera();snapshot();save()}
+const blockArt={
+ channel:['bell','#6cdfb4'],http:['lan','#72c8fc'],browser:['webStep','#78d6dd'],desktop:['appWindow','#93bdfa'],
+ sub:['layers','#bd9aff'],repeat:['refresh','#b7a8f0'],parallel:['fork','#b7a8f0'],branch:['fork','#f1c879'],
+ log:['list','#9cabbf'],probe:['resources','#6cdfb4'],compare:['target','#efc16b'],logic:['fork','#efc16b'],builtin:['terminal','#bfaff9']
+}
+function stepArt(n){return n.raw?blockArt[n.raw.kind]||types[n.t]:types[n.t]}
 function position(n){const {w,h}=size(n);return 'left:'+n.x+'px;top:'+n.y+'px;width:'+w+'px;height:'+h+'px;--c:'+shade(n)}
 function pin(n,out){
  const side=out?'out':'in',p=port(n,out),a=at(n),label=(out?'Выход · ':'Вход · ')+n.title;
@@ -603,9 +796,15 @@ function text(n){
  const second=t==='win'?'Вход в систему':!s.links.some(l=>l[1]===n.id&&rule(key(l)).when!=='ref'&&rule(key(l)).on!==false)&&!n.p?'Вручную':n.delay&&t!=='wait'?'Через '+n.delay+' с':group(n)?'По связи':types[t][2];
  if(n.id===11)return '<span class="sub">Автовход · '+esc(base.login||'—')+'</span><span class="minor">WSL Pulse · '+(base.pulse?'вкл.':'выкл.')+'</span>';
  if(n.host)return '<span class="sub" data-health="'+n.id+'">'+statusOf(n)+'</span><small>'+(!n.managed?'Внешнее управление':n.login?'При входе':n.keep?'Удержание':'Вручную')+'</small>';
- if(n.id===6)return '<span>'+steps(n)+'</span><small>Пользовательская очередь</small>';
+ if(n.id===6)return '<span>'+steps(n)+'</span><small class="activityLine" data-activity="6"></small>';
+ if(n.t==='folder'&&!n.profile&&n.binding)return '<span>'+esc(n.on?n.trigger:'Отключено')+' · '+steps(n)+'</span><small class="activityLine" data-activity="'+n.id+'"></small>'
  if(n.t==='frame'||n.t==='folder'&&!n.profile)return '<span>'+steps(n)+'</span><small>'+esc(n.dry?'Только моделирование':!n.on?'Отключено':n.t==='frame'?'Без своего запуска':n.trigger||'Вручную')+'</small>';
- if(n.raw)return '<span>'+esc(proOptions()[n.raw.kind]||n.raw.kind)+'</span><small>'+esc(n.raw.out?'→ '+n.raw.out:n.raw.arg||n.raw.machine||'')+'</small>'
+ if(n.raw){
+   const x=n.raw,kind=proOptions()[x.kind]||x.kind
+   const target=remoteKinds.includes(x.kind)&&availableTargets(x.kind).find(t=>t.id===x.connection)
+   const info=target?(x.kind==='http'?x.method+' · ':x.actions?.length?x.actions.length+' × ':'')+target.label:x.parts?kind+' · '+x.parts.reduce((count,p)=>count+(p.graph||[]).length,0):kind
+   return '<span>'+esc(n.on?info:tr2('Выключено','Disabled'))+'</span><small>'+esc(x.out?'→ '+x.out:x.arg||x.machine||x.sensor||'')+'</small>'
+ }
  if(n.lib)return '<span>'+esc(n.value||n.detail)+'</span><small>'+esc(!executable.has(n.t)?'Только моделирование':n.env||'Локально')+'</small>';
  if(n.demo)return '<span class="sample">Пример · входов '+inbound(n).length+'</span>';
  if(n.profile)return '<span class="minor">'+steps(n)+'</span><span>'+ (n.required===false?'По выбору':'Обязательные')+'</span>';
@@ -619,6 +818,7 @@ function anchored(n){
  '<button data-nav="services">'+ico('server-cog')+'<span><b>Службы</b><small>Windows и WSL</small></span>'+ico('arrow-up-right')+'</button>'+
  '<button data-nav="startup">'+ico('list-restart')+'<span><b>Автозагрузка</b><small>Приложения и задачи</small></span>'+ico('arrow-up-right')+'</button></div>';
  if(n.host)return '<div class="facts"><b data-health="'+n.id+'">'+statusOf(n)+'</b><br>'+[!n.managed?'Внешнее управление':n.keep?'Удержание':'Без удержания',n.recover?'Восстановление':''].filter(Boolean).join(' · ')+'</div>';
+ if((n.id===6||n.binding)&&group(n)&&children(n.id).length)return '<small class="activityLine expandedMeta" data-activity="'+n.id+'"></small>'
  if(group(n)&&!children(n.id).length)return '<div class="emptyStep"><button data-inside="'+n.id+'">'+ico('plus')+'Добавить блок</button></div>';
  return ''
 }
@@ -626,7 +826,7 @@ function card(n){
  const a=group(n),name=esc(n.title);
  const rank=loginRanks.get(n.id);
  return '<div class="node '+(n.p?'child ':'')+(n.open?'expanded ':'')+(isSelected(n.id)?'chosen ':'')+(n.on?'':'off')+'" data-node="'+n.id+'" style="'+position(n)+'">'+
- '<div class="heading"><button class="move" data-move="'+n.id+'" aria-label="'+name+'" '+(n.title.length>13?'title="'+name+'"':'')+'>'+ico(types[n.t][0])+'<b>'+name+'</b></button>'+
+ '<div class="heading"><button class="move" data-move="'+n.id+'" aria-label="'+name+'" '+(n.title.length>13?'title="'+name+'"':'')+'>'+ico(stepArt(n)[0])+'<b>'+name+'</b></button>'+
  (a?(n.open&&size(n).w>245?'<button data-inside="'+n.id+'" class="insert">'+ico('plus')+'Шаг</button>':'')+'<button class="fold" data-fold="'+n.id+'" aria-expanded="'+!!n.open+'" aria-label="'+(n.open?'Свернуть ':'Раскрыть ')+name+'">'+ico(n.open?'chevrons-down-up':'chevrons-up-down')+'</button>':'')+'</div>'+
  (rank!=null&&loginRanks.size>1?'<span class="orderBadge">'+tr2('Вход','Sign-in')+' · '+(rank+1)+'</span>':'')+
  (n.open?layer(n.id)+anchored(n):'<button class="summary" data-move="'+n.id+'">'+text(n)+'</button>')+(n.pause?'<span class="pinpoint"></span>':'')+
@@ -645,6 +845,7 @@ function wires(){
  const layers={0:'','-1':''};s.nodes.filter(n=>n.open).forEach(n=>layers[n.id]='');
  let labels='';const slots={},taken=[];
  for(const l of s.links){
+  if(!showReferences&&rule(key(l)).when==='ref')continue;
   const [i,j]=l,src=node(i),dst=node(j);if(!src||!dst)continue;
   const a=shown(src),b=shown(dst);
   if(a===b)continue;
@@ -698,6 +899,7 @@ function wires(){
  });
 }
 function sync(){
+ paintAtlas()
  stage.querySelectorAll('[data-node]').forEach(el=>{
   const n=node(+el.dataset.node);el.style.cssText=position(n);
   el.classList.toggle('chosen',isSelected(n.id));
@@ -727,7 +929,7 @@ const choices=list=>Object.fromEntries(list.map(x=>[x,x]));
 function connection(){
  const [i,j]=edge.split('-').map(Number),a=node(i),b=node(j),r=rule(edge),limited=contextOnly(i,j);
  const point=n=>'<div class="target">'+ico(types[n.t][0])+'<b>'+esc(n.title)+'</b><small>'+esc(node(n.p)?.title||types[n.t][2])+'</small></div>';
- const why=limited?(b.host||b.profile||b.planIndex!=null?'Связь · Только привязка':isNative(b)?'Штатным запуском управляет Windows. Для запуска по связи выбери Pulse или ручной режим службы.':[1,11].includes(j)?'Вход в Windows задаёт начало маршрута. Обратная связь служит только для привязки.':'Автозапуск по этой связи замкнул бы цикл. Сохранена только привязка.'):'Привязка показывает зависимость без запуска.';
+ const why=limited?(b.t==='folder'&&!b.profile&&b.trigger!=='По связи'?tr2('Запуск задаёт триггер группы. Чтобы запускать по связи, измените триггер.','This group has its own trigger. Select the connection trigger to start it from another card.'):b.host||b.profile||b.planIndex!=null?'Связь · Только привязка':isNative(b)?'Штатным запуском управляет Windows. Для запуска по связи выбери Pulse или ручной режим службы.':[1,11].includes(j)?'Вход в Windows задаёт начало маршрута. Обратная связь служит только для привязки.':'Автозапуск по этой связи замкнул бы цикл. Сохранена только привязка.'):'Привязка показывает зависимость без запуска.';
  return '<div class="tag">'+ico('cable')+'Свойства связи</div>'+point(a)+'<div class="tag">'+ico('arrow-down')+'Куда</div>'+point(b)+'<div class="rule"></div>'+
   '<label class="row">Связь включена<input type="checkbox" data-link="on" '+(r.on===false?'':'checked')+'></label>'+
   (limited?'<b>Только привязка</b>':selectField('Когда срабатывает','when',kinds,r.when,'link'))+
@@ -770,7 +972,10 @@ const entries=[
  ['file',1,'Файл или папка','Действие с путём','Путь','~/projects','folder-open'],
  ['backup',1,'Копия WSL','Экспорт дистрибутива','Формат',['TAR','VHDX'],'archive'],
  ['power',1,'Питание','Сон и состояние экрана','Режим',['Не засыпать','Не гасить экран','Обычный режим'],'battery-charging'],
- ['http',1,'HTTP-запрос','Вызов API или вебхука','Адрес','http://localhost/status','globe'],
+ ['http',1,'HTTP','Вызов API',null,null,'lan'],
+ ['channel',1,'Канал уведомлений','Telegram · Webhook',null,null,'bell'],
+ ['browser',1,'Браузер','Приватный сеанс',null,null,'webStep'],
+ ['desktop',1,'Приложение Windows','Действия в окне',null,null,'app-window'],
  ['note',1,'Уведомление','Сообщение с результатом',null,null,'bell'],
  ['state',2,'Статус','Процесс или служба','Объект','WSLService'],
  ['network',2,'Сеть доступна','Доступ к узлу','Узел','localhost','wifi'],
@@ -784,8 +989,9 @@ const entries=[
  ['ifelse',3,'IF / ELSE','Да или нет','Выражение','result == 0','git-fork'],
  ['wait',3,'Пауза','Интервал в секундах',null,null,'timer'],
  ['probe',3,'Готовность','TCP, HTTP, процесс',null,null,'radio'],
- ['repeat',3,'Повтор','Число итераций','Повторений','2','repeat'],
- ['parallel',3,'Параллельно','Запустить вместе','Лимит веток','3','split'],
+ ['sub',3,'Подграф','Вложенный граф действий',null,null,'layers'],
+ ['repeat',3,'Повтор','Число итераций',null,null,'repeat'],
+ ['parallel',3,'Параллельно','Запустить вместе',null,null,'split'],
  ['sequence',3,'По очереди','Выполнить по порядку','При ошибке',['Остановить','Продолжить'],'list-ordered'],
  ['catcher',3,'Обработка ошибки','Запасная ветка','Событие',['Любая ошибка','Тайм-аут','Ошибка запуска'],'shield-alert'],
  ['stopFlow',3,'Остановка','Закончить ветку','Завершить',['Ветку','Весь граф'],'circle-stop'],
@@ -804,17 +1010,23 @@ const defs=Object.fromEntries(entries.map(([id,cat,title,desc,field,def,icon])=>
 }));
 types.task=['calendar-clock','#87caff','Задача Windows','Планировщик','По запросу'];
 let category='all',pageIndex=0,searchTerm='',libDrag=null;
+function tape(){
+ const panel=aside.querySelector('[data-tape-panel]')
+ if(panel&&!lanes.length)panel.innerHTML=io.tape?.()||''
+}
 function palette(){
  const groups=s.nodes.filter(group),all=Object.fromEntries([[0,'Общая доска'],...groups.map(n=>[n.id,n.title])]);
  const who=Object.fromEntries([[0,'Без связи'],...s.nodes.filter(n=>n.t!=='frame').map(n=>[n.id,(n.p?node(n.p).title+' / ':'')+n.title])]);
  aside.innerHTML='<div class="libtop"><b>Компоненты</b><small>'+entries.length+'</small><span class="spacer"></span><button data-a="back" aria-label="Закрыть библиотеку">'+ico('x')+'</button></div>'+
  '<details><summary>'+tr2('Шаблоны и скрипты','Templates and scripts')+'</summary><div class="presets">'+io.templates().map((t,i)=>'<button data-template="'+i+'">'+ico('plus')+esc(t)+'</button>').join('')+'</div></details>'+
+ (lanes.length?'':'<div data-tape-panel>'+(io.tape?.()||'')+'</div>')+
  '<input type="search" data-find aria-label="Поиск компонентов" placeholder="Поиск по библиотеке…" value="'+esc(searchTerm)+'">'+
  '<div class="dirs">'+[['all','Все'],...families.map((a,i)=>[String(i),a[0]]),['local','Из профиля']].map(([k,t])=>'<button data-family="'+k+'" aria-pressed="'+(k===category)+'">'+t+'</button>').join('')+'</div>'+
  '<div class="targetLabel">Добавить в '+selectField('','p',all,String(adding.p),'place')+'</div>'+
  (adding.between?'<small>'+esc(node(adding.after).title+' → блок → '+node(adding.between).title)+'</small>':
  '<details '+(adding.after?'open':'')+'><summary>Связь · '+esc(node(adding.after)?.title||'без связи')+'</summary>'+selectField('Выход блока','after',who,String(adding.after||0),'place')+'</details>')+
  '<div class="items"></div><div class="pagination"></div><div class="endnote">Нажми или перетащи блок на холст</div>';
+ if(lanes.length){aside.querySelector('details').hidden=true;q('.targetLabel').hidden=true}
  filterPalette(searchTerm)
 }
 function filterPalette(query){
@@ -829,6 +1041,9 @@ function filterPalette(query){
   })
  }
  list=list.filter(o=>(o.title+' '+o.desc+' '+io.translate(o.title)+' '+o.id+' '+(o.id==='service'?'службы systemd linux wsl nginx':'')+(o.id==='cmd'?' скрипт':'')+(o.id==='app'?' автозапуск exe':'')).toLowerCase().includes(term));
+ if(lanes.length)list=list.filter(o=>lanes.at(-1).n.raw.kind==='sub'?
+  ['service','ws','svc','app','auto','cmd','note','distro','wait','probe','variable','network','state','usage','compare','ifelse','http','browser','desktop','channel'].includes(o.id)||lanes.length<4&&['sub','parallel','repeat'].includes(o.id):
+  ['wait','note','probe','variable','network','usage','compare','ifelse'].includes(o.id))
  const pages=Math.max(1,Math.ceil(list.length/6));pageIndex=Math.min(pageIndex,pages-1);
  q('.items').innerHTML=list.slice(pageIndex*6,pageIndex*6+6).map(o=>'<button draggable="true" data-type="'+o.id+'" data-recordname="'+(o.record||'')+'" style="--ink:'+o.color+'"><span class="symbol">'+ico(o.icon)+'</span><span class="copy"><b>'+esc(o.title)+'</b><small>'+esc(o.desc)+'</small></span>'+ico('grip-vertical')+'</button>').join('')||'<small>Совпадений нет</small>';
  q('.pagination').innerHTML=pagesHtml(pageIndex,pages,'lp');icons()
@@ -901,7 +1116,7 @@ function conditions(n){
  (n.p&&n.t!=='login'?toggle('Обязателен для группы','required',n.required!==false):'')+
  '</div><div class="prop"><div class="rule"></div>'+
  (!simple?selectField('Событие в модели','test',{ok:'Готово с первой попытки',second:'Готово со второй попытки',error:'Ошибка',timeout:'Нет ответа'},n.test||'ok'):'')+
- toggle('Точка останова','pause',n.pause)+
+ breakpoint(n)+
  '<button class="choice tint" data-a="trial">'+ico('play')+(group(n)?'Проверить группу':'Проверить блок')+'</button>'+(s.links.some(l=>l[0]===n.id)&&!group(n)?'<button data-a="branch">'+ico('workflow')+'Проверить ветку</button>':'')+'<div class="result">'+evidence(n)+'</div></div>'
 }
 const flexible=n=>!n.profile&&['frame','folder'].includes(n.t);
@@ -912,6 +1127,7 @@ const nativeButton=(key,caption)=>'<button class="choice" data-native="'+key+'">
 const hostPlan=h=>s.nodes.filter(a=>under(a,h.id)&&a.t==='svc'&&(node(a.p)?.profile||a.p===h.id||a.planIndex!=null)&&!inbound(a).length)
  .sort((a,b)=>(a.planIndex??1e6)-(b.planIndex??1e6))
 function loginNodes(){
+ if(lanes.length)return []
  const subs=s.nodes.filter(n=>!n.dry&&!n.profile&&(
     n.t==='folder'&&n.trigger==='При входе'||!n.p&&n.t==='signin'||n.binding&&!group(n)&&base.rules[n.index]?.t===0))
  const rank=n=>n.loginRank??n.index??1e5
@@ -979,11 +1195,12 @@ function distributionTools(n){
  '<small data-report>'+esc((live.report||[]).join(' · '))+'</small></div></details>':'')
 }
 function liveTools(){
- const f=io.live().flow
+ const f=io.live().flow,n=node(s.sel)
+ const replay=n&&(n.id===6||n.binding)&&runInfo(n).last?nativeButton('replay',tr2('Последний запуск','Replay last run')):''
  return (f.running?'<b>'+esc(f.workflow||tr2('Очередь Pulse','Pulse queue'))+' · #'+esc(f.current||String(f.index+1))+'</b>'+
  (f.workflow?nativeButton(f.paused?'resume':'pause',f.paused?tr2('Продолжить','Resume'):tr2('Пауза','Pause'))+(f.paused?nativeButton('step',tr2('Шаг','Step')):''):'')+
  nativeButton('stop',tr2('Остановить','Stop')):'')+
- (f.result?'<small>'+esc(f.result)+'</small>':'')+
+ replay+(f.result?'<small>'+esc(f.result)+'</small>':'')+
  (f.workflow?'<small>'+esc(Object.entries(f.vars||{}).map(([k,v])=>k+' = '+v).join(' · '))+'</small>'+
  (f.trace||[]).slice(-5).reverse().map(([path,value])=>'<small>#'+esc(path)+' · '+esc(value)+'</small>').join(''):'')
 }
@@ -1043,6 +1260,7 @@ function removeRule(n){
  return '<button class="danger" data-delete-rule="'+n.id+'">'+ico('trash-2')+tr2('Удалить сценарий','Delete workflow')+'</button>'
 }
 function loadMeta(n,r){
+ if(r.canvasHost!==undefined)n.context=r.canvasHost
  Object.assign(n,{condition:r.c,pressure:r.limit,watchApp:r.triggerApp||r.app||'',watchUnit:r.unit||'',sourceHost:r.windows?'':r.machine||''})
  if(!r.graph)Object.assign(n,{op1:r.a,op2:r.next,builtin:r.script,path:r.app||''})
 }
@@ -1056,9 +1274,169 @@ function copyTiming(n,x){
  for(const prop of timingFields)if(n[prop]!==undefined)x[prop]=n[prop]
  return x
 }
-const kindsAdvanced=['probe','compare','logic','branch','log','builtin','repeat','parallel','sub']
-const advancedNames=()=>pickList(['Датчик','Сравнение','Логика','Развилка','Запись в журнал','Встроенный скрипт','Повтор','Параллельные ветви','Подграф'],['Sensor','Comparison','Logic','Branch','Log entry','Built-in script','Repeat','Parallel branches','Subgraph'])
+const kindsAdvanced=['probe','compare','logic','branch','log','builtin','repeat','parallel','sub','http','channel','browser','desktop']
+const advancedNames=()=>pickList(['Датчик','Сравнение','Логика','Развилка','Запись в журнал','Встроенный скрипт','Повтор','Параллельные ветви','Подграф','HTTP','Канал уведомлений','Браузер','Приложение Windows'],['Sensor','Comparison','Logic','Branch','Log entry','Built-in script','Repeat','Parallel branches','Subgraph','HTTP','Notification channel','Browser','Windows app'])
 const proOptions=()=>Object.fromEntries(kindsAdvanced.map((k,i)=>[k,advancedNames()[i]]))
+// A lane uses the same canvas, ports and compiler as its parent. Only the outer
+// Apply writes configuration. Each depth has a private undo stack and camera.
+const lanes=[]
+const frameSupportsBreaks=()=>lanes.every(frame=>frame.n.raw.kind==='sub')
+function breakpoint(n){
+ return frameSupportsBreaks()?toggle('Точка останова','pause',n.pause):''
+}
+function enterLane(n,index){
+ if(!n?.raw?.parts?.[index]||lanes.length>=4||pending)return
+ const part=n.raw.parts[index]
+ reset();closeRoutes();snapshot()
+ lanes.push({n,index,part,s,history,future,protectedIds,baseline,savedKey,camReturn,report,pickedTest})
+ const hub={...make(20,'folder',20,18,0,part.name),open:true,fixed:true,partHub:true}
+ s={nodes:[hub],next:21,sel:20,page:'setup',panel:true,links:[],rules:{},cam:null}
+ loadSteps(20,part.graph,{v:2})
+ for(const a of children(20)){
+   const loc=part.board?.positions?.[a.step]
+   if(loc&&[loc.x,loc.y].every(v=>Number.isFinite(v)&&v>=0&&v<100000))Object.assign(a,{x:loc.x,y:loc.y,...(loc.pause&&frameSupportsBreaks()?{pause:true}:{})})
+ }
+ protectedIds=new Set([20]);history=[];future=[];baseline=clone();savedKey=identity();camReturn=null;report={};pickedTest=0
+ s.sel=20;draw();fit(true);status(tr2('Подграф · вернитесь к родителю, чтобы продолжить','Subgraph · return to the parent to continue'))
+}
+function exitLane(apply){
+ const frame=lanes.at(-1),hub=node(20)
+ if(!frame||drag)return
+ let next
+ if(apply&&identity()!==savedKey){
+   try{
+    const list=children(20)
+    if(list.length!==s.nodes.length-1||!list.length||!list.some(a=>a.on))throw Error(tr2('Нужны активные шаги в группе','Add an active group step'))
+    const compiled=compileBoard({hub,list,part:frame.part})
+    if(frame.n.raw.kind!=='sub'&&compiled.graph.some(x=>!laneKinds.has(x.kind)))throw Error(tr2('В этой ветви разрешены только проверки, ожидания и сообщения','This lane only accepts checks, waits and messages'))
+    next={...frame.part,...compiled,name:hub.title,board:{positions:list.map(({x,y,pause})=>({x,y,...(pause&&frameSupportsBreaks()?{pause:true}:{})}))}}
+   }catch(e){status(e.message);return}
+ }
+ reset();lanes.pop()
+ ;({s,history,future,protectedIds,baseline,savedKey,camReturn,report,pickedTest}=frame)
+ if(next){remember();frame.n.raw.parts[frame.index]=next}
+ draw();center();status(next?tr2('Подграф изменён в черновике','Subgraph updated in draft'):tr2('Возврат к родителю','Back to parent'))
+}
+const laneKinds=new Set(['wait','note','probe','compare','logic','branch','log'])
+function laneControls(){
+ const active=lanes.length>0,bar=q('.laneNav')
+ bar.hidden=!active
+ if(active)bar.innerHTML='<button data-exit="save">'+ico('arrow-left')+tr2('В черновик','Keep edits')+'</button><small>'+lanes.map(f=>esc(f.part.name)).join('  /  ')+'</small><button data-exit="cancel">'+tr2('Отменить правки','Discard edits')+'</button>'
+ for(const action of ['apply','revert','routes','run','group'])q('.tools [data-a="'+action+'"],.bar [data-a="'+action+'"],.commit [data-a="'+action+'"]').hidden=active
+ q('[data-a=return]').hidden=!camReturn
+}
+// Copy just the actions. A saved trigger, enabled state and layout never follow
+// the copy. Remove the old IDs at every depth, including nested groups.
+function savedPart(rule){
+ const depth=(rows,level)=>level<=4&&rows.every(r=>(r.parts||[]).every(p=>depth(p.graph,level+1)))
+ if(!rule?.graph?.length||![1,2].includes(rule.v)||!depth(rule.graph,lanes.length+1))return null
+ const graph=structuredClone(rule.graph)
+ for(const [i,step] of graph.entries()){
+   if(rule.v===1){
+     const next=i+1<graph.length?i+1:-1
+     step.okTo=step.on&&step.finish?-1:next
+     if(step.failTo==null&&step.skip&&next>=0)step.failTo=next
+     step.skip=false;delete step.finish
+   }
+   identifyStep(step,true)
+ }
+ return {name:rule.name,on:true,v:2,startAt:rule.v===1?0:rule.startAt,graph}
+}
+function savedCopies(n){
+ if(n.legacy||lanes.length>=4||lanes.length&&lanes.at(-1).n.raw.kind!=='sub')return ''
+ const choices=base.rules.map((r,i)=>{
+   if(!r.graph?.length||![1,2].includes(r.v))return ''
+   return '<option value="'+i+'">'+esc(r.name)+' · '+r.graph.length+(r.on?'':tr2(' · выключен',' · disabled'))+'</option>'
+ }).join('')
+ if(!choices)return ''
+ return '<details class="savedCopy"><summary>'+tr2('Из сохранённого сценария','From a saved workflow')+'</summary><small>'+
+ tr2('Копируются действия без триггера. Запуск задаёт эта группа. Исходный сценарий не изменится.','Copy actions only. This group controls when they run. The original stays unchanged.')+
+ '</small><select data-copy-from aria-label="'+tr2('Сохранённый сценарий','Saved workflow')+'">'+choices+'</select><button data-insert-copy="1">'+ico('copy')+tr2('Вставить подграф','Insert subgraph')+'</button></details>'
+}
+function lanePanel(n){
+ const parent=lanes.at(-1),pure=parent.n.raw.kind!=='sub'
+ return '<div class="prop">'+entry(tr2('Ветвь','Branch'),'title',n.title,'maxlength="60"')+
+ '<small>'+tr2('Уровень ','Level ')+lanes.length+' / 4 · '+children(n.id).length+' / 20</small>'+
+ '<button class="choice tint" data-inside="20">'+ico('plus')+tr2('Добавить шаг','Add step')+'</button>'+
+ savedCopies(n)+'<div class="presets">'+kindsAdvanced.filter(k=>pure?laneKinds.has(k):lanes.length<4||!['sub','parallel','repeat'].includes(k)).map(k=>'<button data-technical="'+k+'">'+ico('plus')+esc(proOptions()[k])+'</button>').join('')+'</div></div>'+childList(n)
+}
+const sessionKind=kind=>kind==='browser'||kind==='desktop'
+const remoteKinds=['channel','http','browser','desktop']
+function actionList(x,field,prefix,target){
+ if(!target)return ''
+ const list=x.actions||[],opts=target.controls.map(c=>{
+   const op=io.operation?.(target.kind,c.op)||c.op
+   return [c.id,c.label.startsWith(op)?c.label:c.label+' · '+op]
+ })
+ const select=idx=>'<select aria-label="'+tr2('Операция','Action')+' '+(idx+1)+'" data-sequence="'+prefix+'actions" data-index="'+idx+'">'+opts.map(([id,text])=>'<option value="'+esc(id)+'" '+(id===list[idx]?'selected':'')+'>'+esc(text)+'</option>').join('')+'</select>'
+ const edit=list.map((id,i)=>'<div class="row actionStep" draggable="true" data-order="'+i+'"><span>'+ico('grip-vertical')+'</span>'+select(i)+'<button data-remove-action="'+i+'" title="'+tr2('Убрать действие','Remove action')+'">'+ico('x')+'</button></div>').join('')
+ const add=list.length<20?'<button data-add-action="'+prefix+'actions" data-first="'+esc(opts[0]?.[0]||'')+'">'+ico('plus')+tr2('Добавить действие','Add action')+'</button>':''
+ return '<section class="launchList"><b>'+tr2('Порядок действий','Action order')+' · '+list.length+'/20</b>'+(list.length?'':'<small>'+tr2('Добавьте действия в нужном порядке. Для нажатий и ввода список начинается пустым.','Add actions in order. Connections with input or clicks start with an empty list.')+'</small>')+edit+add+
+   '<small>'+tr2('Перетащите для сортировки · Alt + ↑ / ↓','Drag to reorder · Alt + ↑ / ↓')+'</small></section>'+
+   field('out',tr2('Результат · целое число','Output · integer'))+
+   '<small>'+tr2('Результат последнего чтения или 0. На весь шаг действует один таймаут.','Last integer read, or 0. The step shares one timeout.')+'</small>'
+}
+function alterSequence(el,fn){
+ const parts=(el.dataset.sequence||el.dataset.addAction).split('.')
+ let x=node(s.sel);for(const k of parts.slice(0,-1))x=x[k]
+ remember()
+ fn(x.actions)
+ const pos=aside.scrollTop;finish(tr2('Порядок изменён','Sequence changed'));aside.scrollTop=pos
+}
+let actionDrag=null
+aside.addEventListener('dragstart',e=>{
+ const item=e.target.closest('.actionStep');if(!item)return
+ actionDrag=item;item.style.opacity='.5';e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','action')
+})
+aside.addEventListener('dragover',e=>{
+ const dest=e.target.closest('.actionStep')
+ if(!actionDrag||dest?.parentElement!==actionDrag.parentElement)return
+ e.preventDefault();e.dataTransfer.dropEffect='move'
+})
+aside.addEventListener('dragend',()=>{if(actionDrag)actionDrag.style.opacity='';actionDrag=null})
+aside.addEventListener('drop',e=>{
+ const dest=e.target.closest('.actionStep')
+ if(!actionDrag||dest?.parentElement!==actionDrag.parentElement)return
+ e.preventDefault()
+ const from=+actionDrag.dataset.order,to=+dest.dataset.order
+ actionDrag.style.opacity='';actionDrag=null
+ if(from!==to)alterSequence(dest.querySelector('select'),list=>list.splice(to,0,list.splice(from,1)[0]))
+})
+aside.addEventListener('keydown',e=>{
+ const el=e.target
+ if(!el.dataset.sequence||!e.altKey||!['ArrowDown','ArrowUp'].includes(e.key))return
+ e.preventDefault();e.stopPropagation()
+ const from=+el.dataset.index,to=from+(e.key==='ArrowDown'?1:-1)
+ if(to<0||to>=el.closest('section').querySelectorAll('[data-sequence]').length)return
+ alterSequence(el,list=>list.splice(to,0,list.splice(from,1)[0]))
+ aside.querySelector('[data-sequence="'+el.dataset.sequence+'"][data-index="'+to+'"]')?.focus()
+})
+
+function availableTargets(kind){
+ return (io.targets?.()||[]).filter(x=>x.enabled&&(kind==='channel'?['telegram','webhook'].includes(x.kind):x.kind===kind))
+}
+function targetControls(x,field,prefix){
+ const available=availableTargets(x.kind),target=available.find(t=>t.id===x.connection)
+ const options={'':tr2('Выберите подключение','Choose a connection'),...Object.fromEntries(available.map(t=>[t.id,t.label+' · '+(t.kind==='http'?t.method:io.connectionKind?.(t.kind)||t.kind)]))}
+ let html=field('connection',tr2('Подключение','Connection'),options)
+ if(!target)html+='<small class="warning">'+tr2('Укажите включённое подключение.','Select an enabled connection.')+'</small>'
+ html+='<button data-connections="1">'+ico('settings')+tr2('Настроить подключения','Manage connections')+'</button>'
+ if(sessionKind(x.kind))return html+actionList(x,field,prefix,target)
+ if(x.kind==='channel'){
+    html+=field('payload',tr2('Сообщение','Message'))+field('severity',tr2('Уровень','Severity'),{info:tr2('Информация','Info'),warning:tr2('Внимание','Warning'),error:tr2('Ошибка','Error'),silent:tr2('Без звука','Silent')})
+    const others=available.filter(t=>t.id!==x.connection||x.channels?.includes(t.id))
+    if(others.length&&target)html+='<details><summary>'+tr2('Другие каналы','Additional channels')+' · '+(x.channels?.length||0)+'/3</summary>'+others.map(t=>'<label class="row"><input type="checkbox" data-extra="'+prefix+'channels" value="'+esc(t.id)+'" '+(x.channels?.includes(t.id)?'checked':'')+'>'+esc(t.label)+'</label>').join('')+'</details>'
+ }else{
+    if(target)html+='<small>'+esc(x.method+' · '+target.host)+'</small>'
+    if(['GET','HEAD'].includes(x.method))html+=field('retries',tr2('Повторы при сбое','Retries on failure'),{0:'0',1:'1',2:'2'})
+    else html+=field('payload',tr2('Тело JSON','JSON body'))
+    html+=field('expect',tr2('Ожидаемый код · 0 для 2xx','Expected status · 0 for 2xx'))+
+      (x.method==='HEAD'?'':field('pointer',tr2('Путь JSON · /result/count','JSON pointer · /result/count')))+
+      field('out',tr2('Переменная результата','Output variable'))+
+      '<small>'+(x.method==='HEAD'?tr2('Результат HEAD — код ответа.','HEAD returns the status code.'):tr2('Без пути в JSON вернётся код ответа. По пути можно читать целое число или да/нет.','Without a pointer the output is the status code. A pointer may read an integer or a boolean.'))+'</small>'
+ }
+ return html+'<small>'+tr2('Не вводите секреты в сценарий. Подстановка чисел и флагов в виде {имя}. Разрешены','Keep secrets out of workflows. Use {name} for integers and flags. Allowed')+' · '+esc(target?.fields||'—')+'</small>'
+}
 function technical(x,path='',len=0){
  const type=x.kind,prefix=path?'raw.'+path+'.':'raw.'
  const field=(k,label,opts)=>opts?selectField(label,prefix+k,opts,String(x[k]??''),'tech'):
@@ -1067,6 +1445,7 @@ function technical(x,path='',len=0){
  let out=field('name',tr2('Название','Name'))
  if(path)out+=field('delay',tr2('Задержка, с','Delay, s'))+field('timeout',tr2('Таймаут','Timeout'))+field('gate',tr2('Условие','Gate'),gateLabels())+field('limit',tr2('Порог','Threshold'))+
  field('okTo',tr2('Успех','Success'),options)+field('failTo',tr2('Ошибка','Failure'),{'':'—',...Object.fromEntries(Object.entries(options).filter(([k])=>k!=='-1'))})
+ if(remoteKinds.includes(type))out+=targetControls(x,field,prefix)
  if(type==='probe')out+=field('sensor',tr2('Датчик','Sensor'),io.sensors())+(['appUp','unitUp','serviceUp'].includes(x.sensor)?field('subject',tr2('Объект','Subject')):'')
  if(type==='probe'&&['number','tcp','bool'].includes(x.sensor)||type==='compare')out+=field('value',tr2('Значение','Value'),x.sensor==='bool'?{'true':'True','false':'False'}:null)
  if(['builtin','distro','unit','script'].includes(type)||['unitUp','distroUp','wslFree','uptime'].includes(x.sensor))out+=field('machine','WSL',choices([...new Set([x.machine,...distros].filter(Boolean))]))
@@ -1077,13 +1456,15 @@ function technical(x,path='',len=0){
  if(['probe','compare','logic'].includes(type))out+=field('out',tr2('Результат','Output'))
  if(type==='repeat')out+=field('loops',tr2('Повторы','Repeats'))+field('interval',tr2('Интервал, с','Interval, s'))
  if(type==='app')out+=field('args',tr2('Аргументы','Arguments'))
- if(type==='note')out+=field('delivery',tr2('Канал','Channel'),{windows:'Windows',silent:'Silent',tray:'Tray'})
+ if(type==='note')out+=field('delivery',tr2('Канал','Channel'),{windows:'Windows',silent:tr2('Без звука','Silent'),tray:tr2('Трей','Tray')})
  for(const [j,g] of (x.parts||[]).entries()){
    const sub=(path?path+'.':'')+'parts.'+j
-   out+='<section class="launchList"><b>'+esc(g.name)+'</b>'+field('parts.'+j+'.startAt',tr2('Начало','Start'),Object.fromEntries(g.graph.map((_,i)=>[i,'#'+(i+1)])))+
+   const remove=type==='parallel'&&!path&&x.parts.length>2?'<button data-branch-remove="'+j+'" aria-label="'+tr2('Удалить ветвь','Remove branch')+'">'+ico('trash-2')+'</button>':''
+   out+='<section class="launchList"><b>'+esc(g.name)+'</b>'+remove+(!path?'<button class="choice tint" data-lane-open="'+j+'">'+ico('layers')+tr2('Редактировать на холсте','Edit on canvas')+'</button>':'')+field('parts.'+j+'.startAt',tr2('Начало','Start'),Object.fromEntries(g.graph.map((_,i)=>[i,'#'+(i+1)])))+
     g.graph.map((r,i)=>'<details><summary>#'+(i+1)+' · '+esc(r.name)+'</summary>'+technical(r,sub+'.graph.'+i,g.graph.length)+'</details>').join('')+
     (g.graph.length<20?'<div class="row"><select data-kind>'+['probe','compare','logic','branch','log','note','wait'].map(k=>'<option value="'+k+'">'+esc(proOptions()[k]||k)+'</option>').join('')+'</select><button data-append="'+sub+'">'+ico('plus')+'</button></div>':'')+'</section>'
  }
+ if(!path&&type==='parallel'&&x.parts.length<4)out+='<button class="choice" data-branch-add="1">'+ico('plus')+tr2('Добавить ветвь','Add branch')+'</button>'
  return '<div class="prop">'+out+'</div>'
 }
 function changeTechnical(el){
@@ -1091,8 +1472,22 @@ function changeTechnical(el){
  let dest=n;for(const k of parts)dest=dest[k]
  const v=el.value
  remember()
- if(key==='failTo'&&v==='')delete dest[key]
- else dest[key]=['okTo','startAt','failTo','timeout','delay','script','loops','interval','limit','value'].includes(key)?(key==='value'&&dest.sensor==='bool'?v==='true':Math.trunc(+v)):v
+ if(key==='connection'){
+   delete dest.channels
+   const target=availableTargets(dest.kind).find(t=>t.id===v)
+   if(sessionKind(dest.kind)){
+     // A newly selected target is not blanket consent to click every button.
+     const actions=target?.controls||[]
+     dest.actions=actions.length<=20&&actions.every(c=>['wait','open','read','rows','sum','minimum','maximum'].includes(c.op))?actions.map(c=>c.id):[]
+   }
+   if(dest.kind==='http'){
+     dest.method=target?.method||'GET';dest.retries=0
+     if(dest.method==='HEAD')delete dest.pointer
+     if(['GET','HEAD'].includes(dest.method))dest.payload=''
+   }
+ }
+ if(['failTo','out','pointer'].includes(key)&&v==='')delete dest[key]
+ else dest[key]=['okTo','startAt','failTo','timeout','delay','script','loops','interval','limit','value','expect','retries'].includes(key)?(key==='value'&&dest.sensor==='bool'?v==='true':Math.trunc(+v)):v
  if(key==='sensor'){
     const host=['unitUp','distroUp','wslFree','uptime'].includes(v)
     dest.machine=host?dest.machine||distros[0]||'':''
@@ -1102,7 +1497,7 @@ function changeTechnical(el){
  if(key==='script'&&dest.kind==='builtin'){dest.name=io.templates().slice(-3)[+v];dest.timeout=+v===1?950:90;if(dest===n.raw)n.timeout=dest.timeout}
  if(key==='machine'&&dest.kind==='distro')dest.name=v
  if(dest===n.raw)n.title=dest.name
- if(['sensor','script','op','name'].includes(key)){
+ if(['sensor','script','op','name','connection'].includes(key)){
     const pos=aside.scrollTop;finish(tr2('Черновик изменён','Draft updated'));aside.scrollTop=pos
  }else{save();status(tr2('Черновик изменён','Draft updated'))}
 }
@@ -1114,18 +1509,25 @@ function newRaw(kind){
  if(kind==='branch')row.arg='high'
  if(kind==='builtin')Object.assign(row,{script:0,machine:distros[0]||'',name:io.templates().at(-3)})
  if(kind==='log')row.format=true
+ if(remoteKinds.includes(kind)){
+    Object.assign(row,{connection:'',timeout:10})
+    if(sessionKind(kind))Object.assign(row,{actions:[],timeout:120,out:'result'+s.next})
+    if(kind==='channel')Object.assign(row,{payload:tr2('Готово','Ready'),severity:'info'})
+    if(kind==='http')Object.assign(row,{method:'GET',retries:0,expect:0,out:'status'+s.next})
+ }
  if(['sub','parallel','repeat'].includes(kind)){
     row.parts=Array.from({length:kind==='parallel'?2:1},(_,i)=>({name:row.name+' '+(i+1),on:true,v:2,startAt:0,graph:[{...newRaw('log'),okTo:-1}]}))
     if(kind==='repeat')Object.assign(row,{loops:2,interval:1})
  }
  return row
 }
-function importWorkflow(r,index){
+function importWorkflow(r,index,proposal){
  const previous=index>=0?s.nodes.find(a=>a.binding&&a.index===index):null
  if(index>=0&&!previous)return status(tr2('Сценарий изменился','Workflow changed'))
  if(previous&&!flexible(previous))return status(tr2('Выберите отдельный сценарий','Select a standalone workflow'))
- if(s.nodes.length+(r.graph?.length||0)>=2048)return
+ if(s.nodes.length+(r.graph?.length||0)+(r.folders?.length||0)>=2048)return
  remember()
+ if(proposal)s.proposal=proposal
  const g=previous||make(s.next++,'folder',20,30,0,r.name)
  if(previous){
    erase(s.nodes.filter(n=>under(n,g.id)).map(n=>n.id))
@@ -1135,13 +1537,157 @@ function importWorkflow(r,index){
    g.y=Math.max(40,...first.map(a=>a.y+size(a).h+44));s.nodes.push(g)
  }
  Object.assign(g,{title:r.name,on:false,open:true,trigger:triggerName(r.t),atTime:r.time,beforeQueue:!!r.beforeQueue,legacy:!r.graph,template:structuredClone(r)})
+ placeWorkflow(g,r,true)
  loadMeta(g,r)
+ if(r.canvasHost===undefined)delete g.context
  if(r.t===0){s.links.push([1,g.id]);s.rules['1-'+g.id]={when:'start',delay:0}}
  if(r.graph)loadSteps(g.id,r.graph,r)
- s.sel=g.id;s.page='setup';s.panel=true;makeRoom(g);finish(tr2('Добавлен выключенный черновик','Disabled draft added'));focusCard(g)
+ s.sel=g.id;s.page='setup';s.panel=true;for(let a=g;a;a=node(a.p))makeRoom(a);finish(tr2('Добавлен выключенный черновик','Disabled draft added'));focusCard(g)
+}
+let atlasDrag=null
+function paintAtlas(){
+ if(mapFrame||q('.atlas').hidden)return
+ mapFrame=requestAnimationFrame(()=>{
+  mapFrame=0
+  const wrapper=q('.atlas')
+  if(wrapper.hidden)return
+  const x=-tx/zoom,y=-ty/zoom,w=view.clientWidth/zoom,h=view.clientHeight/zoom
+  if(atlasDrag){
+    const viewport=wrapper.querySelector('svg rect:last-child')
+    if(viewport){viewport.setAttribute('x',x);viewport.setAttribute('y',y)}
+    return
+  }
+  const boxes=s.nodes.filter(visible).map(n=>({...at(n),...size(n),id:n.id,c:shade(n)}))
+  if(!boxes.length)return
+  const left=Math.min(x,...boxes.map(a=>a.x))-16,top=Math.min(y,...boxes.map(a=>a.y))-16
+  const width=Math.max(x+w,...boxes.map(a=>a.x+a.w))+16-left,height=Math.max(y+h,...boxes.map(a=>a.y+a.h))+16-top
+  wrapper.innerHTML='<svg viewBox="'+[left,top,width,height].join(' ')+'">'+boxes.map(a=>'<rect x="'+a.x+'" y="'+a.y+'" width="'+a.w+'" height="'+a.h+'" rx="10" fill="'+a.c+'" fill-opacity="'+(a.id===s.sel?'.82':'.27')+'"/>').join('')+
+   '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" stroke="#8bdcff" fill="#70cfff14" vector-effect="non-scaling-stroke" stroke-width="1.25"/></svg>'
+ })
+}
+function panAtlas(e){
+ if(!atlasDrag||atlasDrag.id!==e.pointerId)return
+ const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(atlasDrag.inverse)
+ tx=view.clientWidth/2-pt.x*zoom;ty=view.clientHeight/2-pt.y*zoom
+ snapshot();camera()
+}
+const miniMap=q('.atlas')
+miniMap.onpointerdown=e=>{
+ const matrix=q('.atlas svg')?.getScreenCTM()
+ if(!matrix||e.button!==0||atlasDrag)return
+ atlasDrag={id:e.pointerId,inverse:matrix.inverse()};miniMap.setPointerCapture(e.pointerId);panAtlas(e)
+}
+miniMap.onpointermove=panAtlas
+miniMap.onlostpointercapture=()=>{atlasDrag=null;paintAtlas()}
+miniMap.onkeydown=e=>{
+ const delta={ArrowLeft:[1,0],ArrowRight:[-1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key]
+ if(!delta)return
+ e.preventDefault();e.stopPropagation()
+ tx+=delta[0]*view.clientWidth/5;ty+=delta[1]*view.clientHeight/5
+ snapshot();camera()
+}
+function returnCamera(){
+ if(!camReturn)return
+ const old=camReturn;camReturn=null;q('[data-a=return]').hidden=true
+ reset()
+ for(const n of s.nodes)if(group(n)&&n.open&&!old.opened.includes(n.id)){
+   for(const [id,x,y,xx,yy] of [...n.shifts||[]].reverse()){
+     const shifted=node(id)
+     if(shifted?.x===xx&&shifted.y===yy)Object.assign(shifted,{x,y})
+   }
+   delete n.shifts;n.open=false
+ }
+ if(node(old.sel))s.sel=old.sel
+ tx=old.tx;ty=old.ty;zoom=old.zoom;snapshot();draw()
+}
+function machineIssue(n){
+ const host=base.rules[n.index]?.windows===false?base.rules[n.index].machine:''
+ const current=host?io.current(host):null
+ if(host&&(!current?.managed||current.linked))return tr2('Нет WSL','Missing WSL')
+ if(current?.paused||current?.blocked)return tr2('WSL на паузе','WSL held')
+ function stepIssue(steps){
+   for(const a of steps||[]){
+     if(a.on===false)continue
+     if(remoteKinds.includes(a.kind)){
+       const allowed=availableTargets(a.kind)
+       if([a.connection,...(a.channels||[])].some(id=>!allowed.some(t=>t.id===id)))return tr2('Нет подключения','No connection')
+     }
+     if(a.machine){
+       const m=io.current(a.machine)
+       if(!m?.managed||m.linked)return tr2('Нет WSL','Missing WSL')
+       if(m.paused||m.blocked)return tr2('WSL на паузе','WSL held')
+     }
+     if(a.parts)for(const part of a.parts){const detail=stepIssue(part.graph);if(detail)return detail}
+   }
+   return ''
+ }
+ return stepIssue(n.id===6?base.steps:base.rules[n.index]?.graph)
+}
+function runInfo(n){
+ const {flow:f,canvas:c}=io.live(),r=c?.rules?.[n.index],id=n.id===6?f.queueId:r?.id
+ const last=id&&f.runs?.findLast(x=>x.id===id),active=!!(id&&f.running&&f.runId===id)
+ const blocked=machineIssue(n),ready=!!n.on&&io.allowed(n)&&!blocked
+ const recent=last?({ok:'✓',cancelled:tr2('Отмена','Cancelled'),timeout:tr2('Таймаут','Timeout'),paused:tr2('Пауза','Held'),profile:tr2('Пропуск','Skip')}[last.status]||tr2('Сбой','Failed'))+' '+String(last.time||'').slice(11,16):''
+ const state=!n.on?tr2('Выкл.','Off'):!io.allowed(n)?tr2('Пропуск','Skip'):blocked||tr2('Готово','Ready')
+ const label=active?(f.paused?tr2('Пауза','Paused'):tr2('Шаг ','Step ')+f.current):!ready?state:recent||state
+ return {label,state,active,failed:!!(last&&!['ok','cancelled','profile','paused'].includes(last.status)&&!active),last}
+}
+function renderActivity(){
+ const {flow:f,canvas:c}=io.live()
+ for(const el of stage.querySelectorAll('[data-activity]')){
+   const n=node(+el.dataset.activity)
+   if(!n)continue
+   const info=runInfo(n),owner=n.context||envName(n.p)
+   const label=(n.open?(n.id===6?tr2('Очередь','Queue'):io.translate(n.trigger||''))+' · ':'')+owner+' · '+info.label
+   if(el.textContent!==label)el.textContent=label
+   el.dataset.active=info.active;el.dataset.failed=info.failed
+   const detail=[owner,io.translate(n.trigger||''),info.state,info.last&&info.last.time+' · '+info.last.status+' · '+info.last.duration+' ms'].filter(Boolean).join(' · ')
+   if(el.title!==detail)el.title=detail
+ }
+ const active=f.running?s.nodes.find(n=>n.binding&&c?.rules?.[n.index]?.id===f.runId)||(!f.workflow?node(6):null):null
+ const current=active&&membersOf(active.id).find(n=>n.step+1===Number(String(f.current).split('/')[0]))
+ const id=current&&visible(current)?current.id:active&&shown(active)?.id
+ for(const el of stage.querySelectorAll('.executing'))if(+el.dataset.node!==id)el.classList.remove('executing')
+ if(id)stage.querySelector('[data-node="'+id+'"]')?.classList.add('executing')
+ const pendingDraft=!!(c?.draft||io.live().agent?.draft)
+ q('[data-a=routes]').classList.toggle('accent',pendingDraft)
+}
+function closeRoutes(){q('.routes').hidden=true;q('[data-a=routes]').setAttribute('aria-expanded','false')}
+function showRoutes(){
+ const box=q('.routes'),{canvas:c}=io.live(),events=new Map()
+ const add=(name,n,label)=>{
+   if(!events.has(name))events.set(name,[])
+   events.get(name).push('<button data-visit="'+n.id+'">'+ico(types[n.t][0])+'<b data-literal>'+esc(n.title)+'</b><small>'+esc(label)+'</small></button>')
+ }
+ const early=tr2('До входа · Windows','Before sign-in · Windows')
+ add(early,node(1),tr2('Штатные службы','Native services'))
+ for(const n of s.nodes.filter(a=>a.host&&io.current(a.host)?.boot)){
+   const current=io.current(n.host)
+   add(early,n,current.bootError?tr2('Проверьте задачу','Check task'):current.paused?tr2('Пропуск · пауза','Skip · on hold'):tr2('Задача загрузки','Boot task'))
+ }
+ const login=tr2('Вход в Windows','Windows sign-in')
+ const reason=n=>!base.pulse?tr2('Нет автозапуска Pulse','Pulse startup off'):!n.on?tr2('Выключено','Off'):!io.allowed(n)?tr2('Пропуск · профиль','Skip · profile'):
+  machineIssue(n)?machineIssue(n):
+  n.id===6?(!ordered('queue').some(a=>a.on)?tr2('Пусто','Empty'):!ordered('queue').some(a=>a.on&&io.allowed(a))?tr2('Пропуск · профиль','Skip · profile'):ordered('queue').some(a=>a.on&&io.allowed(a)&&(a.delay||a.gate&&a.gate!=='time'))?tr2('Ожидание','Wait'):tr2('Запуск','Run')):
+  (membersOf(n.id).some(a=>a.on&&(a.delay||a.gate&&a.gate!=='time'))?tr2('Ожидание','Wait'):tr2('Запуск','Run'))
+ for(const n of loginNodes())add(login,n,reason(n))
+ for(const n of s.nodes.filter(a=>a.host&&a.managed)){
+   const skip=!io.allowed(n)
+   add(tr2('Дистрибутивы','Distributions'),n,skip?tr2('Пропуск · пауза / профиль','Skip · hold / profile'):n.login?(!base.pulse?tr2('Нет запуска Pulse','Pulse off'):(n.seconds||0)+' s'):tr2('Вне входа','Independent'))
+ }
+ for(const n of s.nodes.filter(a=>a.binding||a.t==='folder'&&!a.profile)){
+   if(loginRanks.has(n.id))continue
+   add(n.trigger||triggerName(base.rules[n.index]?.t)||tr2('Вручную','Manual'),n,n.dry?tr2('Модель','Model'):runInfo(n).label)
+ }
+ box.innerHTML=(c?.draft?'<button data-a="agentReview" class="accent">'+ico('pencil')+tr2('Предложение MCP · проверить','MCP proposal · review')+'</button>':'')+
+   [...events.entries()].map(([key,rows])=>'<span class="rTitle">'+esc(key)+'</span>'+rows.join('')).join('')+
+   '<small class="rInfo">'+tr2('По триггерам · оценка без запуска. Выберите строку для перехода.','By trigger · preview only. Select a row to jump to it.')+'</small>'
+ box.hidden=false;q('[data-a=routes]').setAttribute('aria-expanded','true')
 }
 function focusCard(n){
  if(!n)return
+ if(!camReturn){camReturn={tx,ty,zoom,sel:s.sel,opened:s.nodes.filter(a=>a.open).map(a=>a.id)};q('[data-a=return]').hidden=false}
+ closeRoutes()
  reveal(n.id)
  const pos=at(n),d=size(n)
  zoom=Math.max(.44,Math.min(1, (view.clientWidth-48)/d.w,(view.clientHeight-48)/d.h))
@@ -1149,13 +1695,32 @@ function focusCard(n){
  aside.scrollTop=0
 }
 function focus(intent){
+ if(intent?.returnToStep){draw();return}
+ if(lanes.length)return status(tr2('Сначала вернитесь из подграфа','Return from the subgraph first'))
  if(!intent||pending)return
- if(intent.value)return importWorkflow(intent.value,intent.index??-1)
+ if(intent.value)return importWorkflow(intent.value,intent.index??-1,intent.proposal)
  const n=intent.queue?node(6):intent.host?s.nodes.find(x=>x.host===intent.host):intent.index!=null?s.nodes.find(x=>x.binding&&x.index===intent.index):node(intent.id||1)
  if(intent.script&&n){adding={p:n.id};insert('cmd');const a=node(s.sel);a.env=intent.script;a.detail='';a.title=tr2('Скрипт WSL','WSL script');a.gate='ready';finish(tr2('Укажите путь','Enter a path'));return focusCard(a)}
  focusCard(n||node(1))
 }
+function breakLocations(n){
+ const marks=[]
+ function inspect(x,loc,pause,depth=0){
+   if(pause)marks.push(loc)
+   if(x?.kind!=='sub'||depth>=4)return
+   const part=x.parts?.[0]
+   part?.graph?.forEach((item,i)=>inspect(item,loc+'/'+(i+1),part.board?.positions?.[i]?.pause,depth+1))
+ }
+ for(const a of membersOf(n.id))if(a.step!=null)inspect(a.raw,String(a.step+1),a.pause)
+ return marks
+}
 function runNative(k,n){
+ if(k==='replay'){
+   const live=io.live(),id=n.id===6?live.flow.queueId:live.canvas?.rules?.[n.index]?.id
+   const at=live.flow.runs?.findLastIndex(r=>r.id===id)
+   if(at>=0)return io.replay(at)
+   return status(tr2('Ещё нет запусков','No recorded runs'))
+ }
  const machine=n.host
  if(k==='boot'||k==='unboot')return io.exec('boot',{machine,delay:k==='unboot'?-1:Number(q('[data-boot]').value)})
  if(k==='check')return io.exec('check',{machine})
@@ -1167,7 +1732,7 @@ function runNative(k,n){
    if(k==='runQueue')return io.exec('flow',{op:'start',old:base.steps})
    const r=base.rules[n.index]
    if(!r?.on||r.t!==7)return status(tr2('Включите ручной сценарий','Enable manual workflow'))
-   return io.exec('runManual',{index:n.index,rule:r,breaks:membersOf(n.id).filter(a=>a.pause&&a.step!=null).map(a=>String(a.step+1))})
+   return io.exec('runManual',{index:n.index,rule:r,breaks:breakLocations(n)})
  }
  return io.action(k,n,base,answerFile)
 }
@@ -1190,7 +1755,35 @@ function testForm(){
  '<label>RAM %<input type="number" min="0" max="100" value="70" data-sample-ram></label>'+
  selectField(tr2('Результат шага','Step outcome'),'event',{ok:tr2('Успех','Success'),fail:tr2('Сбой','Failure'),timeout:tr2('Таймаут','Timeout'),cancel:tr2('Отмена','Cancel')},'ok','sandbox')+
  '<label>'+tr2('Номер шага','Step number')+'<input data-sample-index type="number" min="1" max="20" value="1"></label>'+
- '<button data-preview-route="1">'+tr2('Рассчитать без запуска','Preview without running')+'</button><small role="status"></small></div></details>'
+ '<label>'+tr2('Свободная память, МиБ','Free memory, MiB')+'<input type="number" min="0" max="1000000000" placeholder="—" data-sample-free></label>'+
+ '<label>'+tr2('Сеть','Network')+'<select data-sample-net><option value="">—</option><option value="1">'+tr2('Есть доступ','Online')+'</option><option value="0">'+tr2('Нет доступа','Offline')+'</option></select></label>'+
+ '<button data-preview-route="1">'+tr2('Рассчитать без запуска','Preview without running')+'</button><small role="status"></small><small data-forecast></small></div></details>'
+}
+let forecastId=0,forecastTarget=null,forecastRule=null
+function forecastName(loc){
+ let list=forecastRule?.graph,parts=String(loc).split('/').map(x=>+x-1),item=null
+ while(parts.length&&list){
+   item=list[parts.shift()]
+   if(!item?.parts)break
+   const index=item.kind==='sub'?0:parts.shift()
+   list=item.parts[item.kind==='parallel'?index:0]?.graph
+ }
+ return item?.name||''
+}
+function acceptForecast(reply){
+ if(reply.id!==forecastId||!forecastTarget?.isConnected)return
+ const header=tr2('Проверка движка','Engine check')
+ if(!reply.valid){forecastTarget.previousElementSibling.textContent='';forecastTarget.textContent=header+' · '+tr2('Проверьте типы, переходы и доступность целей','Check types, links and targets');return}
+ const {trace,seconds,truncated,variables}=reply.result
+ const labels=tr2({blocked:'нет доступа',disabled:'выкл.',wait:'ожидание',missing:'нет значения',assumed:'модель',ok:'✓',yes:'да',no:'нет',failed:'сбой',timeout:'таймаут',cancelled:'отмена'},
+ {blocked:'blocked',disabled:'off',wait:'wait',missing:'no value',assumed:'model',ok:'✓',yes:'yes',no:'no',failed:'failed',timeout:'timeout',cancelled:'cancelled'})
+ const suffix=tr2(' с',' s')
+ const notes=forecastTarget.previousElementSibling
+ notes.textContent=Object.entries(variables||{}).map(([k,v])=>k+' = '+v).join(' · ')
+ forecastTarget.innerHTML='<b>'+header+' · '+seconds+suffix+' · '+tr2('без запуска','dry run')+'</b>'+
+   trace.map(([loc,code,at])=>'<span class="forecastStep"><b>#'+esc(loc)+'</b><strong title="'+esc(forecastName(loc))+'">'+esc(forecastName(loc))+'</strong><em class="'+(['timeout','missing','cancelled','failed','blocked'].includes(code)?'issue':'')+'">'+esc(labels[code]||code)+'</em><span>'+at+suffix+'</span></span>').join('')+
+   (truncated?tr2('Достигнут предел проверки','Preview limit reached'):'')
+ forecastTarget.scrollIntoView({block:forecastTarget.offsetHeight>aside.clientHeight*.75?'start':'nearest',behavior:'smooth'})
 }
 function testRoute(n,b){
  const box=b.closest('details'),out=box.querySelector('small')
@@ -1201,7 +1794,14 @@ function testRoute(n,b){
    if(mode!=='ok'&&!r.graph[i])throw Error(tr2('Укажите номер шага','Check the step number'))
    const clamp=v=>Math.min(100,Math.max(0,+v))
    const args={failed:new Set(mode==='fail'?[i]:[]),timeoutAt:mode==='timeout'?i:-1,cancelAt:mode==='cancel'?i:-1,sample:{cpu:clamp(q('[data-sample-cpu]').value),memory:clamp(q('[data-sample-ram]').value)}}
-   const sim=io.simulate(r,args)
+   const free=box.querySelector('[data-sample-free]').value,net=box.querySelector('[data-sample-net]').value
+   if(free!=='')args.sample.freeMiB=Math.min(1000000000,Math.max(0,Math.trunc(+free)))
+   if(net!=='')args.sample.online=net==='1'
+   forecastRule=r;forecastTarget=box.querySelector('[data-forecast]')
+   io.exec('forecast',{id:++forecastId,rule:r,options:{...args.sample,outcome:mode,...(mode==='ok'?{}:{target:i})}})
+   out.textContent=tr2('Расчёт маршрута…','Computing route…')
+   let sim
+   try{sim=io.simulate(r,args)}catch{return}
    out.textContent=[sim.result.map(x=>'#'+(x.i+1)+' '+r.graph[x.i].name+(x.bad?' ×':x.no?' · 0':' ✓')+(x.warning?' · '+x.warning:'')).join(' → '),
     sim.delay+' s',...Object.entries(sim.vars).map(([k,v])=>k+' = '+v),...sim.messages.map(x=>x[1])].join('\n')
  }catch(e){out.textContent=e.message}
@@ -1209,7 +1809,7 @@ function testRoute(n,b){
 function jsonCopy(b){
  const n=node(s.sel),parent=flexible(n)&&!n.legacy?n:node(n.p)
  try{
-   const x=io.parseComponent(b.parentElement.querySelector('textarea').value,parent?membersOf(parent.id).length:0)
+   const x=identifyStep(io.parseComponent(b.parentElement.querySelector('textarea').value,parent?membersOf(parent.id).length:0),true)
    if(!parent||parent.t!=='folder'||parent.profile||parent.legacy)return importWorkflow({name:x.name,t:7,a:2,c:0,next:-1,windows:true,machine:'',on:false,v:1,graph:[x]},-1)
    if(s.nodes.length>=2048)return
    remember()
@@ -1229,6 +1829,8 @@ function groupForm(n){
  (n.binding&&!exec?'<small class="warning">Сценарий будет отключён. Шаги сохранятся.</small>':'')+
  (exec&&!n.binding?toggle('Только моделирование','dry',!!n.dry):'')+
  (exec?selectField('Запуск','trigger',choices([...new Set([...Array.from({length:8},(_,i)=>triggerName(i)),'По связи',n.trigger].filter(Boolean))]),n.trigger||'Вручную')+
+ (!n.legacy?selectField(tr2('Контекст · без смены триггера','Context · keeps trigger'),'context',{'':'Windows',...choices([...new Set([n.context,...distros].filter(Boolean))])},n.context||''):'')+
+ (n.binding&&base.rules[n.index]?.t===7&&n.trigger!==triggerName(7)?'<small class="warning">'+tr2('После применения сценарий сможет запускаться автоматически.','After Apply this workflow can start automatically.')+'</small>':'')+
  triggerFields(n)+(n.trigger==='При входе'?toggle('Перед очередью Pulse','beforeQueue',n.beforeQueue):'')+
  (n.trigger==='По расписанию'?entry('Ежедневно','atTime',n.atTime||'09:00','type="time"'):'')+
  (n.trigger==='По связи'&&!inbound(n).length?'<small>Подключи выход другого блока к левому порту группы.</small>':'')+
@@ -1240,7 +1842,7 @@ function groupForm(n){
  '<button class="choice" data-fold="'+n.id+'">'+ico('layers')+(n.open?'Свернуть':'Раскрыть')+'</button>'+
  (!exec&&!n.binding?'<button class="choice" data-a="ungroup">'+ico('ungroup')+'Разгруппировать</button>':'')+
  (!children(n.id).length?'<button class="danger" data-a="remove">'+ico('trash-2')+'Удалить пустую группу</button>':'')+
- (exec?testForm()+componentBox()+'<div data-live-run>'+liveTools()+'</div><details><summary>'+tr2('Действия и условия','Actions and conditions')+'</summary><div class="presets">'+kindsAdvanced.map((k,i)=>'<button data-technical="'+k+'">'+ico('plus')+advancedNames()[i]+'</button>').join('')+'</div></details>':'')+
+ (exec?testForm()+savedCopies(n)+componentBox()+'<div data-live-run>'+liveTools()+'</div><details><summary>'+tr2('Действия и условия','Actions and conditions')+'</summary><div class="presets">'+kindsAdvanced.map((k,i)=>'<button data-technical="'+k+'">'+ico('plus')+advancedNames()[i]+'</button>').join('')+'</div></details>':'')+
  (n.binding||n.template?removeRule(n)+(n.binding&&n.trigger==='Вручную'?'<button data-native="manual">Выполнить</button>':''):'')+'</div>'+childList(n)+(has?'<div class="connected">'+ls.map(line).join('')+'</div>':'')
 }
 function extra(n){
@@ -1287,10 +1889,11 @@ function appForm(n){
  '<small>'+esc(({Windows:'Штатная автозагрузка Windows. Pulse не запускает повторно.',Pulse:'Запуск через Pulse при входе.',Вручную:'Отдельный запуск из редактора.','В составе группы':'Запуск в рамках родительской группы.'})[n.mode]||'Действие запускается входящим сигналом.')+'</small></div>'
 }
 function params(n){
+ if(n.partHub)return lanePanel(n)
  if(n.id===11)return launchTools(n)+'<div class="sign"><b>Automatic sign-in · '+esc(base.login)+'</b><button data-native="login">Управление</button></div><div class="prop">'+links(n.id).map(line).join('')+'<button class="choice" data-a="next">'+ico('plus')+'Добавить действие</button></div>';
  if(n.host&&!n.managed)return '<div class="proof"><b>'+esc(n.host)+'</b>'+statusOf(n)+' · Внешнее управление</div>';
  if(n.profile)return '<div class="prop">'+childList(n)+'<button data-a="inside">Добавить блок</button></div>';
- if(n.raw)return '<div class="prop">'+toggle('Включено','on',n.on)+technical(n.raw)+execution(n)+toggle('Точка останова','pause',n.pause)+'<button class="danger" data-a="remove">'+ico('trash-2')+'Удалить блок</button></div>'
+ if(n.raw)return '<div class="prop">'+toggle('Включено','on',n.on)+technical(n.raw)+execution(n)+breakpoint(n)+'<button class="danger" data-a="remove">'+ico('trash-2')+'Удалить блок</button></div>'
  if(n.legacy)return simpleRule(n)
  if(flexible(n))return groupForm(n);
  const lock=n.fixed,ls=links(n.id);
@@ -1346,7 +1949,7 @@ function inspector(){
  if(!edge&&!adding&&!multi.length&&(n.t==='frame'||n.t==='docker'||n.legacy))aside.innerHTML='<h2>'+esc(n.title)+'</h2>'+params(n);
  else if(!edge&&!adding&&!multi.length&&s.page==='setup'&&n.id!==11)aside.insertAdjacentHTML('beforeend','<details><summary>Описание и данные</summary><div class="smallFields">'+entry('Описание','description',n.description||'')+entry('Входные данные','argsIn',n.argsIn||'{{result}}')+entry('Имя результата','resultName',n.resultName||'result')+'<small>Поля для будущих сценариев и MCP.</small></div></details>');
  if(!edge&&!adding&&!multi.length&&!n.fixed&&s.page==='setup'){
-  if(!group(n)&&!n.binding&&!n.p&&!inbound(n).length&&executable.has(n.t)&&defs[n.t]?.cat!==0){
+  if(!group(n)&&!n.binding&&!n.p&&!inbound(n).length&&(executable.has(n.t)||n.raw)&&defs[n.t]?.cat!==0){
    aside.insertAdjacentHTML('beforeend','<button class="choice" data-wrap="yes">'+ico('layers')+'Режим сценария</button>')
   }
   if(n.t==='ws'&&n.mode!=='Вручную'||n.mode==='Windows')aside.insertAdjacentHTML('beforeend','<small class="warning">Только привязка</small><button data-nav="'+(n.t==='ws'?'services':'startup')+'">'+(n.t==='ws'?'Службы':'Автозагрузка')+'</button>');
@@ -1360,7 +1963,7 @@ function inspector(){
  icons()
 }
 let loginRanks=new Map();
-function draw(){loginRanks=new Map(loginNodes().map((n,i)=>[n.id,i]));stage.innerHTML=layer(0);inspector();buttons();wires();camera();badges();changes()}
+function draw(){laneControls();loginRanks=new Map(loginNodes().map((n,i)=>[n.id,i]));paint=indexPaint();try{stage.innerHTML=layer(0);inspector();buttons();wires();camera();badges()}finally{paint=null};changes();renderActivity()}
 function finish(t){reset();draw();save();status(t,'check')}
 function conflict(i,j){
  if(node(i).t==='frame'||node(j).t==='frame')return 'Для связи раскрой группу и выбери шаг';
@@ -1370,13 +1973,22 @@ function conflict(i,j){
  return '';
 }
 function contextOnly(i,j){
- if([1,11].includes(j)||isNative(node(j))||node(j).host&&(!node(j).managed||i!==1)||node(j).planIndex!=null||node(j).profile)return true;
- const seen=new Set([j]);
- for(const _ of s.nodes){
-  for(const l of s.links)if(seen.has(l[0])&&rule(key(l)).when!=='ref')seen.add(l[1]);
-  for(const n of children(0))if(seen.has(n.id)&&group(n)&&children(n.id).length)seen.add(children(n.id)[0].id);
+ const target=node(j);
+  if(target.t==='folder'&&!target.profile&&target.trigger!=='По связи'&&!(target.trigger==='При входе'&&[1,11].includes(i)))return true;
+  if([1,11].includes(j)||isNative(node(j))||node(j).host&&(!node(j).managed||i!==1)||node(j).planIndex!=null||node(j).profile)return true;
+ const seen=new Set([j]),edges=new Map()
+ const add=(a,b)=>{if(!edges.has(a))edges.set(a,[]);edges.get(a).push(b)}
+ for(const l of s.links)if(rule(key(l)).when!=='ref'&&rule(key(l)).on!==false)add(...l)
+ const first=new Set()
+ for(const n of s.nodes)if(n.p&&!first.has(n.p)){
+    first.add(n.p)
+    const p=node(n.p);if(p&&!p.p&&group(p))add(p.id,n.id)
  }
- return seen.has(i);
+ for(const id of seen){
+   if(id===i)return true
+   for(const dest of edges.get(id)||[])seen.add(dest)
+ }
+ return false
 }
 function clearPins(){armed=null;stage.querySelectorAll('.port').forEach(p=>p.classList.remove('available','snap','mark'));wires()}
 const parsePin=el=>({id:+el.dataset.id,out:el.dataset.port==='out'});
@@ -1498,6 +2110,7 @@ view.addEventListener('wheel',e=>{
  if(drag)return;e.preventDefault();const b=view.getBoundingClientRect();scale(Math.exp(-Math.sign(e.deltaY)*.11),e.clientX-b.left,e.clientY-b.top)
 },{passive:false});
 function library(p=0,pt,after,between){
+ if(lanes.length)p=20
  clearPins();reset();category='all';pageIndex=0;searchTerm='';adding={p,pt,between,after:after??0};s.panel=true;inspector();sync();status('Выбери блок или перетащи его в группу. Enter добавляет первый результат.','blocks');
  q('[data-find]').focus({preventScroll:true})
 }
@@ -1534,6 +2147,7 @@ view.addEventListener('contextmenu',e=>{
        if(group(n)){
           add(n.open?'up':'down',n.open?'Collapse':'Expand',n.open?'Свернуть':'Развернуть',()=>fold(id))
           if(!n.host||n.managed)add('plus','Add inside','Добавить внутрь',()=>library(id,pt))
+          if(children(id).length>1)add('overview','Arrange inside','Выровнять внутри',()=>arrange(id))
           if(n.t==='frame'&&!n.binding)add('tree','Ungroup','Разгруппировать',unpack)
        }else if(!n.fixed)add('plus','Add next step','Добавить следующий шаг',()=>library(n.p,undefined,id))
        add('play','Simulate from here','Проверить отсюда',()=>simulate(id))
@@ -1545,17 +2159,48 @@ view.addEventListener('contextmenu',e=>{
     add('plus','Component library','Библиотека компонентов',()=>library(0,pt))
     add('tree','New group','Новая группа',()=>{reset();pack()})
     add('target','Fit to view','Показать всю доску',()=>{fit(true);save()})
+    add('overview','Arrange blocks','Выровнять блоки',()=>arrange(lanes.length?20:0))
     if(history.length)add('back','Undo','Отменить',()=>undo(false))
     if(future.length)add('restart','Redo','Повторить',()=>undo(true))
  }
  io.menu(e,title,items)
 });
 function overlap(x,y,w,h,n){const d=size(n);return x<n.x+d.w+22&&x+w+22>n.x&&y<n.y+d.h+16&&y+h+16>n.y}
+// Pack one level only. Coordinates never change list order or edge semantics.
+function arrange(host){
+ const selectedNode=node(s.sel)
+ const parent=host??(lanes.length?20:selectedNode?.open&&children(s.sel).length>1?s.sel:selectedNode?.p||0)
+ const list=children(parent)
+ if(list.length<2)return status(tr2('Нужно хотя бы два блока','At least two blocks are needed'))
+ snapshot();remember()
+ const pad=parent?22:18,top=parent?(node(parent).host?104:66):18
+ const sizes=list.map(size),widest=Math.max(...sizes.map(x=>x.w))
+ const columns=Math.min(list.length,Math.max(2,Math.min(6,Math.round((view.clientWidth-30)/(widest+64)))))
+ let x=pad,y=top,height=0
+ for(let i=0;i<list.length;i++){
+   if(i&&i%columns===0){x=pad;y+=height+36;height=0}
+   const item=list[i]
+   delete item.shifts
+   item.x=x;item.y=y;x+=sizes[i].w+74;height=Math.max(height,sizes[i].h)
+ }
+ if(parent)for(let a=node(parent);a;a=node(a.p)){a.open=true;makeRoom(a)}
+ finish(tr2('Блоки выровнены · Ctrl+Z отменяет','Blocks arranged · Ctrl+Z to undo'));fit(true);save()
+}
+function laneView(n){
+ fit(true)
+ if(zoom<.70&&n){
+   const a=at(n),b=size(n)
+   zoom=.82;tx=view.clientWidth/2-(a.x+b.w/2)*zoom;ty=view.clientHeight/2-(a.y+b.h/2)*zoom
+   camera();snapshot()
+ }
+}
 function insert(t){
  if(!adding)return;
+ if(lanes.length)adding.p=20
  if(s.nodes.length>=2048){status('Достигнут лимит блоков');return}
  const p=adding.p,parent=node(p),pt=adding.pt,all=children(p),from=adding.after||0;
  if(from&&s.links.length>=4096){status('Достигнут лимит связей');return}
+ if(lanes.length&&all.length>=20)return status(tr2('В ветви уже 20 шагов','This branch already has 20 steps'))
  let x=pt?.x??20,y=pt?.y??(p?60:393);
  if(p){const a=at(parent);x=pt?Math.max(20,pt.x-a.x):25;y=pt?Math.max(parent.host?103:60,pt.y-a.y-57):Math.max(parent.host?103:60,...all.map(a=>a.y+size(a).h+32))}
  else if(!pt){
@@ -1563,12 +2208,22 @@ function insert(t){
   x=Math.round(a.x);y=Math.round(a.y);
   outer:for(let j=y;j<a.y+h+140;j+=32)for(let i=x;i<=a.x+Math.max(0,w-213);i+=36)if(!all.some(n=>overlap(i,j,169,102,n))){x=i;y=j;break outer}
  }
+ if(p&&!pt&&(lanes.length||parent?.t==='folder'&&!parent.profile)){
+   const cols=view.clientWidth>=510&&view.clientWidth>view.clientHeight*1.25||view.clientWidth>=860?3:2
+   for(let i=0;i<120;i++){
+     const left=22+(i%cols)*237,top=66+Math.floor(i/cols)*120
+     if(!all.some(a=>overlap(left,top,165,86,a))){x=left;y=top;break}
+   }
+ }
  if(!p&&pt)y-=68;
  if(!pt&&from&&!p){const a=node(from),host=node(a.p)||a;x=host.x+size(host).w+88;y=host.y+24}
  while(all.some(a=>overlap(x,y,p?154:174,p?85:99,a)))y+=32;
  remember();for(let a=parent;a;a=node(a.p))a.open=true;
  const n=make(s.next++,t,Math.round(x),Math.round(y),p,types[t][3],t==='wait'?5:0);
  if(catalogs[t]){n.mode=t==='ws'?'Вручную':'Pulse';n.args='';n.title=catalogs[t].find(name=>!all.some(b=>b.title===name))||types[t][3]}
+ if(remoteKinds.includes(t)||['sub','repeat','parallel'].includes(t)){
+    const raw=newRaw(t);Object.assign(n,{t:'custom',raw,title:raw.name,legacy:true,timeout:raw.timeout})
+ }
  if(t==='probe')n.criterion='tcp';
  if(t==='folder'||t==='frame'){n.title=io.translate('Группа')+' '+(1+s.nodes.filter(flexible).length);n.trigger=from?'По связи':'Вручную';n.open=true}
  if(t==='app')n.mode=from?'По связи':p?'В составе группы':'Вручную';
@@ -1582,7 +2237,7 @@ function insert(t){
  if(t==='cmd')n.env=envName(p);
  const def=defs[t];
  if(def?.field){n.value=Array.isArray(def.def)?def.def[0]:def.def;n.lib=true}
- if(def&&['gate','parallel','sequence','stopFlow'].includes(t))n.lib=true;
+ if(def&&['gate','sequence','stopFlow'].includes(t))n.lib=true;
  if(adding.record){
   const [src,ix]=adding.record.split('-'),row=records[src][+ix];n.title=row[0];n.record=adding.record;
   if(t==='ws')n.service=row[1];if(t==='auto'){n.path=row[1];n.args=row[5]||''}if(t==='svc'){n.machine=row[4];n.unit=row[1];n.scope=row[2]==='Система'?'system':'user'}
@@ -1601,11 +2256,12 @@ function insert(t){
  }else if(from){s.links.push([from,n.id]);s.rules[from+'-'+n.id]={when:from===11?'start':'success',delay:0}}
  if(parent)for(let a=parent;a;a=node(a.p))makeRoom(a);
  finish((from?node(from).title+' → ':'')+n.title+(adding.between?' → '+node(adding.between).title:flexible(n)?' · группа создана':from?' · связь добавлена':' · без связи'));
+ if(lanes.length){laneView(n);save();return}
  if(parent||from)fit(true);save();
  const a=at(n),b=size(n);if(a.x*zoom+tx<10||a.y*zoom+ty<10||(a.x+b.w)*zoom+tx>view.clientWidth-10||(a.y+b.h)*zoom+ty>view.clientHeight-10){fit(true);save()}
 }
 function cut(){
- if(!edge)return;remember();const dst=node(+edge.split('-')[1]);if(dst.host&&edge==='1-'+dst.id)dst.login=false;delete s.rules[edge];s.links=s.links.filter(l=>key(l)!==edge);finish('Связь разорвана. Блоки на месте.');
+ if(!edge)return;remember();const dst=node(+edge.split('-')[1]);if(edge==='1-'+dst.id&&dst.t==='folder'&&dst.trigger===triggerName(0))dst.trigger=triggerName(7);if(dst.host&&edge==='1-'+dst.id)dst.login=false;delete s.rules[edge];s.links=s.links.filter(l=>key(l)!==edge);finish('Связь разорвана. Блоки на месте.');
 }
 function erase(ids){
  const gone=new Set(ids);for(const l of s.links)if(l.some(i=>gone.has(i)))delete s.rules[key(l)];
@@ -1618,6 +2274,7 @@ function remove(){
  s.sel=node(ids[0]).p||1;erase(ids);userPicked=false;finish('Удалено: '+ids.length+(skipped?' · защищено: '+skipped:'')+' · Ctrl+Z отменяет удаление')
 }
 function pack(){
+ if(lanes.length)return status(tr2('Добавьте подграф в свойствах группы','Add a subgraph in group properties'))
  const list=multi.map(node),p=list.length?list[0].p:0;
  if(list.some(n=>n.fixed))return status('Закреплённые карточки уже входят в системную группу');
  if(list.some(n=>n.p!==p)){status('Выбери карточки одного уровня.','layers');return}
@@ -1641,7 +2298,7 @@ function duplicate(){
  if(!items.length||s.nodes.length+items.length>2048){status('Можно дублировать отдельные действия. Проверь выделение.');return}
  remember();const ids=new Map();
  for(const a of items){
-  const b={...a,id:s.next++,x:a.x+36,y:a.y+110,title:a.title+' · 2'};delete b.step;delete b.planIndex;
+  const b={...structuredClone(a),id:s.next++,x:a.x+36,y:a.y+110,title:a.title+' · 2'};delete b.step;delete b.planIndex;if(b.raw)identifyStep(b.raw,true);
   while(children(b.p).some(c=>overlap(b.x,b.y,size(b).w,size(b).h,c)))b.y+=35;
   ids.set(a.id,b.id);s.nodes.push(b)
  }
@@ -1696,8 +2353,11 @@ const membersOf=id=>children(id).flatMap(n=>n.t==='frame'?membersOf(n.id):[n]);
 function buildTrial(origin,solo){
  const log=[],pending=[{id:origin,time:0,kind:'begin',direct:true}],begun=new Map(),done=new Map(),arrivals=new Map(),active=new Map();
  const available=n=>n&&n.on&&n.t!=='comment'&&n.mode!=='Отключена'&&(!n.p||available(node(n.p)))&&
-  (solo||origin!==1||([1,11].includes(n.id)||base.pulse)&&io.allowed(n));
- const signIn=n=>n.on&&(n.id===6&&children(6).length||flexible(n)&&n.t==='folder'&&n.trigger==='При входе'||['app','auto'].includes(n.t)&&['Windows','Pulse'].includes(n.mode)||n.t==='signin'||n.t==='bootpulse');
+  (solo||origin!==1||([1,11].includes(n.id)||base.pulse)&&io.allowed(n)&&
+   !(flexible(n)&&n.t==='folder'&&!['При входе','По связи'].includes(n.trigger))&&
+   !(n.binding&&!group(n)&&base.rules[n.index]?.t!==0)&&
+   !(n.machine&&io.current(n.machine)?.paused));
+ const signIn=n=>n.on&&(!n.p||!s.nodes.some(g=>flexible(g)&&g.t==='folder'&&under(n,g.id)))&&(n.id===6&&children(6).length||flexible(n)&&n.t==='folder'&&n.trigger==='При входе'||['app','auto'].includes(n.t)&&['Windows','Pulse'].includes(n.mode)||n.t==='signin'||n.t==='bootpulse');
  if(origin===1&&!solo)for(const n of s.nodes.filter(signIn))pending.push({id:n.id,time:0,kind:'begin',direct:true});
  const waiting=new Set();
  function schedule(n,time,phase,r){
@@ -1793,6 +2453,25 @@ function simulate(origin=1,solo=false){
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  const d=b.dataset;
+ if(d.tape)return io.tapeAction(d.tape,d.tapeId)
+ if(d.addAction)return alterSequence(b,list=>{if(list.length<20&&d.first)list.push(d.first)})
+ if(d.removeAction!=null)return alterSequence(b.closest('.actionStep').querySelector('select'),list=>list.splice(+d.removeAction,1))
+ if(d.connections)return io.openConnections()
+ if(d.branchAdd||d.branchRemove!=null){
+    const row=node(s.sel)?.raw
+    if(row?.kind!=='parallel')return
+    if(d.branchAdd&&row.parts.length<4){
+      const part=newRaw('parallel').parts[0]
+      let i=1
+      do part.name=proOptions().parallel+' '+i++;while(row.parts.some(p=>p.name===part.name))
+      remember();row.parts.push(part)
+    }else if(d.branchRemove!=null&&row.parts.length>2&&row.parts[+d.branchRemove]){
+      remember();row.parts.splice(+d.branchRemove,1)
+    }else return
+    finish(tr2('Ветви изменены · Ctrl+Z для отмены','Branches updated · Ctrl+Z to undo'));return
+ }
+ if(d.laneOpen!=null)return enterLane(node(s.sel),+d.laneOpen)
+ if(d.exit)return exitLane(d.exit==='save')
  if(d.nav)return go(d.nav);
  if(d.wrap){
   const n=node(s.sel);if(n.fixed||n.binding||group(n))return;
@@ -1812,14 +2491,20 @@ root.addEventListener('click',e=>{
  if(d.unitadd){
     adding={p:+d.unitadd};insert('svc');return
  }
- if(d.technical){
+ if(d.technical||d.insertCopy){
     const parent=node(s.sel)
     if(!flexible(parent))return
-    const row=newRaw(d.technical)
+    const row=newRaw(d.insertCopy?'sub':d.technical)
+    if(d.insertCopy){
+      const choice=b.parentElement.querySelector('[data-copy-from]')
+      const copy=choice&&savedPart(base.rules[+choice.value])
+      if(!copy)return status(tr2('Эта копия превышает 4 уровня вложенности','This copy exceeds 4 levels of nesting'))
+      row.parts=[copy];row.name=copy.name
+    }
     const tails=membersOf(parent.id).filter(a=>!s.links.some(l=>l[0]===a.id))
     adding={p:parent.id,after:tails.length===1?tails[0].id:0};insert('custom')
     const n=node(s.sel);if(n===parent)return
-    Object.assign(n,{raw:row,title:row.name,legacy:true})
+    Object.assign(n,{raw:row,title:row.name,legacy:true,timeout:row.timeout})
     finish(tr2('Добавлен шаг','Step added'));return
  }
  if(d.append){
@@ -1881,11 +2566,31 @@ root.addEventListener('click',e=>{
   case 'in':scale(1.17);break;
   case 'out':scale(1/1.17);break;
   case 'fit':fit(true);save();break;
+  case 'arrange':return arrange()
+  case 'atlas':q('.atlas').hidden=!q('.atlas').hidden;b.setAttribute('aria-pressed',String(!q('.atlas').hidden));paintAtlas();break;
+  case 'refs':showReferences=!showReferences;b.setAttribute('aria-pressed',String(showReferences));wires();break;
+  case 'restore':
+   if(!base.canRestore||pending||identity()!==savedKey||stale||changeBase(io.read()))break
+   pending=true;root.inert=true;io.apply({restore:true,token:base.token});break
+  case 'return':returnCamera();break;
+  case 'agentReview':closeRoutes();io.review();break;
+  case 'routes':if(q('.routes').hidden)showRoutes();else closeRoutes();break;
  }
 });
 aside.addEventListener('input',e=>{if(e.target.hasAttribute('data-find')){pageIndex=0;filterPalette(e.target.value)}});
 aside.addEventListener('change',e=>{
  if(e.target.dataset.position)return reorder(e.target.closest('[data-lane]').dataset.lane,+e.target.dataset.position,+e.target.value)
+ if(e.target.dataset.sequence)return alterSequence(e.target,list=>list[+e.target.dataset.index]=e.target.value)
+ if(e.target.dataset.extra){
+    let x=node(s.sel);for(const k of e.target.dataset.extra.split('.').slice(0,-1))x=x[k]
+    const ids=new Set(x.channels||[])
+    if(e.target.checked&&ids.size>=3){e.target.checked=false;return}
+    remember()
+    if(e.target.checked)ids.add(e.target.value);else ids.delete(e.target.value)
+    if(ids.size)x.channels=[...ids];else delete x.channels
+    const details=e.target.closest('details');details.querySelector('summary').textContent=tr2('Другие каналы','Additional channels')+' · '+ids.size+'/3'
+    save();status(tr2('Черновик изменён','Draft updated'));return
+ }
  if(e.target.dataset.tech)return changeTechnical(e.target)
  if(e.target.dataset.place){
   const k=e.target.dataset.place;adding[k]=+e.target.value;
@@ -1901,6 +2606,7 @@ aside.addEventListener('change',e=>{
   if(r[linkKey]===v)return;
   remember();r[linkKey]=v;s.rules[edge]=r;
   const dest=node(+edge.split('-')[1]);
+  if(dest.t==='folder'&&edge==='1-'+dest.id&&dest.trigger===triggerName(0)&&(r.on===false||r.when==='ref')){dest.trigger=triggerName(7);r.when='ref';inspector()}
   if(dest.host&&edge==='1-'+dest.id){dest.login=r.on!==false&&r.when!=='ref';dest.seconds=r.delay||0}
   if(linkKey==='when')inspector();
   else{const tmp=document.createElement('div');tmp.innerHTML=connection();q('.tagline').textContent=tmp.querySelector('.tagline').textContent}
@@ -1910,10 +2616,14 @@ aside.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,n=node(s.sel);if(!k)return;
  let v=el.type==='checkbox'?el.checked:el.type==='number'?Math.min(+el.max,Math.max(+el.min,Math.round(el.valueAsNumber||0))):el.value.trim();
  if(['condition','op1','op2','builtin'].includes(k))v=Number(v)
- if(v===''&&!['sourceHost','args','description','argsIn','resultName'].includes(k)){el.value=n[k];return}
+ if(v===''&&!['context','sourceHost','args','description','argsIn','resultName'].includes(k)){el.value=n[k];return}
  if(el.type==='number'&&el.valueAsNumber!==v)el.value=v;
  if(v===n[k])return;
  remember();n[k]=v;
+ if(k==='context'){
+    wireContext(n,v)
+    finish(tr2('Контекст изменён. Событие запуска сохранено.','Context changed. The trigger is unchanged.'));return
+ }
  if(k==='memoryCondition'){n.condition=v?2:0;delete n.memoryCondition}
  if(k==='sourceHost'&&n.legacy&&!v){
     if(![0,2,3].includes(n.condition))n.condition=0
@@ -1929,8 +2639,15 @@ aside.addEventListener('change',e=>{
     if(!n.legacy&&[2,6,7].map(triggerName).includes(v))n.condition=0
     if(v===triggerName(3)&&!n.legacy)n.condition=2
     const id='1-'+n.id
-    if(v===triggerName(0)&&!s.links.some(l=>key(l)===id)){s.links.push([1,n.id]);s.rules[id]={when:'start',delay:0}}
-    if(v!==triggerName(0)&&v!=='По связи'&&s.rules[id]?.when==='start'){delete s.rules[id];s.links=s.links.filter(l=>key(l)!==id)}
+    if(v===triggerName(0)){
+      if(!s.links.some(l=>key(l)===id))s.links.push([1,n.id])
+      s.rules[id]={...rule(id),on:true,when:'start',delay:0}
+    }
+    for(const l of links(n.id).filter(l=>l[1]===n.id)){
+      const k=key(l)
+      if(v==='По связи'&&!rule(k).context&&!contextOnly(...l)&&rule(k).when==='ref')s.rules[k]={...rule(k),when:'success',on:true}
+      else if(v!=='По связи'&&(v!==triggerName(0)||k!==id))s.rules[k]={...rule(k),when:'ref',delay:0}
+    }
  }
  if(['gate','sourceHost','memoryCondition','condition','op1','op2','beforeQueue','on'].includes(k)){
     const pos=aside.scrollTop;finish(tr2('Черновик изменён','Draft updated'));aside.scrollTop=pos;return
@@ -1980,9 +2697,12 @@ aside.addEventListener('change',e=>{
 root.addEventListener('keydown',e=>{
  if(!root.contains(e.target)&&!root.matches(':hover'))return;
  e.stopPropagation();
+ if(e.key==='Escape'&&!q('.routes').hidden){closeRoutes();return}
  if(adding&&e.key==='Escape'){pick(s.sel);return}
  if(e.target.hasAttribute('data-find')&&e.key==='Enter'){e.preventDefault();q('[data-type]')?.click();return}
  if(e.target.closest('input,select,textarea'))return;
+ if(e.key==='Escape'&&camReturn&&!drag&&!edge&&!armed&&!multi.length){returnCamera();return}
+ if(e.code==='KeyF'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();focusCard(node(s.sel));return}
  if(e.code==='KeyA'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();library();return}
  if((e.ctrlKey||e.metaKey)&&!drag){
   if(e.code==='KeyG'){e.preventDefault();e.shiftKey?unpack():pack();return}
@@ -2005,14 +2725,14 @@ function answerFile(id,path){
  const n=node(id);if(!n||!path||pending)return;
  remember();n.path=path;if(!n.legacy)n.title=path.split('\\').pop();finish('Черновик изменён')
 }
-function compileBoard(){
+function compileBoard(lane=null){
  const layout=structuredClone(s),copy=n=>layout.nodes.find(x=>x.id===n.id);
  const plans=[],rules=structuredClone(base.rules),before=JSON.parse(baseline);
  const old=n=>before.nodes.find(x=>x.id===n.id);
  const active=l=>rule(key(l)).on!==false&&rule(key(l)).when!=='ref';
  const error=(n,msg)=>{throw Error(n.title+' · '+msg)};
  const sorted=list=>list.sort((a,b)=>(a.planIndex??1e6)-(b.planIndex??1e6));
- for(const m of base.machines){
+ for(const m of lane?[]:base.machines){
   const n=s.nodes.find(a=>a.host===m.name);if(!n?.managed)continue;
   const edge=s.links.find(l=>l[0]===1&&l[1]===n.id);
   const login=!!edge&&active(edge),delay=login?rule(key(edge)).delay:n.seconds;
@@ -2036,6 +2756,12 @@ function compileBoard(){
   if(original&&prior&&same(fields(prior),fields(n))&&!extraDelay)return structuredClone(original);
   const m=n.machine||distros[0]||'';
   const x={name:n.title,machine:'',kind:n.t,origin:'',args:'',gate:'time',limit:50,skip:false,...original,on:!!n.on,delay:(n.delay||0)+extraDelay,timeout:n.timeout||original?.timeout||90};
+  if(n.raw&&remoteKinds.includes(n.raw.kind)){
+   const active=availableTargets(n.raw.kind),item=active.find(t=>t.id===n.raw.connection)
+   if(!item||n.raw.channels?.some(id=>!active.some(t=>t.id===id)))error(n,tr2('Укажите включённое подключение','Choose an enabled connection'))
+   if(sessionKind(n.raw.kind)&&(!n.raw.actions?.length||n.raw.actions.some(id=>!item.controls.some(c=>c.id===id))))error(n,tr2('Проверьте порядок действий','Review the action order'))
+   if(n.raw.kind==='channel'&&!n.raw.payload?.trim())error(n,tr2('Введите сообщение','Enter a message'))
+  }
   if(n.raw)return copyTiming(n,{...structuredClone(n.raw),on:!!n.on,delay:x.delay,timeout:x.timeout});
   copyTiming(n,x);
   switch(n.t){
@@ -2076,6 +2802,7 @@ function compileBoard(){
  function fields({id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,sourceHost,op1,op2,builtin,service}){
   return [id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,sourceHost,op1,op2,builtin,service]
  }
+ if(lane)return graph(lane.hub,lane.list,lane.part)
  const items=ordered('queue');
  // Queue steps use their own sequential engine. Explicit links can reorder a linear chain.
  const queueEdges=s.links.filter(l=>active(l)&&l.every(i=>items.some(n=>n.id===i)));
@@ -2117,7 +2844,7 @@ function compileBoard(){
    if(ins.length>1&&n.join==='and')error(n,'AND доступен для моделирования');
    if(ins.length>1&&new Set(ins.map(l=>rule(key(l)).delay)).size>1)error(n,'Разные задержки входов');
    const delay=ins.length?rule(key(ins[0])).delay:i===0?(inbound(n).find(l=>l[0]===root.id)?rule(root.id+'-'+n.id).delay:inbound(root).map(l=>rule(key(l)).delay)[0]||0):0;
-   const source=prior?.graph?.[n.step],x=leaf(n,source);
+   const source=prior?.graph?.[n.step],x=identifyStep(leaf(n,source));
    x.delay=(n.delay||0)+delay;
    if(x.delay>3600)error(n,'Задержка превышает 3600 с');
    copy(n).step=i;
@@ -2138,8 +2865,9 @@ function compileBoard(){
   const prior=n.binding?base.rules[n.index]:null;
   if(prior)bound.add(n.index);
   const ids=list.map(a=>a.id);
-  const spec=(tree,root,arr)=>[fields(root),root.trigger,root.atTime,root.beforeQueue,root.state,root.period,arr.map(fields),tree.links.filter(l=>l.every(i=>ids.includes(i))||l[1]===root.id).map(l=>[l,tree.rules[key(l)]])];
-  if(prior&&!n.template&&old(n)&&list.every(a=>old(a))&&same(spec(s,n,list),spec(before,old(n),list.map(old)))&&
+  const spec=(tree,root,arr)=>[fields(root),root.trigger,root.context,root.atTime,root.beforeQueue,root.state,root.period,arr.map(fields),tree.links.filter(l=>l.every(i=>ids.includes(i))||l[1]===root.id).map(l=>[l,tree.rules[key(l)]])];
+  const path=visualPath(n),moved=!same(path,visualPath(old(n),before))
+  if(prior&&!moved&&!n.template&&old(n)&&list.every(a=>old(a))&&same(spec(s,n,list),spec(before,old(n),list.map(old)))&&
     (!prior.graph||list.length===prior.graph.length)&&t===prior.t&&n.on===prior.on)return;
   if(t==null||t===-1)error(n,'Выберите способ запуска сценария');
   const src=n.template||prior;
@@ -2154,7 +2882,19 @@ function compileBoard(){
     const wiring=tree=>tree.links.filter(l=>l.every(i=>ids.includes(i))||l[1]===n.id&&tree.rules[key(l)]?.delay).map(l=>[l,tree.rules[key(l)]]);
     if(n.template||!prior?.graph||prior.graph.length!==list.length||
        list.some((a,i)=>a.step!==i||!old(a)||!same(fields(a),fields(old(a))))||!same(wiring(s),wiring(before)))
-      Object.assign(r,graph(n,list,src));
+      {
+        Object.assign(r,graph(n,list,src));
+        r.flowId=prior?.flowId||src?.flowId||opaqueId('f')
+      }
+  }
+  if(moved||!prior&&!n.template){
+    if(path.length>4||path.some(t=>!t||t!==t.trim()||t.length>48||/[\/\t\r\n]/.test(t)))error(n,tr2('До 4 групп, без / в названиях, не более 48 знаков','Use at most 4 groups. No / in names. Maximum 48 characters each.'))
+    if(path.length)r.folders=path
+    else delete r.folders
+  }
+  if(n.context!==undefined){
+    if(n.context)r.canvasHost=n.context
+    else delete r.canvasHost
   }
   r.c=n.condition??r.c;
   if(t===1)r.time=event?.value||n.atTime||'09:00';
@@ -2228,16 +2968,21 @@ function compileBoard(){
    if(n.index<0)error(n,'Обновите доску');
    n.binding=fingerprint(next[n.index])
  }
- return {token:base.token,base:base.rules,rules:next,old:base.steps,steps,plans,layout}
+ delete layout.proposal
+ return {token:base.token,base:base.rules,rules:next,old:base.steps,steps,plans,layout,...(s.proposal?{proposal:s.proposal}:{})}
 }
 
 function mount(){
  inventory();project();baseline=clone();savedKey=identity();
  if(host.clientWidth>=840)adding={p:0,after:0};
  draw();center();status('Перетащи компонент на холст · Ctrl+G объединяет выбранное · A открывает библиотеку','blocks');
- const observer=new ResizeObserver(()=>{if(!drag)center()});observer.observe(view);
+ const observer=new ResizeObserver(()=>{
+    q('.space').style.setProperty('--bar-h',q('.bar').offsetHeight+'px')
+    if(!drag&&!atlasDrag)center()
+  })
+  observer.observe(view);observer.observe(q('.bar'));
  const locale=io.localize(root);
- return {refresh,answer,focus,dirty:()=>identity()!==savedKey,pending:()=>pending,destroy(){stop();observer.disconnect();locale?.disconnect()}}
+ return {refresh,answer,focus,acceptForecast,tape,canImport:()=>!lanes.length&&!pending&&s.nodes.length<2046,dirty:()=>lanes.length>0||identity()!==savedKey,pending:()=>pending,destroy(){stop();cancelAnimationFrame(mapFrame);observer.disconnect();locale?.disconnect()}}
 }
 return mount()
 }
@@ -2498,6 +3243,8 @@ const studioLabels=new Map([
  ["процесс","process"],
  ["Повтор","Repeat"],
  ["Число итераций","Iteration count"],
+ ["Подграф","Subgraph"],
+ ["Вложенный граф действий","Nested action graph"],
  ["Повторений","Iterations"],
  ["Параллельно","Parallel"],
  ["Запустить вместе","Run together"],
@@ -2843,10 +3590,12 @@ const studioLabels=new Map([
  ["Режим службы","Service mode"],
  ["Скопировать","Copy"],
  ["По умолчанию","Default"],
- ["Проверка TCP","TCP check"]
+ ["Действия в окне","Window actions"],["Браузер","Browser"],["Приватный сеанс","Private session"],
+ ["Канал уведомлений","Notification channel"],["Вызов","Call"],
+ ["Выровнять блоки","Arrange blocks"],["Привязки","Context links"],["События","Events"],["Карта","Map"],["Проверка TCP","TCP check"]
 ])
 function studioEnglish(t){
- return t.replace(/[А-Яа-яёЁ][А-Яа-яёЁ -]*/gu,part=>{
+ return t.replaceAll('Очередь Pulse','Pulse queue').replace(/[А-Яа-яёЁ][А-Яа-яёЁ -]*/gu,part=>{
   const k=part.trimEnd()
   return (studioLabels.get(k)||k.split(' ').map(w=>studioLabels.get(w)||w).join(' '))+part.slice(k.length)
  })

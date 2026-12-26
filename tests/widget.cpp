@@ -412,10 +412,14 @@ void adminRoundTrip(){
     assert(!a::active&&!a::child.value);
     std::cout<<"Manual action transport and disconnect passed"<<std::endl;
 }
+#include "connection.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
     HKEY testRoot{};
-    auto branch=L"Software\\PulseIsolatedTest-"+std::to_wstring(GetCurrentProcessId());
+    // Process IDs can be reused while a previous aborted test's volatile key
+    // is still pending cleanup. Never reuse, inspect or delete another run.
+    const auto suffix=dashboard::wide(desk::connections::newId());
+    auto branch=L"Software\\PulseIsolatedTest-"+suffix;
     DWORD created{};
     assert(!RegCreateKeyExW(HKEY_CURRENT_USER,branch.c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&testRoot,&created));
     assert(created==REG_CREATED_NEW_KEY);
@@ -423,10 +427,16 @@ int isolatedMigration(bool pipe=false){
     HKEY prefsKey{};
     assert(!RegCreateKeyExW(testRoot,pulse::key,0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&prefsKey,nullptr));
     RegCloseKey(prefsKey);
+    if(!pipe&&GetEnvironmentVariableW(L"PULSE_HTTP_PORT",nullptr,0))connectionTests();
     if(!pipe){
         using dashboard::J;
         {
             const auto prior=desk::rules,oldSteps=desk::flow::steps;
+            // The process has an isolated test hive. Board migration is not
+            // allowed to request new permissions or rewrite dashboard choices.
+            const auto panels=LR"({"order":["wsl","windows"],"showHints":false,"future":[1,2]})";
+            storeText(L"Desktop.v1",panels);
+            remember(desk::admin::preference,1);remember(desk::admin::scopeKey,13);
             desk::rules=desk::flow::steps=J::array();
             auto empty=J::array();
             J request={{"layout",{{"v",6},{"nodes",empty},{"links",empty}}},{"token",0},{"base",empty},{"rules",empty},
@@ -443,6 +453,75 @@ int isolatedMigration(bool pipe=false){
             assert(desk::studio::layout().at("token")==1&&stored(desk::flow::seqKey).empty());
             desk::studio::apply(request);
             assert(desk::studio::layout().at("token")==2&&desk::flow::steps==request["steps"]);
+            assert(desk::vault::present(desk::studio::backupKey));
+            auto rollback=desk::studio::rollbackRequest(J{{"token",2}});
+            assert(rollback.at("steps")==empty&&rollback.at("old")==request["steps"]);
+            try{desk::studio::apply(rollback);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+            desk::studio::apply(rollback);
+            assert(desk::flow::steps.empty()&&desk::studio::layout().at("token")==3);
+            bool stale=false;
+            try{desk::studio::rollbackRequest(J{{"token",2}});}catch(...){stale=true;}
+            assert(stale);
+            auto forward=desk::studio::rollbackRequest(J{{"token",3}});
+            try{desk::studio::apply(forward);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+            desk::studio::apply(forward);assert(desk::flow::steps==request["steps"]);
+            assert(stored(L"Desktop.v1")==panels&&setting(desk::admin::preference,0)==1&&setting(desk::admin::scopeKey,0)==13);
+            {
+                // Eleven synthetic units on a stopped, deliberately held guest.
+                // Neither the editor nor restore is allowed to start that guest.
+                const std::wstring name=L"OfflineFixture";
+                const auto beforeHosts=inventory;
+                bool known=schedulesKnown;inventory.known=true;schedulesKnown=true;
+                inventory.entries.push_back({name,false});
+                auto& guest=runtimes[name];auto& policy=guest.config;
+                policy.name=name;policy.login=policy.keep=policy.recover=true;policy.delay=23;
+                for(int i=0;i<11;i++){
+                    auto unit=dashboard::service(J{{"unit",std::string(i%3?"system/demo":"user/demo")+std::to_string(i)+(i%3?".service":".timer")}});
+                    assert(unit.size()==1);unit[0].optional=i>7;policy.services.push_back(unit[0]);
+                }
+                assert(policy.save());guest.armed=false;
+                storeText(L"Hold/"+name,L"manual");
+                auto registry=LR"(Software\Microsoft\Windows\CurrentVersion\Lxss\{12345678-1000-4444-8000-111111111111})";
+                HKEY fixture{};
+                assert(!RegCreateKeyExW(HKEY_CURRENT_USER,registry,0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&fixture,nullptr));
+                auto registerName=[&](const std::wstring& value){
+                    assert(!RegSetValueExW(fixture,L"DistributionName",0,REG_SZ,reinterpret_cast<const BYTE*>(value.c_str()),DWORD(2*(value.size()+1))));
+                };
+                registerName(name);
+                auto location=LR"(C:\Sandbox\PulseSetupTest)";
+                assert(!RegSetValueExW(fixture,L"BasePath",0,REG_SZ,reinterpret_cast<const BYTE*>(location),DWORD(2*(wcslen(location)+1))));
+                auto original=policy.encode();auto projected=desk::library::planOf(policy);
+                assert(desk::library::validPlan(projected)&&projected["plan"].size()==11&&Policy::read(name).encode()==original);
+                const auto originalLayout=desk::studio::layout();
+                auto changed=projected;
+                changed.update(J{{"name",dashboard::utf(name)},{"revision",dashboard::utf(original)},{"login",true},{"keep",true},{"delay",7}});
+                changed["plan"].erase(1);std::swap(changed["plan"][0],changed["plan"][2]);
+                auto patch=request;patch["token"]=originalLayout.at("token");patch["old"]=request.at("steps");
+                patch["plans"]=J::array({changed});
+                auto confirm=[&](const J& action){
+                    try{desk::studio::apply(action);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+                    desk::studio::apply(action);
+                };
+                confirm(patch);
+                assert(policy.delay==7&&policy.services.size()==10&&guest.paused()&&!guest.armed);
+                const auto restore=desk::studio::rollbackRequest(desk::studio::layout());
+                assert(restore["plans"][0].contains("installation"));
+                auto altered=restore;altered["plans"][0]["plan"][0]["id"]="system/added.service";
+                auto rejected=[&](const J& item){
+                    try{desk::studio::apply(item);return false;}catch(const std::runtime_error&){return true;}
+                };
+                assert(rejected(altered));
+                registerName(L"OtherFixture");assert(rejected(restore));registerName(name);
+                RegCloseKey(fixture);
+                assert(policy.delay==7&&policy.services.size()==10&&guest.paused()&&!guest.armed);
+                confirm(restore);
+                assert(policy.encode()==original&&stored(L"Runtime/"+name)==original&&guest.paused()&&!guest.armed);
+                assert(desk::flow::steps==request["steps"]&&stored(L"Desktop.v1")==panels);
+                assert(setting(desk::admin::preference,0)==1&&setting(desk::admin::scopeKey,0)==13);
+                runtimes.erase(name);inventory=beforeHosts;schedulesKnown=known;
+                std::cout<<"Held guest policy round trip, rollback and identity conflict passed"<<std::endl;
+            }
+            storeText(L"Desktop.v1",L"");remember(desk::admin::preference,0);remember(desk::admin::scopeKey,15);
             desk::busy=false;
             desk::rules=prior;desk::flow::steps=oldSteps;
             storeText(desk::flow::seqKey,L"");
@@ -452,7 +531,7 @@ int isolatedMigration(bool pipe=false){
             namespace fs=std::filesystem;
             namespace ws=desk::workspace;
             assert(ws::containerId(wstring(64,L'a'))&&!ws::containerId(wstring(63,L'a')+L";")&&!ws::containerId(L"short"));
-            auto folder=fs::temp_directory_path()/(L"pulse-host-test-"+std::to_wstring(GetCurrentProcessId()));
+            auto folder=fs::temp_directory_path()/(L"pulse-host-test-"+suffix);
             assert(fs::create_directory(folder));
             auto file=folder/L".wslconfig";
             std::ofstream(file,std::ios::binary)<<"[wsl2]\r\nmemory=4GB\r\n[experimental]\r\n# keep\r\n";
@@ -526,7 +605,38 @@ int isolatedMigration(bool pipe=false){
             auto profileKey=desk::modes::entry("r",manual);
             manual["canvasHost"]="Demo";manual["folders"]=J::array({"AI","Services"});
             assert(engine::validChain(manual)&&desk::modes::entry("r",manual)==profileKey);
+            const auto signature=engine::routeKey(manual);
+            auto identified=manual;
+            identified["flowId"]="f123";
+            identified["graph"][0]["stepId"]="n123";
+            assert(engine::validChain(identified)&&engine::routeKey(identified)==signature);
+            assert(desk::modes::entry("r",identified)==profileKey);
+            identified["graph"][1]["stepId"]="n123";assert(!engine::validChain(identified));
+            identified["graph"][1]["stepId"]="not valid";assert(!engine::validChain(identified));
+            auto login=manual;login["t"]=0;auto off=login;off["on"]=false;
             assert(desk::loginOrder(J::array({manual}))==std::vector<int>({-1}));
+            auto scheduleOrder=desk::loginOrder(J::array({manual,login,graph,off}));
+            assert(scheduleOrder==std::vector<int>({-1,1,3})); // Disabled rules keep their slot but cannot fire.
+            auto previousRules=desk::rules;auto previousQueue=desk::queue;
+            desk::rules=J::array({manual,login,graph,off});desk::queue.clear();
+            desk::enqueueLogin({1},false);assert(desk::queue.size()==1&&desk::queue.front().first==login);
+            desk::rules=previousRules;desk::queue=previousQueue;
+            dashboard::Event once;
+            assert(dashboard::eventMatches(login,once,true,false,false,false,80,0,"08:00",100000));
+            assert(!dashboard::eventMatches(login,once,true,false,true,false,80,0,"08:01",200000));
+            auto visual=graph;visual["canvasHost"]="Ubuntu";visual["folders"]=J::array({"Dev"});
+            assert(desk::eventIdentity(graph)==desk::eventIdentity(visual));
+            visual["flowId"]="stable";
+            auto changed=visual;changed["canvasHost"]="Other";changed["name"]="Renamed";
+            assert(desk::eventIdentity(changed)==desk::eventIdentity(visual));
+            changed["t"]=0;assert(desk::eventIdentity(changed)!=desk::eventIdentity(visual));
+            for(int type:{1,2,3,4,5,6}){
+                auto targeted=graph;targeted["t"]=type;
+                dashboard::Event source;
+                assert(!dashboard::eventMatches(targeted,source,true,false,false,false,10,1,"08:59",100000));
+                assert(dashboard::eventMatches(targeted,source,false,type==5,true,true,96,0,"09:00",103000));
+                assert(!dashboard::eventMatches(targeted,source,false,false,true,true,96,0,"09:00",171000));
+            }
             dashboard::Event state;
             assert(!dashboard::eventMatches(manual,state,true,true,true,true,100,0,"09:00",100000));
             if(!pipe&&!IsUserAnAdmin()){
@@ -585,6 +695,51 @@ int isolatedMigration(bool pipe=false){
             desk::enqueueLogin({2},false);
             assert(!engine::started&&desk::queue.size()==1&&desk::queue.front().first==loginA);
             desk::queue=priorQueue;desk::rules=backup;engine::steps=initial;engine::started=started;
+        }
+        if(!IsUserAnAdmin()){
+            // Simulate a delayed inventory and a fresh login, then reopen the
+            // monitor in the same session. Block dequeueing throughout the test.
+            auto backup=desk::rules;auto priorQueue=desk::queue;auto priorEvents=desk::events;
+            const auto priorTick=desk::nextRule;
+            bool priorLogin=signInSession,priorInit=initialized,priorKnown=schedulesKnown,priorInventory=inventory.known;
+            bool priorFirst=desk::firstWindows,priorLinux=desk::initial,priorWake=desk::woke;
+            bool started=engine::started,wasRunning=engine::running;
+            auto wakeFlow=graph;wakeFlow["t"]=5;wakeFlow["name"]="Resume";
+            auto byHand=graph;byHand["t"]=7;byHand["canvasHost"]="Demo";
+            auto atSignIn=graph;atSignIn["t"]=0;atSignIn["beforeQueue"]=true;
+            auto blocked=atSignIn;blocked["name"]="Off";blocked["on"]=false;
+            SYSTEMTIME localTime{};GetLocalTime(&localTime);
+            auto byClock=graph;byClock["time"]=std::format("{:02}:{:02}",localTime.wHour,localTime.wMinute);
+            desk::rules=J::array({byHand,blocked,atSignIn,byClock,wakeFlow});
+            engine::running=true;
+            engine::steps=J::array({alt});
+            auto beginSession=[&](bool loginFlag){
+                signInSession=loginFlag;desk::firstWindows=desk::initial=true;desk::woke=false;
+                desk::nextRule=0;desk::events.clear();desk::queue.clear();engine::started=false;
+            };
+            inventory.known=schedulesKnown=initialized=false;
+            beginSession(true);
+            desk::schedule(1000);assert(desk::queue.empty());
+            desk::schedule(15999);assert(desk::queue.empty());
+            desk::schedule(16000);
+            assert(desk::queue.size()==1&&desk::queue.front().first==atSignIn&&!engine::started);
+            inventory.known=schedulesKnown=initialized=true;
+            desk::schedule(19000);desk::schedule(23000);
+            assert(desk::queue.size()==2&&desk::queue[1].second==-1&&engine::started);
+            desk::wake();desk::schedule(27000);desk::schedule(30000);
+            assert(desk::queue.size()==3&&desk::queue.back().first==wakeFlow);
+            beginSession(false);desk::schedule(40000);desk::schedule(50000);
+            assert(desk::queue.empty()&&!engine::started);
+            beginSession(true);desk::schedule(60000);desk::schedule(70000);
+            assert(desk::queue.size()==2&&desk::queue[0].first==atSignIn&&desk::queue[1].second==-1);
+            Runtime launch;launch.config.name=L"DelayedPreview";launch.config.login=true;launch.config.delay=23;
+            launch.arm(false,1000);assert(!launch.armed);
+            launch.arm(true,1000);assert(launch.armed&&launch.due==24000&&launch.state==Run::Pending);
+            signInSession=priorLogin;initialized=priorInit;schedulesKnown=priorKnown;inventory.known=priorInventory;
+            desk::firstWindows=priorFirst;desk::initial=priorLinux;desk::woke=priorWake;desk::nextRule=priorTick;
+            desk::events=priorEvents;desk::queue=priorQueue;desk::rules=backup;
+            engine::steps=initial;engine::started=started;engine::running=wasRunning;
+            std::cout<<"Delayed inventory, session restart, two sign-ins and independent resume passed"<<std::endl;
         }
         auto note=engine::migration("note","Preview","","");
         note["delivery"]="silent";assert(engine::valid(note,true));
@@ -647,6 +802,8 @@ int isolatedMigration(bool pipe=false){
         assert(engine::validChain(wf));
         for(auto& step:wf["graph"]){assert(ops::execute(step,vars,run,"1"));vars=run->result;}
         assert(vars["load"]==35&&vars["idle"]==true&&vars["canRun"]==true);
+        assert(run->completed.size()==6&&run->completed.back()[0]=="1/3/1");
+        for(auto& item:run->completed)assert(item[1]=="ok"&&item.size()==3);
         assert(ops::message("CPU {load}% {absent}",vars)=="CPU 35% ?");
         auto logNode=make("log",{{"name","CPU {load}"},{"format",true}});
         {
@@ -676,6 +833,35 @@ int isolatedMigration(bool pipe=false){
                 desk::rules=before;storeText(dashboard::ruleKey,saved);
             }
         }
+        {
+            // Let the worker complete on time, then collect after its one-second
+            // budget. The UI refresh latency must not change the result.
+            auto previous=desk::rules;
+            auto saved=stored(dashboard::ruleKey);
+            auto route=wf;
+            auto one=flagNode;one["timeout"]=1;
+            route["graph"]=J::array({one});
+            desk::rules=J::array({route});storeText(dashboard::ruleKey,desk::dump(desk::rules));
+            auto t=GetTickCount64();
+            assert(engine::beginChain(route,t));engine::tick(t);
+            assert(engine::work.valid());engine::work.wait();
+            assert(ops::task&&ops::task->finishedAt&&ops::task->finishedAt<=ops::task->until);
+            Sleep(1050);
+            engine::tick(GetTickCount64());
+            assert(!engine::running&&engine::recent.back()["status"]=="ok");
+            // User cancellation from an interactive worker must not traverse
+            // an error edge even if the workflow has a recovery action.
+            route["graph"][0]["failTo"]=1;route["graph"].push_back(logNode);
+            desk::rules=J::array({route});storeText(dashboard::ruleKey,desk::dump(desk::rules));
+            t=GetTickCount64();assert(engine::beginChain(route,t));
+            ops::task=std::make_shared<ops::Session>();ops::task->until=t+1000;
+            engine::work=std::async(std::launch::async,[job=ops::task]{
+                job->finishedAt=GetTickCount64();job->stopReason="cancelled";return false;
+            });
+            engine::work.wait();engine::tick(GetTickCount64());
+            assert(!engine::running&&engine::recent.back()["status"]=="cancelled"&&engine::recent.back()["events"].size()==1);
+            desk::rules=previous;storeText(dashboard::ruleKey,saved);
+        }
         assert(ops::execute(logNode,vars,run,"5")&&run->messages.back().second=="CPU 35");
         logic["op"]="not";assert(ops::evaluate(logic,vars,run,"4")&&vars["canRun"]==false);
         assert(!ops::evaluate(split,vars,run,"4"));
@@ -688,6 +874,15 @@ int isolatedMigration(bool pipe=false){
         badGraph=wf;badGraph["graph"][1]["parts"][0]["graph"][0]=repeat;assert(!engine::validChain(badGraph));
         badGraph=wf;badGraph["graph"][3]["arg"]="load";assert(!engine::validChain(badGraph));
         badGraph=wf;badGraph["graph"][0]["parts"][1]["graph"][0]["out"]="load";assert(!engine::validChain(badGraph));
+        badGraph=wf;badGraph["graph"][0]["on"]=false;assert(!engine::validChain(badGraph));
+        badGraph=wf;badGraph["graph"][0]["failTo"]=1;assert(!engine::validChain(badGraph));
+        badGraph=wf;badGraph["graph"][0]["parts"][1]=makePart(cmp);badGraph["graph"][1]=flagNode;
+        badGraph["graph"][1]["okTo"]=2;assert(!engine::validChain(badGraph)); // concurrent read across lanes
+        badGraph=wf;badGraph["graph"]=J::array({cmp,cpuNode});badGraph["graph"][0]["okTo"]=1;
+        assert(!engine::validChain(badGraph)); // forward reference
+        badGraph["startAt"]=1;badGraph["graph"][1]["okTo"]=0;badGraph["graph"][0]["okTo"]=-1;
+        assert(engine::validChain(badGraph)); // order is defined by the graph
+        badGraph["graph"][1]["failTo"]=0;assert(!engine::validChain(badGraph));
         run->stop=true;assert(!ops::execute(repeat,vars,run,"5"));
         engine::chain=nullptr;
     }
@@ -732,7 +927,7 @@ int isolatedMigration(bool pipe=false){
         J msg={{"jsonrpc","2.0"},{"method","notifications/initialized"}};
         assert(client.respond(msg).is_null());
         msg["id"]=2;msg["method"]="tools/list";assert(client.respond(msg)["result"]["tools"].size()==1);
-        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==8);
+        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==9);
         auto token=api::stamp();
         J args={{"name","Demo"},{"requestId","test-1"},{"revision",token},{"budgetMiB",512}};
         msg["method"]="tools/call";msg["params"]={{"name","pulse_propose_profile"},{"arguments",args}};
@@ -773,11 +968,40 @@ int isolatedMigration(bool pipe=false){
         auto structure=api::invoke("pulse_inspect_workflow",J{{"index",0},{"revision",api::stamp()}},2);
         assert(structure.at("canNest")==true&&structure.at("steps").size()==3&&structure.dump().find("Online")==std::string::npos);
         auto base=proposal.at("value");
+        assert(api::description().at("rules").at(0).at("editable")==true&&base.contains("flowId"));
+        auto unsupported=base;unsupported["graph"][1]["kind"]="future";
+        storeText(dashboard::ruleKey,dashboard::dump(J::array({unsupported})));
+        assert(api::description()["rules"][0]["support"]=="invalid_or_unsupported");
+        assert(api::inspect({{"index",0},{"revision",api::stamp()}}).at("supported")==false);
+        storeText(dashboard::ruleKey,dashboard::dump(J::array({base})));
         J change={{"index",0},{"requestId","test-change"},{"revision",api::stamp()},{"copyAs","Check"},{"node",0},{"delay",7},
                   {"trigger","manual"},{"folders",J::array({"Work","Tests"})}};
         auto edited=api::prepare("pulse_revise_workflow",change);
         assert(edited["index"]==-1&&edited["value"]["on"]==false&&edited["value"]["t"]==7);
         assert(edited["value"]["graph"][0]["delay"]==7&&dashboard::load(dashboard::ruleKey,J::array())[0]==base);
+        auto batch=change;
+        batch.erase("node");batch.erase("delay");
+        batch["edits"]=J::array({
+            J{{"op","insert"},{"node",0},{"ref",structure["steps"][0]["ref"]},{"step",{{"kind","wait"},{"name","Added"},{"delay",3}}}},
+            J{{"op","move"},{"node",3},{"to",1}},J{{"op","set"},{"node",1},{"timeout",42}}});
+        auto staged=api::invoke("pulse_check_revision",batch,2);
+        assert(staged.at("steps").size()==4&&staged["steps"][1]["timeout"]==42);
+        assert(staged["steps"][0]["okTo"]==1&&staged["steps"][0]["failTo"]==3&&staged["steps"][1]["okTo"]==2);
+        assert(!staged.at("queued").get<bool>()&&stored(api::boxKey).empty());
+        auto badEdit=[&](J edit){try{api::invoke("pulse_check_revision",edit,2);return false;}catch(...){return true;}};
+        batch["edits"].push_back({{"op","remove"},{"node",1}});
+        assert(api::invoke("pulse_check_revision",batch,2)["steps"].size()==3);
+        batch["edits"][0]["ref"]="stale";assert(badEdit(batch));
+        batch["edits"]=J::array({J{{"op","remove"},{"node",0}}});assert(badEdit(batch));
+        batch["edits"]=J::array({J{{"op","set"},{"node",1},{"args","blocked"}}});assert(badEdit(batch));
+        auto replacing=batch;replacing.erase("copyAs");
+        replacing["edits"]=J::array({J{{"op","replace"},{"node",0},{"step",{{"kind","wait"},{"name","Check"},{"delay",2}}}}});
+        auto replaced=api::prepare("pulse_revise_workflow",replacing).at("value");
+        assert(replaced.at("flowId")==base.at("flowId")&&replaced["graph"][0]["stepId"]==base["graph"][0]["stepId"]);
+        assert(replaced["graph"][0]["delay"]==2&&replaced["graph"][0]["okTo"]==1&&replaced["graph"][0]["failTo"]==2);
+        replacing["sample"]={{"target",0},{"outcome","fail"}};
+        assert(api::invoke("pulse_check_revision",replacing,2)["forecast"]["trace"].back()[0]=="3");
+        assert(edited["value"]["flowId"]!=base["flowId"]&&edited["value"]["graph"][0]["stepId"]!=base["graph"][0]["stepId"]);
         change["okTo"]=0;
         bool cycleRejected=false;try{api::prepare("pulse_revise_workflow",change);}catch(...){cycleRejected=true;}
         assert(cycleRejected);
@@ -789,6 +1013,75 @@ int isolatedMigration(bool pipe=false){
         wf["revision"]=api::stamp();wf["index"]=0;
         auto replacement=api::prepare("pulse_propose_workflow",wf);
         assert(replacement.at("index")==0&&replacement.at("value").at("on")==false);
+        if(!IsUserAnAdmin()){
+            auto oldRules=desk::rules;
+            auto manual=base;manual["on"]=true;manual["t"]=7;
+            manual["graph"][0]["delay"]=30;
+            desk::rules=J::array({manual});storeText(dashboard::ruleKey,desk::dump(desk::rules));
+            J action={{"action","run"},{"index",0},{"requestId","ask-run"},{"revision",api::stamp()}};
+            bool denied=false;try{api::invoke("pulse_request_action",action,2);}catch(...){denied=true;}
+            assert(denied&&!desk::flow::running&&stored(api::boxKey).empty());
+            remember(api::runKey,1);assert(api::canRequest());
+            desk::Surface fixture;fixture.ready=true;desk::busy=true;
+            auto requestLocal=[&](const J& input){
+                auto pending=api::invoke("pulse_request_action",input,2);
+                assert(pending["queued"]==true&&pending["applied"]==false);
+                J review={{"cmd","agent"},{"op","confirmAction"},{"token",desk::modes::token("d",dashboard::utf(stored(api::boxKey)))}};
+                try{fixture.dispatch(review);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+                assert(!stored(api::boxKey).empty()&&!desk::accepted.empty());
+                fixture.dispatch(review);assert(stored(api::boxKey).empty());
+            };
+            requestLocal(action);
+            assert(desk::flow::running&&desk::flow::requestedRun);
+            auto cancel=action;cancel["action"]="cancel";cancel["requestId"]="ask-cancel";requestLocal(cancel);
+            desk::flow::tick(GetTickCount64());assert(!desk::flow::running);
+            assert(api::inspect(J{{"index",0},{"revision",api::stamp()}}).at("trace").back()[1]=="cancelled");
+            denied=false;try{api::invoke("pulse_request_action",action,2);}catch(...){denied=true;}
+            assert(denied&&stored(api::boxKey).empty());
+            // One complete round trip. The preview only queues a request. Apply, Run
+            // and Restore each require a separate local decision on this test account.
+            auto previous=desk::rules;
+            auto queue=desk::flow::steps;
+            auto queueRegistry=stored(desk::flow::seqKey);
+            storeText(desk::flow::seqKey,desk::dump(queue));
+            auto editProposal=J{{"index",0},{"requestId","review-merged"},{"revision",api::stamp()},
+               {"edits",J::array({J{{"op","set"},{"node",0},{"delay",45}}})}};
+            const auto proposalCheck=api::invoke("pulse_check_revision",editProposal,2);
+            assert(proposalCheck.at("valid")==true&&stored(api::boxKey).empty()&&desk::rules==previous);
+            auto enqueued=api::invoke("pulse_revise_workflow",editProposal,2);
+            assert(enqueued.at("queued")==true&&!desk::flow::running&&desk::rules==previous);
+            auto ticket=desk::modes::token("d",dashboard::utf(stored(api::boxKey)));
+            auto local=api::pendingDraft({{"token",ticket}});assert(local.at("value").at("on")==false);
+            auto editedRules=J::array({local.at("value")});
+            // The local reviewer changes a field and explicitly enables this harmless demo.
+            editedRules[0]["on"]=true;editedRules[0]["graph"][0]["timeout"]=80;
+            auto empty=J::array();
+            J saveBoard={{"cmd","studio"},{"proposal",ticket},{"layout",{{"v",6},{"nodes",empty},{"links",empty}}},
+                        {"token",desk::studio::layout().value("token",0ull)},{"base",previous},{"rules",editedRules},
+                        {"old",queue},{"steps",queue},{"plans",empty}};
+            try{fixture.dispatch(saveBoard);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
+            assert(!stored(api::boxKey).empty()&&desk::rules==previous);
+            fixture.dispatch(saveBoard);
+            assert(stored(api::boxKey).empty()&&desk::rules==editedRules&&!desk::flow::running);
+            assert(badEdit(editProposal)&&api::stamp()!=editProposal.at("revision").get<std::string>());
+            auto fresh=api::stamp();action["revision"]=fresh;action["requestId"]="approved-merged";
+            requestLocal(action);assert(desk::flow::running&&desk::flow::chain==editedRules[0]);
+            cancel["revision"]=fresh;cancel["requestId"]="cancel-merged";requestLocal(cancel);
+            desk::flow::tick(GetTickCount64());assert(!desk::flow::running);
+            auto traceReport=api::invoke("pulse_inspect_workflow",J{{"index",0},{"revision",fresh}},2);
+            assert(traceReport.at("trace").back()[1]=="cancelled"&&traceReport.dump().find("Network")==std::string::npos);
+            auto restore=J{{"action","restore"},{"revision",fresh},{"requestId","restore-merged"}};
+            requestLocal(restore);
+            assert(desk::rules==previous&&desk::flow::steps==queue&&api::stamp()!=fresh);
+            assert(api::replay("restore-merged")&&api::replay("approved-merged")&&api::replay("review-merged"));
+            auto testRevocation=action;testRevocation["requestId"]="revoke-pending";testRevocation["revision"]=api::stamp();
+            api::invoke("pulse_request_action",testRevocation,2);
+            assert(!stored(api::boxKey).empty());api::handle({{"op","requests"},{"on",false}});
+            assert(stored(api::boxKey).empty()&&!api::canRequest()&&!desk::flow::running);
+            storeText(desk::flow::seqKey,queueRegistry);
+            std::cout<<"MCP check, local merge, run, cancel, trace, restore and revocation passed"<<std::endl;
+            desk::busy=false;desk::rules=oldRules;remember(api::runKey,0);
+        }
         storeText(dashboard::ruleKey,originalRules);
         remember(api::accessKey,0);
         assert(client.respond(msg)["error"]["code"]==-32001);
@@ -935,7 +1228,7 @@ int stopTests(const wstring& distro){
     using namespace dashboard;
     namespace urgent=desk::emergency;
     HKEY hive{};DWORD created{};
-    auto branch=L"Software\\PulseStopFixture-"+to_wstring(GetCurrentProcessId());
+    auto branch=L"Software\\PulseStopFixture-"+dashboard::wide(desk::connections::newId());
     assert(!RegCreateKeyExW(HKEY_CURRENT_USER,branch.c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&hive,&created));
     assert(created==REG_CREATED_NEW_KEY&&!RegOverridePredefKey(HKEY_CURRENT_USER,hive));
     HKEY fixtureKey{};
@@ -1075,7 +1368,9 @@ int stopTests(const wstring& distro){
     assert(!RegDeleteTreeW(HKEY_CURRENT_USER,branch.c_str()));
     std::cout<<"Stop controls passed"<<std::endl;return 0;
 }
+#include "packaged.cpp"
 int main(int argc,char** argv) {
+    if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
     if(argc==2&&std::string(argv[1])=="--download-fixture"){
         char block[8192]{};DWORD written=0;
         for(int i=0;i<200;++i){
@@ -1117,6 +1412,26 @@ int main(int argc,char** argv) {
         if(desk::center::checkTarget(request).at("issue")!="owned")return 5;
         std::cout<<"Existing name refused, available suggestion "<<request["name"]<<", original storage protected"<<std::endl;
         return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--check-policy"){
+        // Read a JSON-encoded policy from stdin. No names, units, arguments
+        // or other contents leave the checker, even on a parse failure.
+        try{
+            std::string line;if(!std::getline(std::cin,line)||line.size()>256000)return 2;
+            auto text=dashboard::wide(dashboard::J::parse(line));
+            auto parsed=Policy::decode(L"Demo",text);
+            if(!parsed.valid()||parsed.encode()!=text||!desk::library::validPlan(desk::library::planOf(parsed)))return 3;
+            std::cout<<"Exact policy round trip, "<<parsed.services.size()<<" entries"<<std::endl;
+            return 0;
+        }catch(...){return 4;}
+    }
+    if(argc==2&&std::string(argv[1])=="--test-forecast"){
+        std::string line;if(!std::getline(std::cin,line)||line.size()>48000)return 2;
+        try{
+            auto req=dashboard::J::parse(line);
+            std::cout<<desk::agent::Forecast{}.simulate(req.at("rule"),req.at("options")).dump()<<std::endl;
+            return 0;
+        }catch(...){return 3;}
     }
     if(argc==2&&std::string(argv[1])=="--validate-workflow"){
         std::string line;
@@ -1184,8 +1499,8 @@ int main(int argc,char** argv) {
         dashboard::Sampler overview;
         auto initial=overview.read(false,3);
         assert(initial["rows"].empty()&&!initial["leaders"].empty()&&initial["volumes"].is_array());
-        auto silent=overview.read(false);
-        assert(!silent.contains("leaders")&&!silent.contains("volumes"));
+        auto minimalReading=overview.read(false);
+        assert(!minimalReading.contains("leaders")&&!minimalReading.contains("volumes"));
         Sleep(5100);
         auto active=overview.read(false,3);
         assert(active["rows"].empty()&&!active["leaders"].empty());
@@ -1413,6 +1728,19 @@ int main(int argc,char** argv) {
             SendMessageW(strip,WM_MOUSEMOVE,0,MAKELPARAM(12,12));
             assert(stripHot && IsWindowVisible(strip));
             preview();
+            MONITORINFO displayInfo{sizeof(MONITORINFO)};
+            assert(GetMonitorInfoW(MonitorFromWindow(strip,MONITOR_DEFAULTTOPRIMARY),&displayInfo));
+            auto area=displayInfo.rcWork;
+            if(area.right-area.left<MulDiv(compact?264:367,dpi,96)||area.bottom-area.top<MulDiv(compact?120:289,dpi,96)+6){
+                // On narrow / portrait desktops preview() deliberately refuses to clip.
+                assert(!IsWindowVisible(mini));
+                auto image=desk::tileImages(1);
+                assert(image["cardWidth"]==(compact?264:367)&&image["card"].get<std::string>().starts_with("iVBOR"));
+                SendMessageW(strip,WM_MOUSELEAVE,0,0);
+                assert(!stripHot&&IsWindowVisible(strip));
+                GetWindowRect(strip,&after);assert(EqualRect(&before,&after));
+                continue;
+            }
             assert(IsWindowVisible(mini));
             RECT cardBounds{};
             GetWindowRect(mini,&cardBounds);

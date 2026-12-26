@@ -389,6 +389,26 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 }
 /* Forms keep a readable measure even on an ultrawide desktop. */
 #wpulse .options{width:min(100%,1080px);margin:12px auto 28px;display:grid;grid-template-columns:205px minmax(0,1fr);gap:30px;align-items:start;padding:0 12px}
+#wpulse .tapeTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px}
+#wpulse .tapeTools .tapeDot{color:#ff9dae}
+#wpulse .cxRow{display:flex;align-items:center;background:#29292c;border:1px solid #3f3f42;border-radius:6px;margin-top:8px}
+#wpulse .cxRow .cxFields{flex:1;min-width:0;padding:10px 12px}
+#wpulse .cxRow>button{margin:0 6px}
+#wpulse .cxFields [hidden]{display:none}
+#wpulse .cxFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:12px;padding:12px 16px}
+#wpulse .cxFields label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;color:#c7c7cb}
+#wpulse .cxFields label.cxCheck{flex-direction:row;align-items:center;gap:10px}
+#wpulse #cxForm .cxFields .field{width:100%;min-width:0;max-width:none;padding:6px 9px}
+#wpulse .cxWide{grid-column:1/-1;color:#b9b9be;line-height:1.55}
+#wpulse details.cxWide>summary{cursor:pointer;color:#87d8fa}
+#wpulse details.cxWide .cxFields{padding:10px 0 0}
+#wpulse .cxTools{flex-wrap:wrap;gap:8px;padding:10px 16px 14px}
+#wpulse .cxTools button{display:inline-flex;align-items:center;gap:6px}
+#wpulse .cxTools button[aria-pressed=true]{color:#87d8fa;background:#283b44;border-color:#487687}
+#wpulse .cxStatus{font-size:12px;color:#87d8fa;padding:10px 16px}
+#wpulse .cxItem+.cxItem,#wpulse #cxForm{border-top:1px solid #3a3a3d}
+#wpulse .cxItem .line{min-height:0;border:0;padding-bottom:0}
+#wpulse .cxItem .grow{overflow-wrap:anywhere}
 #wpulse .categories{display:grid;gap:3px;position:sticky;top:10px}
 #wpulse .categories button{justify-content:flex-start;text-align:left;gap:11px;min-height:37px;padding:8px 12px;position:relative;color:var(--sub);border:1px solid transparent}
 #wpulse .categories [aria-current=page]{background:#2c2c2e;border-color:#39393b;color:var(--fg)}
@@ -1149,6 +1169,7 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 const R=document.getElementById('wpulse'),$=s=>R.querySelector(s),all=s=>[...R.querySelectorAll(s)]
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={
+ webStep:'M3 4h18v16H3zM3 9h18M6 6.5h.5m2 0H9M8 14.5h8M12 11.5v6',
  left:'M15 5l-7 7 7 7',house:'M3 11l9-8 9 8v10H3zM10 21v-7h4v7',dock:'M3 4h18v16H3zM3 14h18',brush:'M16 3l5 5-9 9-5-5zM7 12l-4 9 9-4',link:'M9 15l6-6M6 12l-2 2a4 4 0 0 0 6 6l3-3m-2-10 3-3a4 4 0 0 1 6 6l-3 3',
  chip:'M5 5h14v14H5zM9 9h6v6H9zM8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3M19 8h3m-3 4h3m-3 4h3',
  dimm:'M2 6h20v11H2zM6 10v3m4-3v3m4-3v3m4-3v3M6 17v2m4-2v2m4-2v2m4-2v2',
@@ -1175,6 +1196,7 @@ const paths={
  file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4',edit:'M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4'
 }
 paths.terminal='M3 4h18v16H3zM7 9l3 3-3 3m6 0h4'
+paths.back='M10 5l-7 7 7 7M3 12h18'
 paths.emergency='M8 3h8l5 5v8l-5 5H8l-5-5V8z M9 9l6 6m0-6-6 6'
 
 const I=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(k==='more'?4:1.75)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
@@ -5655,10 +5677,20 @@ function runSource(run){
 }
 function eventTitle(run,path){
  let g=runSource(run),names=[]
- for(const k of path.split('/')){
-    const node=g?.graph?.[+k-1]
-    if(!node)break
-    names.push(appear(node));g=node.parts?.[0]
+ const route=path.split('/')
+ while(route.length){
+   const step=g?.graph?.[+route.shift()-1]
+   if(!step)break
+   names.push(appear(step))
+   let part=0
+   if(step.kind==='parallel'||step.kind==='repeat'){
+     const n=+route.shift()
+     if(Number.isInteger(n)&&n>0){
+       if(step.kind==='parallel')part=n-1
+       names.push((step.kind==='repeat'?T('Pass','Повтор'):T('Branch','Ветвь'))+' '+n)
+     }
+   }
+   g=step.parts?.[part]
  }
  return names.join(' › ')||T('Earlier revision','Предыдущая версия')
 }
@@ -6115,6 +6147,7 @@ function blankBoard(){
 }
 let studioIntent=null
 function enterStudio(){if(studioIntent&&studio){const intent=studioIntent;studioIntent=null;studio.focus(intent)}}
+let canRestore=false
 let studio=null,studioHost=null,studioState=null,studioPick=null,studioLang=null,studioReturn=false,studioLoading=false
 const studioEnabled=()=>typeof createPulseStudio==='function'
 function studioMount(){
@@ -6129,11 +6162,11 @@ function studioMount(){
  studioLang=s.lang
  studioHost=document.createElement('div')
  container.replaceChildren(studioHost)
- const aliases={blocks:'panel',group:'tree',scan:'target','undo-2':'back','redo-2':'restart','panel-right':'panel','list-ordered':'list','list-restart':'startup','server-cog':'services','app-window':'appWindow','log-in':'startup','panels-top-left':'win',layers:'copies','settings-2':'settings','chevrons-down-up':'up','chevrons-up-down':'down','arrow-up-right':'open','square-terminal':'terminal','grip-vertical':'grip','git-merge':'fork',check:'tick','trash-2':'trash',timer:'time','lock-keyhole':'lock','arrow-left':'back','arrow-right':'right',container:'docker',activity:'resources','calendar-clock':'time',archive:'copies',monitor:'resources','mouse-pointer-2':'pointer','circle-alert':'warn',workflow:'fork'}
+ const aliases={'align-grid':'overview',blocks:'panel',group:'tree',scan:'target','undo-2':'back','redo-2':'restart','panel-right':'panel','list-ordered':'list','list-restart':'startup','server-cog':'services','app-window':'appWindow','log-in':'startup','panels-top-left':'win',layers:'copies','settings-2':'settings','chevrons-down-up':'up','chevrons-up-down':'down','arrow-up-right':'open','square-terminal':'terminal','grip-vertical':'grip','git-merge':'fork',check:'tick','trash-2':'trash',timer:'time','lock-keyhole':'lock','arrow-left':'back','arrow-right':'right',container:'docker',activity:'resources','calendar-clock':'time',archive:'copies',monitor:'resources','mouse-pointer-2':'pointer','circle-alert':'warn',workflow:'fork'}
  studio=createPulseStudio(studioHost,{
-  stable,menu:studioMenu,lang:studioLang,icon:k=>I(paths[k]?k:paths[aliases[k]]?aliases[k]:'appWindow',16),
+  stable,menu:studioMenu,replay:i=>replayOpen(i),lang:studioLang,icon:k=>I(paths[k]?k:paths[aliases[k]]?aliases[k]:'appWindow',16),
   translate:t=>studioLang?t:studioEnglish(t),localize:r=>studioLang?null:studioLocale(r),
-  read:()=>structuredClone({machines,rules:s.rules,steps:flow.steps,pulse:s.pulse,login:tr(s.login),layout:studioState,token:studioState.token||0}),
+  read:()=>structuredClone({machines,rules:s.rules,steps:flow.steps,pulse:s.pulse,login:tr(s.login),layout:studioState,token:studioState.token||0,canRestore}),
   current:name=>machines.find(m=>m.name===name),
   allowed:n=>{
     if(n.host)return !machines.find(m=>m.name===n.host)?.paused&&!s.canvasState?.hosts?.includes(n.host)
@@ -6151,7 +6184,7 @@ function studioMount(){
   },
   go(to){studioReturn=true;scope='';handle(to==='services'?'page:5':'page:6')},
   apply:p=>post('studio',p),
-  live:()=>({flow,report,profileName:s.profileName,hasProfile}),
+  live:()=>({flow,report,profileName:s.profileName,hasProfile,canvas:s.canvasState||{},agent:agentInfo}),
   parseComponent,simulate:bpRoute,
   condition(n){
     const machine=machines.findIndex(m=>m.name===n.sourceHost)
@@ -6164,6 +6197,8 @@ function studioMount(){
   templates:()=>presetNames().concat(scripts.map(tr)),
   template:i=>i<presetNames().length?preset(i):rule(tr(scripts[i-presetNames().length]),1,0,2,{v:1,windows:true,machine:'',unit:'',on:false,graph:[builtinStep(i-presetNames().length,machines.find(m=>m.managed)?.name||'')]}),
   exec:(op,data)=>post(op,data),
+  targets:()=>connectionList,openConnections,operation:(kind,op)=>cxOps(kind)[op]||op,connectionKind:k=>connectionKinds()[k]||k,tape:()=>tapePanel(true),tapeAction,
+  review:()=>{s.page=4;category=5;agentAction('agentRead');render()},
 
   action(k,n,base,file){
     if(k==='login'||k==='pulse')return post(k)
@@ -6201,6 +6236,46 @@ function option(icon,title,detail,control=''){
 const optionSwitch=(icon,label,detail,key,value)=>option(icon,label,detail,sw(key,value,label))
 const optionList=(icon,label,detail,key,items,value)=>option(icon,label,detail,select(key,items,value,label))
 let agentInfo=null
+// Local comparison deliberately reports structure and destinations by user label.
+// It never prints payloads, launch arguments, selectors, connection keys or URLs.
+function agentChanges(prev,next){
+ const changes=[]
+ const add=(oldVal,newVal,label,fmt=x=>x)=>{if(stable(oldVal)!==stable(newVal))changes.push(label+' · '+[oldVal,newVal].map(x=>x==null?'—':fmt(x)||'—').join(' → '))}
+ const active=on=>on?tr('Enabled'):tr('Disabled')
+ add(prev?.t,next.t,T('Trigger','Событие'),t=>tr(triggers[t]))
+ add(prev?.on,next.on,T('Workflow','Сценарий'),active)
+ add(prev?.canvasHost,next.canvasHost,T('Context','Контекст'),x=>x||'Windows')
+ add(prev?.folders,next.folders,T('Group','Группа'),x=>x.join(' / '))
+ add(prev?.beforeQueue,next.beforeQueue,T('Before Pulse queue','Перед очередью Pulse'),active)
+ const stepLabel=k=>({http:'HTTP',channel:T('Notification channel','Канал уведомлений'),desktop:T('Windows app','Приложение Windows'),browser:T('Browser','Браузер')})[k]||recipeTypes()[blockKinds.indexOf(k)]||k
+ const print=(a,i)=>{
+   const dest=[a.connection,...(a.channels||[])].filter(Boolean).map(ref=>connectionList.find(t=>t.id===ref)?.label||T('Unavailable','Недоступно')).join(', ')
+   const name=stepLabel(a.kind)+(dest?' · '+dest:'')
+   const ports=a.okTo!=null?' → '+(a.okTo>=0?'#'+(a.okTo+1):'—')+(a.failTo>=0?' / #'+(a.failTo+1):''):''
+   return '#'+(i+1)+' · '+name+' · '+(a.delay||0)+' '+tr('s')+ports
+ }
+ const visit=(left,right,prefix='')=>{
+   const a=left?.graph||[], b=right?.graph||[]
+   const used=new Set()
+   b.forEach((v,j)=>{
+     let i=v.stepId?a.findIndex(x=>x.stepId===v.stepId):-1
+     if(i<0&&a[j]&&!a[j].stepId&&!used.has(j))i=j
+     const u=a[i]
+     if(u)used.add(i)
+     const line=print(v,j)
+     if(!u)changes.push(prefix+'+ '+line)
+     else if(i!==j||stable({...u,parts:null,stepId:null})!==stable({...v,parts:null,stepId:null})){
+        const before=print(u,i)
+        changes.push(prefix+(before!==line?before+' ⇒ '+line:line+' · '+T('Parameters changed','Параметры изменены')))
+     }
+     for(let k=0;k<Math.max(u?.parts?.length||0,v.parts?.length||0);k++)
+       visit(u?.parts?.[k],v.parts?.[k],prefix+'#'+(j+1)+' › '+(k+1)+' / ')
+   })
+   a.forEach((v,i)=>{if(!used.has(i))changes.push(prefix+'− '+print(v,i))})
+ }
+ visit(prev,next)
+ return changes
+}
 function agentPanel(){
  const a=agentInfo
  if(!a)return optionGroup('MCP',option('refresh',T('Read settings','Загрузить настройки'),'',btn('agentRead',tr('Refresh'),'action')))
@@ -6208,22 +6283,35 @@ function agentPanel(){
  const config=JSON.stringify({mcpServers:{'wsl-pulse':{command:a.path,args:['--mcp']}}},null,2)
  const desc=T('Local stdio. Clients can see aggregate memory, profile settings, rule types and startup order. No paths or command arguments are shared.','Локальный stdio. Клиенты видят общую нагрузку памяти, параметры профилей, типы правил и порядок запуска. Пути и аргументы команд не передаются.')
  const d=a.draft
+ const actions={run:T('Run once','Запустить один раз'),cancel:T('Cancel run','Остановить выполнение'),restore:T('Restore previous board','Восстановить предыдущую доску')}
  let pending=option('copies',a.stale?T('Outdated proposal','Устаревшее предложение'):T('No pending drafts','Нет предложений'),'',btn('agentRead',tr('Refresh'),'action'))
- if(d){
-   const describe=p=>d.workflow?tr(triggers[p.t])+' · '+p.graph.length+T(' blocks · disabled',' блоков · выключено'):d.component?recipeTypes()[blockKinds.indexOf(p.kind)]+' · '+gateNames()[gates.indexOf(p.gate)]+(['cpu','ram','port'].includes(p.gate)?' '+p.limit:'')+' · '+tr('Delay')+' '+p.delay+' '+tr('s')+' · '+T('Timeout','Тайм-аут')+' '+p.timeout+' '+tr('s'):d.profile?modeValue(p)+' · '+T('Skip apps','Пропуск приложений')+' '+tr(p.apps?'Enabled':'Disabled')+' · '+T('Skip optional','Пропуск необязательных')+' '+tr(p.optional?'Enabled':'Disabled'):
+ if(d?.operation){
+   pending=option('auto',actions[d.operation],d.title||T('Last saved checkpoint','Предыдущая сохранённая версия'),btn('agentConfirmAction',T('Review request','Проверить запрос'),'action accent'))
+ }else if(d){
+   const describe=p=>d.workflow?tr(triggers[p.t])+' · '+(p.graph?.length||0)+T(' blocks · ',' блоков · ')+tr(p.on?'Enabled':'Disabled'):d.component?recipeTypes()[blockKinds.indexOf(p.kind)]+' · '+gateNames()[gates.indexOf(p.gate)]+(['cpu','ram','port'].includes(p.gate)?' '+p.limit:'')+' · '+tr('Delay')+' '+p.delay+' '+tr('s')+' · '+T('Timeout','Тайм-аут')+' '+p.timeout+' '+tr('s'):d.profile?modeValue(p)+' · '+T('Skip apps','Пропуск приложений')+' '+tr(p.apps?'Enabled':'Disabled')+' · '+T('Skip optional','Пропуск необязательных')+' '+tr(p.optional?'Enabled':'Disabled'):
        tr(triggers[p.t])+' · '+(p.t===1?p.time:p.t===3?p.limit+'%':'')+' '+tr(acts[p.a])
    const p=d.value,old=d.profile?modes?.profiles[d.index]:s.rules[d.index]
    pending=option(d.profile?'copies':'auto',p.name,(old?old.name+' · '+describe(old)+' → ':T('New','Создать')+' · ')+describe(p),btn('agentDraft',T('Review','Проверить'),'action accent'))
+   if(d.workflow){
+     const rows=agentChanges(old,p)
+     pending+='<details class="agentDelta" open><summary>'+T('Changes','Изменения')+' · '+rows.length+'</summary><pre style="max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(rows.join('\n')||T('Settings only','Только параметры'))+'</pre></details>'
+   }
  }
  return optionGroup(T('MCP access','Доступ MCP'),optionList('lock',T('Local clients','Локальные клиенты'),desc,'agentAccess',levels,a.level)+
     option('panel',T('Client configuration','Настройка клиента'),T('Select and copy the JSON into your MCP client.','Скопируйте JSON в ваш MCP-клиент.'),btn('agentConfig',T('Show JSON','Показать JSON'),'action'))+
     '<textarea id="agentConfig" hidden readonly aria-label="MCP JSON">'+esc(config)+'</textarea>')+
-   (a.level===2?optionGroup(T('Pending proposal','Предложение агента'),pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('Only one proposal is kept. Dismiss it after review.','Хранится одно предложение. Удалите его после проверки.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
+   (a.level===2?optionGroup(T('Pending proposal','Предложение агента'),option('lock',T('Action requests','Запросы действий'),T('Manual runs, cancellation and rollback. Always confirm locally.','Ручной запуск, отмена и восстановление. Всегда с вашим подтверждением.'),btn('agentRequests',a.requests?tr('Disable'):tr('Enable'),'action'))+pending+(d||a.stale?option('lock',T('Review locally before saving','Проверяйте изменения перед сохранением'),T('One pending request at a time. Apply the reviewed workflow or discard the proposal.','Одновременно хранится один запрос. Примените проверенный сценарий или удалите предложение.'),btn('agentDismiss',tr('Remove'),'action')):'')):'')
 }
 function agentAction(k){
+ if(k==='agentRequests')return post('agent',{op:'requests',on:!agentInfo.requests})
+ if(k==='agentConfirmAction'){
+   if(studio?.dirty()||studio?.pending())return toast(T('Finish your board changes first.','Сначала завершите изменения на доске.'))
+   return post('agent',{op:'confirmAction',token:agentInfo.token})
+ }
  if(k==='agentConfig'){const el=$('#agentConfig');el.hidden=!el.hidden;if(!el.hidden)el.select();return}
  if(k==='agentRead'){modeRequest('read');post('agent',{op:'read'});return}
  if(k==='agentDismiss'){post('agent',{op:'dismiss',token:agentInfo.token});return}
+ if(k==='agentDraft'&&(studio?.dirty()||studio?.pending()))return toast(T('Finish your board changes first.','Сначала завершите изменения на доске.'))
  if(k==='agentDraft'){post('agent',{op:'review',token:agentInfo.token});return}
  if(k==='agentReviewed'){
    const d=agentInfo.draft
@@ -6233,7 +6321,7 @@ function agentAction(k){
       return agentAction('agentWorkflow')
    }
    if(d.component){
-     if(studioEnabled())return suggestBoard(d.value.name||'MCP',7,[structuredClone(d.value)])
+     if(studioEnabled())return suggestBoard(d.value.name||'MCP',7,[structuredClone(d.value)],{},-1,agentInfo.token)
      if(!recipe){openRecipe();recipe.graph=[]}
      if(recipe.graph.length>=20)return toast(T('Maximum 20 steps','Не более 20 шагов'))
      checkpointRecipe();bpAppend(structuredClone(d.value));recipe.on=false
@@ -6245,13 +6333,13 @@ function agentAction(k){
  }
  if(k==='agentWorkflow'){
     if(!agentInfo.draft?.workflow)return
-    if(studioEnabled())return focusStudio({index:agentInfo.draft.index,value:{...structuredClone(agentInfo.draft.value),on:false}})
+    if(studioEnabled())return focusStudio({proposal:agentInfo.token,index:agentInfo.draft.index,value:{...structuredClone(agentInfo.draft.value),on:false}})
     close();openRecipe();recipeIndex=agentInfo.draft.index??-1;recipe=structuredClone(agentInfo.draft.value);recipe.on=false;bp.fromAgent=true
     s.page=3;s.auto=5;post('sources');if(!winServices)post('listWindows');render();return
  }
  if(k==='agentReplace'){
    const d=agentInfo.draft
-   if(studioEnabled())return focusStudio({index:d.index,value:{...structuredClone(d.value),on:false}})
+   if(studioEnabled())return focusStudio({proposal:agentInfo.token,index:d.index,value:{...structuredClone(d.value),on:false}})
    if(d.index<0)return suggestBoard(d.value.name,d.value.t,[block('note',d.value.name)],{limit:d.value.limit??85,time:d.value.time||'09:00',triggerApp:d.value.triggerApp||''})
    close();s.page=3;s.auto=0;draft=rule(d.value.name,d.value.t,d.value.c,d.value.a,{...d.value,d:machines.length});s.ri=d.index;render()
  }
@@ -6377,10 +6465,248 @@ function adminToggle(){
 function adminApp(x){
  if(permission(4)&&x?.adminToggle)post('adminManual',{op:'startup',name:x.name,x86:x.sourceRaw==='HKLM · Run32',...(x.shared?{shared:true}:{}),target:x.target,on:!x.on})
 }
+let connectionList=[],connectionStatus='',connectionForm='',connectionReturn=false
+const connectionKinds=()=>({webhook:'Webhook',telegram:'Telegram',http:'HTTP',browser:T('Browser','Браузер'),desktop:T('Windows app','Приложение Windows')})
+const connectionTitle=()=>T('Connections','Подключения')
+function openConnections(){
+ connectionReturn=true;category=8;s.page=4;render();post('connections',{op:'read'})
+}
+let tapeState=null
+const canRecord=t=>t.kind==='desktop'&&t.enabled&&t.method==='interactive'&&t.controls?.some(c=>c.op==='click')
+function tapePanel(board=false){
+ const r=tapeState,controls=connectionList.filter(canRecord)
+ if(!r&&!controls.length)return ''
+ const btnRec=(op,name,id='',active='')=>'<button type="button" class="action '+active+'" data-tape="'+op+'" data-tape-id="'+esc(id)+'">'+esc(name)+'</button>'
+ let body=''
+ if(r?.active){
+   body='<b class="tapeDot">'+(r.paused?'Ⅱ ':r.ready?'● ':'… ')+(r.paused?T('Paused','Пауза'):r.ready?T('Recording','Запись'):T('Starting','Запуск'))+' · '+r.count+'/20</b>'+
+      btnRec('recordPause',r.paused?T('Resume','Продолжить'):T('Pause','Пауза'))+btnRec('recordStop',T('Finish','Готово'))+btnRec('recordCancel',T('Discard','Отмена'))
+ }else if(r?.code==='ok'){
+   body='<b>'+esc(r.label)+' · '+r.steps.length+'</b><small>'+T('Disabled manual draft. No commands run.','Отключённый ручной черновик. Команды не выполняются.')+'</small>'+
+      '<details><summary>'+T('Steps','Шаги')+'</summary>'+r.steps.map((c,i)=>'<div>'+esc((i+1)+' · '+c.label+' +'+c.delay+' s')+'</div>').join('')+'</details>'+
+      btnRec('import',T('Add to board','Добавить на доску'),'','accent')+btnRec('discard',T('Discard','Сбросить'))
+ }else if(r){
+   const reason={empty:T('No eligible clicks recorded','Нет разрешённых нажатий'),ambiguous:T('Keep one matching window open','Оставьте одно подходящее окно'),window:T('Open the selected app','Откройте выбранное приложение'),locked:T('The session is locked','Сеанс заблокирован')}
+   body='<small>'+esc(reason[r.code]||T('Recording unavailable','Запись недоступна'))+'</small>'+btnRec('discard',T('Close','Закрыть'))
+ }else if(board){
+   body='<details><summary>'+T('Record button presses','Записать нажатия кнопок')+'</summary>'+controls.map(t=>btnRec('record','● '+t.label,t.id)).join('')+'</details>'
+ }
+ return body?'<div class="tapeTools">'+body+'</div>':''
+}
+function refreshRecording(answer){
+ tapeState=answer?.code==='cancelled'?null:answer
+ const area=$('#tapeArea')
+ if(area)area.innerHTML=tapePanel(false)
+ studio?.tape?.()
+}
+function recordingDraft(r){
+ const name=T('Recording','Запись')+' · '+r.label.slice(0,40)
+ const common={on:true,delay:0,limit:50,timeout:15,gate:'time',origin:'',args:'',machine:'',skip:false,okTo:-1}
+ const graph=r.steps.map((item,i)=>({...common,kind:'desktop',name:item.label,connection:r.target,actions:[item.id],delay:item.delay,okTo:i+1<r.steps.length?i+1:-1}))
+ const block=T('Button presses','Нажатия кнопок')+' · '+graph.length
+ const part={name:block,on:true,startAt:0,v:2,graph}
+ const step={...common,name:block,kind:'sub',timeout:Math.min(3600,graph.reduce((t,x)=>t+x.timeout+x.delay,5)),parts:[part]}
+ return {name,t:7,graph:[step],on:false,windows:true,limit:85,v:2,startAt:0,unit:'',a:2,next:-1,script:0,machine:'',c:0,time:'09:00'}
+}
+function tapeAction(op,id){
+ if(op==='discard')return refreshRecording(null)
+ if(op==='import'){
+   if(tapeState?.code!=='ok')return
+   if(studio?.canImport&&!studio.canImport())return toast(T('Return to the main board and finish pending edits.','Вернитесь на общую доску и завершите ожидающие правки.'))
+   const value=recordingDraft(tapeState)
+   refreshRecording(null)
+   return focusStudio({value,index:-1})
+ }
+ post('connections',{op,id})
+}
+R.addEventListener('click',event=>{
+ const action=event.target.closest('button[data-tape]')
+ if(!action)return
+ event.stopPropagation();event.preventDefault()
+ tapeAction(action.dataset.tape,action.dataset.tapeId)
+},true)
+let cxPicking=false,cxCounter=0
+const cxWindowOp=op=>['maximize','minimize','restore'].includes(op)
+const cxNoSelector=op=>cxWindowOp(op)||['open','assist','snapshot'].includes(op)
+function cxPickApps(list){
+ const select=$('#cxApps');if(!select)return
+ select.innerHTML='<option value="">'+esc(list.length?T('Choose an active application','Выберите работающее приложение'):T('No accessible windows','Нет доступных окон'))+'</option>'+
+   list.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' · PID '+Number(x.pid)+'</option>').join('')
+ clearPicks()
+}
+function clearPicks(){
+ for(const item of all('.cxRow')){
+    delete item.dataset.ref;delete item.dataset.type
+    const name=item.querySelector('[data-picked]');if(name)name.textContent=''
+ }
+}
+function cxPickPrompt(j){
+ const tip=$('#cxTip')
+ clearInterval(cxCounter);cxPicking=j.code==='waiting'
+ if(!tip)return
+ if(cxPicking){
+   let i=4
+   const display=()=>tip.textContent=T('Switch to the app and point at a control','Перейдите в приложение и наведите курсор на элемент')+' · '+Math.max(i--,0)+' s'
+   display();cxCounter=setInterval(display,1000);return
+ }
+ const row=$('#cxControls')?.children[j.index]
+ if(!row||$('#cxApps')?.value!==j.app||j.code==='cancelled')return
+ if(j.code!=='ok'){tip.textContent=T('Nothing selected. Check the window, permissions, visibility and AutomationId.','Элемент не выбран. Проверьте окно, права, видимость и наличие AutomationId.');return}
+ row.dataset.ref=j.ref;row.dataset.type=String(j.type)
+ row.querySelector('[data-picked]').textContent=j.selector
+ tip.textContent=T('Control selected.','Элемент выбран.')
+}
+function pickTarget(event){
+ const row=event.target.closest('.cxRow'),app=$('#cxApps').value
+ if(!app)return toast(T('Choose an application','Выберите приложение'))
+ if(cxPicking)return
+ const index=Array.from($('#cxControls').children).indexOf(row)
+ post('connections',{op:'pick',app,index})
+}
+const interactionKind=k=>k==='browser'||k==='desktop'
+function cxOps(kind){
+ if(kind==='desktop')return {wait:T('Wait for element','Дождаться элемента'),read:T('Read number from label','Прочитать число из надписи'),click:T('Press button','Нажать кнопку'),fill:T('Enter text','Ввести текст'),minimize:T('Minimize','Свернуть'),maximize:T('Maximize','Развернуть'),restore:T('Restore size','Восстановить размер')}
+ return {open:T('Open page','Открыть страницу'),wait:T('Wait for element','Дождаться элемента'),read:T('Read integer','Прочитать число'),rows:T('Count visible table rows','Число видимых строк'),
+    sum:T('Column sum','Сумма по столбцу'),minimum:T('Column minimum','Минимум по столбцу'),maximum:T('Column maximum','Максимум по столбцу'),
+    click:T('Click','Нажать'),fill:T('Enter text','Ввести текст'),assist:T('User sign-in','Ручной вход'),file:T('Select a file manually','Выбор файла вручную'),snapshot:T('Save PNG with confirmation','Сохранить PNG с подтверждением')}
+}
+function cxControl(kind,initial='wait'){
+ const names=cxOps(kind)
+ return '<div class="cxRow"><div class="cxFields">'+
+   '<label>'+T('Operation','Действие')+'<select class="field" data-cxop>'+Object.entries(names).map(([v,n])=>'<option value="'+v+'" '+(initial===v?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label>'+
+   '<label>'+T('Action name','Название действия')+'<input autocomplete="off" class="field" data-cxlabel maxlength="80" placeholder="'+T('Optional','Необязательно')+'"></label>'+
+   (kind==='desktop'?'<div data-cxselect class="cxWide h">'+btn('cx:pick',I('eye',14)+T('Pick in 4 seconds','Выбрать через 4 секунды'),'action')+'<small data-picked></small></div>':
+    '<label data-cxselect '+(cxNoSelector(initial)?'hidden':'')+'>'+T('CSS selector','CSS-селектор')+'<input autocomplete="off" class="field" data-cxselector maxlength="320" placeholder="#status"></label>'+
+    '<small data-cxcolumn class="cxWide" hidden>'+T('Select visible integer cells in one column, up to 5,000 matches. Only the result is returned.','Выберите видимые ячейки с целыми числами в одном столбце, до 5 000 совпадений. В сценарий попадёт только итог.')+'</small>')+
+   '<label data-cxtext hidden>'+T('Non-sensitive text','Обычный текст без секретов')+'<input autocomplete="off" class="field" data-cxinput maxlength="512"></label></div>'+
+   btn('cx:drop',I('trash',15),'',tip(T('Remove action','Убрать действие')))+'</div>'
+}
+function sessionFields(kind,input,check,rights,common){
+ const desktop=kind==='desktop'
+ const target=desktop?'<label>'+T('Application','Приложение')+'<div class="h"><select class="field" required id="cxApps" data-connect="app"></select>'+btn('cx:apps',I('refresh',16),'',tip(T('Refresh','Обновить')))+'</div></label>':input('url',T('Page address','Адрес страницы'),'https://…','maxlength="4096" required')
+ const write=check('write',desktop?T('Allow buttons, text input and window actions','Разрешить кнопки, ввод и управление окном'):T('Allow clicks, input and form submission','Разрешить нажатия, ввод и отправку форм'))
+ return common+target+write+rights+
+   (desktop?'<small class="cxWide" id="cxTip" role="status">'+T('Only one matching window may be open. It must have focus when the action runs. Higher privilege and password controls are excluded.','Откройте одно окно приложения. Перейдите в него перед выполнением. Повышенные права и поля пароля исключены.')+'</small>':
+   '<small class="cxWide">'+T('A fresh private browser opens for each step. Only the selected site is allowed. Use the sign-in action for passwords. Never save them as text.','Каждый шаг открывает новый приватный сеанс на указанном сайте. Для паролей используйте ручной вход. Не сохраняйте их в действиях ввода.')+'</small>')+
+   '<strong class="cxWide">'+T('Allowed actions','Разрешённые действия')+'</strong><div id="cxControls" class="cxWide">'+cxControl(kind,desktop?'wait':'open')+'</div>'+
+   btn('cx:more',I('plus',15)+T('Add action','Добавить действие'),'action')
+}
+function readSession(target){
+ target.controls=[]
+ for(const row of $('#cxControls').querySelectorAll('.cxRow')){
+    const op=row.querySelector('[data-cxop]').value
+    const action={op,label:row.querySelector('[data-cxlabel]').value.trim()||cxOps(target.kind)[op]+' '+(target.controls.length+1)}
+    if(!cxNoSelector(op)&&target.kind==='desktop'){
+       if(!row.dataset.ref)return toast(T('Pick the element in the selected window','Выберите элемент в указанном окне'))
+       const type={fill:50004,read:50020,click:50000}[op]
+       if(type&&+row.dataset.type!==type)return toast(T('This control does not support the action.','Этот элемент не поддерживает действие.'))
+       action.ref=row.dataset.ref
+    }else if(!cxNoSelector(op)){
+       const field=row.querySelector('[data-cxselector]')
+       action.selector=field.value.trim()
+       if(!action.selector){field.focus();toast(T('Select one element','Укажите один элемент'));return false}
+    }
+    if(op==='fill'){
+       action.input=row.querySelector('[data-cxinput]').value
+       if(!action.input){row.querySelector('[data-cxinput]').focus();return false}
+    }
+    if(!target.write&&!['open','wait','read','rows','sum','minimum','maximum','snapshot'].includes(op)){
+       toast(T('Allow interaction or remove write actions.','Разрешите взаимодействие или уберите действия ввода и нажатия.'));return false
+    }
+    target.controls.push(action)
+ }
+ if(!target.controls.length)toast(T('Add an action','Добавьте действие'))
+ return !!target.controls.length
+}
+function connectionFields(kind){
+ const input=(key,label,hint='',extra='',secret=false)=>'<label>'+esc(label)+'<input autocomplete="off" spellcheck="false" type="'+(secret?'password':'text')+'" data-connect="'+key+'" class="field" placeholder="'+esc(hint)+'" '+extra+'></label>'
+ const choice=(key,label,options)=>'<label>'+esc(label)+'<select class="field" data-connect="'+key+'">'+Object.entries(options).map(([v,n])=>'<option value="'+esc(v)+'">'+esc(n)+'</option>').join('')+'</select></label>'
+ const check=(key,label)=>'<label class="cxCheck"><input data-connect="'+key+'" type="checkbox" class="switch">'+esc(label)+'</label>'
+ const api=kind==='http',tg=kind==='telegram'
+ const common=input('label',T('Name','Название'),T('Only visible to you','Видно только вам'),'maxlength="100" required')
+ const rights=check('agent',T('Let MCP reference this connection by ID','Разрешить MCP ссылаться на подключение по ID'))
+ if(interactionKind(kind))return sessionFields(kind,input,check,rights,common)
+ const fields=input('fields',T('Allowed variable names','Разрешённые переменные'),T('Optional, e.g. load, ready','Необязательно, например load, ready'),'maxlength="320"')
+ return common+(tg?
+    input('chat','Chat ID','@channel','required maxlength="80"')+input('secret',T('Bot token','Токен бота'),'','required maxlength="2048"',true):
+    (api?choice('method',T('Method','Метод'),Object.fromEntries(['GET','HEAD','POST','PUT','PATCH','DELETE'].map(k=>[k,k]))):'')+
+    input('url',T('Address','Адрес'),'https://…','maxlength="4096" required')+
+    choice('auth',T('Authentication','Авторизация'),{none:T('None','Без авторизации'),bearer:'Bearer',key:'X-API-Key'})+
+    '<div id="cxSecret" hidden>'+input('secret',T('Access key','Ключ доступа'),'','maxlength="2048"',true)+'</div>'+
+    '<details class="cxWide"><summary>'+T('Custom header','Дополнительный заголовок')+'</summary><div class="cxFields">'+input('header',T('Header','Заголовок'),'X-…','maxlength="48"')+input('headerValue',T('Value','Значение'),'','maxlength="512"',true)+'</div></details>')+
+    fields+rights+'<small class="cxWide">'+T('Only integers and yes/no values can be inserted as {variable}. Leave blank to allow literal text only. If granted access, MCP sees these names, not values or the address.','Вместо {переменной} подставляются только числа или логические значения. Оставьте поле пустым, чтобы передавать только текст шаблона. При наличии доступа MCP видит имена переменных. Значения и адрес скрыты.')+'</small>'
+}
+function connectionPanel(){
+ const names=connectionKinds(),k=connectionForm,st=connectionStatus
+ const labels={saved:T('Saved','Сохранено'),busy:T('Wait for the current run to finish','Дождитесь завершения сценария'),testing:T('Waiting for response…','Ожидание ответа…'),invalid:T('Check the name, address, permissions and required fields. Names must be unique.','Проверьте название, адрес, права и обязательные поля. Названия должны быть уникальны.')}
+ const status=st?'<div role="status" class="cxStatus">'+esc(labels[st]||(st.startsWith('ok:')?T('Delivered','Доставлено'):T('Error','Ошибка'))+' · '+st.split(':').at(-1))+'</div>':''
+ const card=connectionList.map(x=>{
+    const action=(op,title,on=false,disable=false)=>btn('cx:'+op+':'+x.id,title,'action', (disable?' disabled':'')+(on?' aria-pressed="true"':''))
+    return '<div class="cxItem">'+option(({telegram:'telegram',browser:'webStep',desktop:'appWindow',webhook:'bell'})[x.kind]||'lan',x.label,[names[x.kind],interactionKind(x.kind)?(x.method==='interactive'?T('Interactive','Управление'):T('Read only','Чтение'))+' · '+x.controls.length:x.method,x.host].filter(Boolean).join(' · '))+
+    '<div class="h cxTools">'+action('enabled',x.enabled?T('Enabled','Включено'):T('Disabled','Выключено'),x.enabled)+
+    action('agent','MCP '+(x.agent?'✓':'−'),x.agent)+
+    (canRecord(x)?action('record',T('● Record','● Записать')):'')+
+    (!interactionKind(x.kind)&&(x.kind!=='http'||['GET','HEAD'].includes(x.method))?action('test',T('Send test','Проверить'),false,!x.enabled||st==='testing'):'')+
+    action('remove',I('trash',15)+T('Remove','Удалить'))+'</div></div>'
+ }).join('')
+ const intro=option('shield',T('On this computer','На этом компьютере'),T('Windows protects addresses and keys for this account. Workflows reference an ID. MCP is off for each new connection.','Адреса и ключи защищены Windows для этой учётной записи. Сценарий хранит ID. По умолчанию доступ MCP выключен.'),connectionReturn?btn('cx:back',I('back',15)+T('Board','На доску'),'action'):'')
+ const add='<div class="cxTools h">'+Object.entries(names).map(([id,label])=>btn('cx:new:'+id,I('plus',14)+label,'action',k===id?'aria-pressed="true"':'')).join('')+'</div>'
+ const form=k?'<div id="cxForm"><div class="cxFields">'+connectionFields(k)+'</div><div class="h cxTools">'+btn('cx:cancel',T('Cancel','Отмена'),'action')+btn('cx:save',T('Review and save','Проверить и сохранить'),'action accent')+'</div></div>':''
+ return optionGroup(connectionTitle(),intro+status+'<div id="tapeArea">'+tapePanel()+'</div>'+add+form)+(card?optionGroup(T('Saved connections','Сохранённые подключения'),card):'')
+}
+function connectionClick(op,id,event){
+ if(op==='record'&&tapeState)return toast(T('Finish or discard the current recording.','Завершите или сбросьте текущую запись.'))
+ if(op==='pick')return pickTarget(event)
+ if(cxPicking){if(op==='cancel'){post('connections',{op:'cancelPick'});cxPicking=false;clearInterval(cxCounter)}else return}
+ if(op==='apps')return post('connections',{op:'apps'})
+ if(op==='more'){
+   const target=$('#cxControls')
+   if(target.childElementCount>=48)return
+   target.insertAdjacentHTML('beforeend',cxControl(connectionForm));target.lastElementChild.querySelector('select').focus()
+   return
+ }
+ if(op==='drop'){event.target.closest('.cxRow')?.remove();return}
+ const x=connectionList.find(t=>t.id===id)
+ if(op==='back'){connectionReturn=false;connectionForm='';return focusStudio({returnToStep:true})}
+ if(op==='new'||op==='cancel'){connectionForm=op==='new'?id:'';connectionStatus='';repaint(true);if(connectionForm==='desktop')post('connections',{op:'apps'});return}
+ if(op==='save'){
+   const target={kind:connectionForm}
+   for(const el of $('#cxForm').querySelectorAll('[data-connect]')){
+     if(el.closest('[hidden]'))continue
+     if(!el.reportValidity())return
+     const key=el.dataset.connect
+     target[key]=el.type==='checkbox'?el.checked:el.type==='password'?el.value:el.value.trim()
+   }
+   if(target.fields){
+     const names=target.fields.split(',').map(n=>n.trim())
+     if(new Set(names).size!==names.length||names.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(n))){
+       const field=$('#cxForm [data-connect="fields"]')
+       field.setCustomValidity(T('Use unique comma-separated names up to 24 characters. Start with a Latin letter, then letters, digits or _.','Перечислите уникальные имена через запятую, до 24 знаков. Первой должна быть латинская буква, далее допустимы латинские буквы, цифры и _.'))
+       field.reportValidity();field.oninput=()=>field.setCustomValidity('')
+       return
+     }
+     target.fields=names.join(',')
+   }
+   if(interactionKind(target.kind)&&!readSession(target))return
+   return post('connections',{op:'add',target})
+ }
+ if(x)post('connections',{op,id,on:!x[op]})
+}
+function connectionUpdate(j){
+ connectionList=j.connectionTargets;connectionStatus=j.connectionStatus||''
+ if(connectionStatus==='saved')connectionForm=''
+ if(s.page===4&&category===8){
+   if($('#cxForm')&&connectionForm&&connectionStatus!=='saved'){
+     if(connectionStatus==='invalid')toast(T('Check the fields, unique name and HTTPS address.','Проверьте поля, уникальность имени и адрес HTTPS.'))
+     return
+   }
+   repaint(true)
+ }
+}
 function settings(){
  const sections=[
    ['settings',T('General','Общие')],['resources',tr('Resources')],['wsl','WSL'],
-   ['appWindow',T('Taskbar','Панель задач')],['panel',T('Tiles','Панельки')],['fork','MCP'],['moon',T('Sleep and display','Сон и экран')],['shield',permissionsTitle()]
+   ['appWindow',T('Taskbar','Панель задач')],['panel',T('Tiles','Панельки')],['fork','MCP'],['moon',T('Sleep and display','Сон и экран')],['shield',permissionsTitle()],['lan',connectionTitle()]
  ]
  const nav=sections.map(([key,name],i)=>btn('category:'+i,I(key,16)+esc(name),'',category===i?'aria-current="page"':'')).join('')
  const group=(body,title=sections[category][1])=>optionGroup(title,body)
@@ -6423,6 +6749,7 @@ function settings(){
      optionSwitch('list','Compact previews',T('Use less space for the summary','Уменьшить размер сводки'),'layout.compact',layout.compact)+
      optionList('time','Hover delay','','layout.hover',[150,300,500,800].map(v=>v+T(' ms',' мс')),layout.hover??0),T('Previews','Сводки при наведении'))
  }
+ if(category===8)content=connectionPanel()
  if(category===7)content=permissionsPanel()
  if(category===6)content=awakeSettings()
  if(category===5)content=agentPanel()
@@ -6825,7 +7152,8 @@ function refreshProcesses(list,scrollOnly=false){
 function repaint(force=false){
  if(s.page===1)processesPending=!!$('#overlay')?.children.length
  if(!$('#main')||$('#overlay').children.length||drag||routeWire)return
- if(!force&&$('#studioMount')&&s.page===3&&s.auto===6){studioMount();return}
+ if(!force&&s.page===4&&category===8)return
+  if(!force&&$('#studioMount')&&s.page===3&&s.auto===6){studioMount();return}
  if(!force&&s.page===2&&[4,11].includes(s.sub)&&$('.wbPage')&&machines[s.d]?.running===!!($('#wbFiles')||$('#termBox')))return
  const main=$('#main'),before=main.scrollTop,list=$('.list'),scroll=list?.scrollTop||0
  if(s.page===1&&list&&!force&&refreshProcesses(list))return
@@ -6921,6 +7249,12 @@ function configure(c){
  if($('.status')&&!$('.status').matches(':hover')){$('.status').innerHTML=footer();localize($('.status'))}
 }
 window.chrome.webview.addEventListener('message',({data:j})=>{
+ if(j.recording){refreshRecording(j.recording);return}
+ if(j.localApps){cxPickApps(j.localApps);return}
+ if(j.pickResult){cxPickPrompt(j.pickResult);return}
+ if(j.connectionTargets){connectionUpdate(j);return}
+ if(j.forecast){studio?.acceptForecast(j.forecast);return}
+ if('canRestore' in j)canRestore=!!j.canRestore
  if(j.studio){studioState=j.studio;studioLoading=false}
  if(j.studio&&!j.config)studioMount()
  if(j.equipment){
@@ -7016,6 +7350,11 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  }
  if(j.information)dialog('WSL Pulse','<div class="modalText" style="user-select:text;overflow-wrap:anywhere">'+esc(j.information)+'</div>')
  if(j.targetCheck){showTargetCheck(j.targetCheck);return}
+ if(j.expiredPrompt&&j.expiredPrompt===awaiting){
+   awaiting=0;close()
+   if(studio?.pending())studio.answer(false)
+   toast(T('Confirmation expired. Review the operation again.','Время подтверждения истекло. Откройте проверку ещё раз.'))
+ }
  if(j.prompt){
     close()
     awaiting=j.serial
@@ -7031,7 +7370,7 @@ window.chrome.webview.addEventListener('message',({data:j})=>{
  if(j.sources){sources=j.sources;if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
  if(j.catalog){catalog=j.catalog;if($('#sqname')&&editSeq?.kind==='app'){readFlow();editFlow()}if($('#choices'))choices();if(s.page===6)refreshApps()}
  if('windows' in j){serviceIcons=j.serviceIcons||{};winServices=j.windows;if($('#sqname')&&editSeq?.kind==='service'){readFlow();editFlow()}if(picker?.win)choices();if(s.page===5&&!scope)refreshRows();if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
- if('studioResult' in j&&studio?.pending())studio.answer(j.studioResult)
+ if('studioResult' in j&&studio?.pending())studio.answer(j.studioResult,j.studioError)
  else if(studio&&$('#studioMount')&&(j.catalog||j.sources||'windows' in j||j.config||j.linux))studio.refresh()
  if(j.page>=0){if(initialized)close();if(j.page===3&&!j.startupPage&&s.page!==3){s.auto=6;ax.inline=false}openPage(j.page)}
  if(j.init||j.page>=0){initialized=true;render()}
@@ -7384,16 +7723,16 @@ function triggerHost(){
  return recipe.t===2?['',...names]:names
 }
 let suggestedBoard=null
-function suggestBoard(name,t,graph,extra={},idx=-1){
- suggestedBoard={idx,value:rule(name,t,t===3?2:0,2,{v:1,windows:true,machine:'',unit:'',graph,on:false,d:machines.length,...extra})}
+function suggestBoard(name,t,graph,extra={},idx=-1,proposal=undefined){
+ suggestedBoard={idx,proposal,value:rule(name,t,t===3?2:0,2,{v:1,windows:true,machine:'',unit:'',graph,on:false,d:machines.length,...extra})}
  close()
  if(recipeUndo.length)return dialog(T('Replace draft?','Заменить черновик?'),esc(recipe.name),btn('close','Cancel','action')+btn('useBoard',tr('Confirm'),'action accent'))
  return takeBoard()
 }
 function takeBoard(){
  if(!suggestedBoard)return
- const {idx,value}=suggestedBoard;suggestedBoard=null
- if(studioEnabled())return focusStudio({index:idx,value})
+ const {idx,value,proposal}=suggestedBoard;suggestedBoard=null
+ if(studioEnabled())return focusStudio({index:idx,value,proposal})
  close();s.page=3;s.auto=5;openRecipe();recipe=value;recipeIndex=idx
  if(!winServices)post('listWindows')
  render()
@@ -7705,7 +8044,8 @@ function handle(a,e){
    const d=awakeEdit(i);d.h=Math.floor(+j/60);d.m=+j%60;repaint(true);return
  }
  if(k==='motion'){s.motion=i;save();repaint(true);return}
- if(k==='category'){category=i;sendView();if(i===7)post('permissions',{op:'refresh'});if(i===6)post('awake',{op:'read'});if(i===5)agentAction('agentRead');$('#main').scrollTop=0;repaint(true);return}
+ if(k==='cx')return connectionClick(v,j,e)
+ if(k==='category'){category=i;sendView();if(i===8)post('connections',{op:'read'});else{connectionForm='';connectionReturn=false}if(i===7)post('permissions',{op:'refresh'});if(i===6)post('awake',{op:'read'});if(i===5)agentAction('agentRead');$('#main').scrollTop=0;repaint(true);return}
  if(k==='page'&&(i===5||i===6))return navigateTable(i)
  if(k==='config')return goStartup(i)
  if(k==='saveApp'){
@@ -7912,6 +8252,20 @@ R.addEventListener('input',e=>{
 
 R.addEventListener('change',e=>{
  const f=e.target,k=f.dataset.field
+ if(f.id==='cxApps'){clearPicks();return}
+ if(f.hasAttribute('data-cxop')){
+    const row=f.closest('.cxRow')
+    row.querySelector('[data-cxselect]').hidden=cxNoSelector(f.value)
+    row.querySelector('[data-cxtext]').hidden=f.value!=='fill'
+    const hint=row.querySelector('[data-cxcolumn]')
+    if(hint){
+      const column=['sum','minimum','maximum'].includes(f.value)
+      hint.hidden=!column
+      row.querySelector('[data-cxselector]').placeholder=column?'#report tbody td:nth-child(2)':f.value==='rows'?'#report':'#status'
+    }
+    return
+ }
+ if(f.dataset.connect==='auth'){$('#cxSecret').hidden=f.value==='none';$('#cxSecret input').required=f.value!=='none';return}
  if(f.closest('#processEvents'))return
  if(k==='wbOS'){s.d=+f.value;return render()}
  if(k==='runHistory'){ax.replay=+f.value;return replayOpen(-1)}

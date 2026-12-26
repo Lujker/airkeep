@@ -14,6 +14,11 @@
 !/src/dashboard.html
 !/src/studio.js
 !/tests/studio.js
+!/tests/automation.js
+!/tests/compatibility.js
+!/tests/parity.js
+!/tests/transport.js
+!/tests/interactive.js
 !/tools/deps.ps1
 !/tests/dashboard.js
 !/tests/stop.js
@@ -32,6 +37,7 @@
 !/tools/
 !/tools/icon.ps1
 !/tools/package.ps1
+!/tools/qa.ps1
 !/tests/installer.ps1
 !/packaging/
 !/packaging/pulse.iss

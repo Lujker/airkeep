@@ -21,14 +21,26 @@ cl %FLAGS% /Ibuild src\broker.cpp /Fo:build\broker.obj /Fe:build\WslPulseService
 if not exist build\fixtures mkdir build\fixtures
 cl %FLAGS% /Ibuild tests\broker.cpp /Fo:build\broker-test.obj /Fe:build\fixtures\WslPulse.exe /link advapi32.lib bcrypt.lib user32.lib ole32.lib powrprof.lib wtsapi32.lib iphlpapi.lib pdh.lib psapi.lib || exit /b 1
 build\fixtures\WslPulse.exe || exit /b 1
+cl %FLAGS% /c src\transport.cpp /Fo:build\transport.obj || exit /b 1
 rc /nologo /fo build\app.res src\app.rc || exit /b 1
 set "FLAGS=%FLAGS% /bigobj /Ibuild /I%WV%\include"
-set "LIBS=user32.lib gdi32.lib shell32.lib iphlpapi.lib advapi32.lib ntdll.lib ole32.lib uuid.lib gdiplus.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib pdh.lib dwmapi.lib comdlg32.lib"
+cl %FLAGS% /c src\interactive.cpp /Fo:build\interactive.obj || exit /b 1
+cl %FLAGS% /c src\desktop_actions.cpp /Fo:build\desktop-actions.obj || exit /b 1
+set "LIBS=build\desktop-actions.obj build\interactive.obj build\transport.obj user32.lib gdi32.lib shell32.lib iphlpapi.lib advapi32.lib ntdll.lib ole32.lib uuid.lib gdiplus.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib pdh.lib dwmapi.lib comdlg32.lib"
 cl %FLAGS% src\pulse.cpp build\app.res /Fo:build\pulse.obj /Fe:build\WslPulse.exe /link /SUBSYSTEM:WINDOWS %LIBS% || exit /b 1
 cl %FLAGS% tests\widget.cpp build\app.res /Fo:build\widget.obj /Fe:build\widget.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
 build\widget.exe || exit /b 1
 build\widget.exe --cache-smoke || exit /b 1
 echo Built build\WslPulse.exe
+if /I "%~1"=="qa" goto qa
 if /I not "%~1"=="live" exit /b 0
 cl %FLAGS% tests\live.cpp /Fo:build\live.obj /Fe:build\live.exe /link iphlpapi.lib ntdll.lib || exit /b 1
 build\live.exe || exit /b 1
+exit /b 0
+:qa
+rem Dedicated test translation units supply foreground and sign-in fixtures.
+rem Never link those hooks into the monitor or package the fixture binaries.
+cl %FLAGS% tests\interactive.cpp /Fo:build\view-test.obj /Fe:build\view-test.exe /link /SUBSYSTEM:CONSOLE build\transport.obj user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib dwmapi.lib || exit /b 1
+cl %FLAGS% tests\desktop.cpp /Fo:build\desktop-test.obj /Fe:build\ui-test.exe /link /SUBSYSTEM:CONSOLE gdi32.lib user32.lib shell32.lib advapi32.lib ole32.lib uuid.lib dwmapi.lib || exit /b 1
+echo Built isolated test binaries. See docs\guides\testing.md
+exit /b 0

@@ -13,8 +13,8 @@ assert.equal(child.status,0,child.stderr)
 const res=child.stdout.trim().split('\n').map(line=>JSON.parse(line))
 assert.deepEqual(res.map(j=>j.id),[1,2,3,4,5])
 assert.equal(res[0].result.protocolVersion,'2025-11-25')
-assert.equal(res[1].result.tools.length,8)
-assert.equal(res[1].result.tools.at(-4).name,'pulse_propose_workflow')
+assert.equal(res[1].result.tools.length,9)
+assert.equal(res[1].result.tools.at(-5).name,'pulse_propose_workflow')
 const summary=JSON.parse(res[2].result.content[0].text)
 assert.ok(summary.revision&&summary.profiles.length===6)
 assert.deepEqual(summary.profiles.map(p=>p.preset),['Original','Work','Development','Gaming','Eco','Night'])
@@ -50,6 +50,36 @@ const attempt=(arg,name='pulse_propose_workflow')=>{
 }
 assert.equal(JSON.parse(attempt(advanced).content[0].text).queued,true)
 assert.equal(summary.canvas.manualTrigger,7)
+assert.equal(summary.capabilities.directExecution,false)
+assert.equal(summary.capabilities.requestActions,false)
+assert.deepEqual(summary.capabilities.triggers,['login','daily','service','memory','app','resume','wsl','manual'])
+const sources=[
+ {trigger:'login',beforeQueue:true},{trigger:'daily',time:'10:15'},{trigger:'service',triggerService:'DemoService'},
+ {trigger:'memory',threshold:80},{trigger:'app',triggerApp:'Demo.exe'},{trigger:'resume'},
+ {trigger:'wsl',triggerMachine:'PrivateDemoWSL'},{trigger:'manual'}
+]
+for(const [i,data] of sources.entries()){
+ const response=attempt({...advanced,...data},'pulse_check_workflow')
+ assert.ok(!response.isError,'Source '+i+' failed')
+ const report=JSON.parse(response.content[0].text)
+ assert.equal(report.trigger,i)
+ assert.equal(report.source,i===6?'wsl':'windows')
+ assert.equal(report.forecast.executed,false)
+ if(!i)assert.equal(report.beforeQueue,true)
+ assert.ok(!response.content[0].text.includes('PrivateDemoWSL'))
+}
+assert.equal(JSON.parse(attempt({...advanced,trigger:'service',triggerMachine:'Demo',triggerService:'system/demo.service'},'pulse_check_workflow').content[0].text).source,'wsl')
+for(const data of [{trigger:'service'},{trigger:'wsl'},{trigger:'wsl',triggerMachine:'docker-desktop'},
+ {trigger:'manual',triggerMachine:'Demo'},{trigger:'daily',time:'24:01'},{trigger:'resume',beforeQueue:true}]){
+ assert.equal(attempt({...advanced,...data},'pulse_check_workflow').isError,true)
+}
+assert.deepEqual(summary.capabilities.connections,[])
+assert.deepEqual(Object.keys(summary.capabilities.contract).sort(),[...summary.capabilities.kinds].sort())
+assert.equal(summary.capabilities.contract.browser.executor,'webview2')
+assert.equal(summary.capabilities.contract.desktop.executor,'uia')
+assert.equal(summary.capabilities.contract.compare.output,'boolean')
+assert.equal(attempt({...advanced,steps:advanced.steps.map(s=>({...s,hidden:'secret'}))}).isError,true)
+assert.equal(attempt({...advanced,steps:advanced.steps.map(s=>({...s,payload:'not a channel'}))}).isError,true)
 assert.equal(summary.canvas.contextStartsWorkflow,false)
 const manual={...advanced,trigger:'manual',folders:['AI','Services'],canvasHost:'Demo'}
 assert.equal(JSON.parse(attempt(manual).content[0].text).queued,true)
@@ -57,6 +87,13 @@ assert.equal(attempt({...manual,folders:['a/b']}).isError,true)
 const wrap=steps=>[{kind:'sub',name:'Group',okTo:-1,parts:[{name:'Private name',startAt:0,steps}]}]
 const nested={...manual,steps:wrap(wrap(manual.steps))}
 const checked=JSON.parse(attempt(nested,'pulse_check_workflow').content[0].text)
+assert.equal(checked.forecast.executed,false)
+assert(checked.forecast.trace.some(([loc,code])=>loc==='1/1/3'&&code==='no'))
+const forecast=sample=>JSON.parse(attempt({...manual,sample},'pulse_check_workflow').content[0].text).forecast
+assert.deepEqual(forecast({cpu:76}).trace.map(x=>x[1]),['ok','ok','yes','assumed'])
+assert.deepEqual(forecast({cpu:12}).trace.map(x=>x[1]),['ok','ok','no','ok'])
+assert.equal(forecast({outcome:'timeout',target:0}).ok,false)
+assert.equal(forecast({outcome:'cancel',target:1}).cancelled,true)
 assert.equal(checked.valid,true);assert.equal(checked.queued,false)
 assert.equal(checked.steps[0].parts[0].steps[0].parts[0].steps.length,5)
 assert.ok(!JSON.stringify(checked).includes('Private name'))

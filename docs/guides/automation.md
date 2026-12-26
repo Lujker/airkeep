@@ -13,9 +13,25 @@
 3. Choose **Simulate** to check the route without running commands or sending messages. **Apply** saves board changes. **Revert** discards pending edits. Apply changes before quitting Pulse. Changes to system settings may require separate confirmation.
 4. Choose **Run** on the saved manual workflow for a real execution. Look for its result in **Activity log**.
 
-The library contains 44 block types. Use **Simulation only** for HTTP, Docker, file operations and complex AND/OR joins. Existing workflows retain their original format.
+The preview has 48 library entries. **HTTP**, **Notification channel**, **Browser** and **Windows app** use [locally approved connections](connections.md). Unconfigured steps cannot run. Docker and file-operation mockups, simultaneous start links and complex AND/OR joins still require **Simulation only**. Existing rules retain their original format until edited.
 
 Ctrl-click or Shift-drag to select several blocks. Ctrl+G groups steps on the same level. Ctrl+Shift+G dissolves an ordinary group. Ctrl+D duplicates, Delete removes, Ctrl+Z undoes and Ctrl+Y redoes.
+
+## Navigate a large board
+
+Use **Events** to see early Windows services, boot tasks, sign-in order, distribution policies and independent triggers. Each row focuses its card. The map shows where the camera is. **F** focuses a selection and **Esc** returns. Toggle reference lines to reduce clutter. Arrange one level at a time and use Ctrl+Z to undo the arrangement.
+
+A distribution can be a visual home for a manual workflow. Moving the card or choosing a context leaves its trigger unchanged. Choose the trigger explicitly to switch to automatic execution. Check the warning before applying. A manually stopped guest stays on hold until you resume it.
+
+## Edit, test and restore
+
+1. In a workflow, use **Actions and conditions** or the library to insert a **Subgraph**. **From a saved workflow** inserts a private copy of its actions. The copy gets new step IDs. The destination workflow controls when they run, even if the source was disabled.
+2. Select **Edit on canvas** to change a branch. **Keep edits** returns to the parent draft. **Discard edits** drops just this visit. Only the outer **Apply** writes the plan. Each graph has up to 20 steps and nesting is limited to four levels.
+3. For two to four independent checks, use **Parallel branches**. **Repeat** supports up to ten passes. These branches accept checks, waits, local messages and log entries. Use a subgraph for application launches or connected actions.
+4. **Test route** takes sample CPU, memory, free memory and network state. Inject failure, timeout or cancellation at a step. This checks possible paths without starting a guest, opening an application or sending a request. Timing and sample results are estimates. A live manual run can pause before a step, including steps in a subgraph. Parallel branches and repeats run as one step for breakpoints.
+5. Read the last run to inspect timing, skips and the path taken. Replaying a trace performs no actions. After saving, the curved arrow by **Revert** can restore the previous saved board when there are no pending edits. Pulse checks the revision and the identity of each changed distribution first. A conflict leaves the current configuration intact.
+
+A restore changes saved configuration. It cannot undo an action that has already run, recall a message or recreate a removed connection. Windows startup settings and the privileged service remain separate. The restore point belongs to the current Windows user.
 
 ## Sign-in order
 

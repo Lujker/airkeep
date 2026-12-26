@@ -1,7 +1,8 @@
-// Local, opt-in JSON-RPC endpoint. The only write operation queues a draft for review.
+// Local, opt-in JSON-RPC. Proposed edits and run requests stay inert until reviewed.
 namespace agent {
 using center::require;
 constexpr auto accessKey=L"AgentAccess.v1",boxKey=L"AgentDraft.v1",lastKey=L"AgentLast.v1";
+constexpr auto runKey=L"AgentRequests.v1",logKey=L"AgentAudit.v1";
 int accessLevel(){
     if(IsUserAnAdmin())return 0;
     auto v=setting(accessKey,0);
@@ -16,7 +17,89 @@ struct Guard {
     }
     ~Guard(){ReleaseMutex(mutex.value);}
 };
-string stamp(){return modes::token("v",J::array({utf(stored(modes::storage)),utf(stored(ruleKey)),utf(stored(flow::seqKey))}));}
+bool canRequest(){return accessLevel()==2&&setting(runKey,0)==1;}
+string stamp(){return modes::token("v",J::array({utf(stored(modes::storage)),utf(stored(ruleKey)),utf(stored(flow::seqKey)),utf(stored(L"CanvasStudio.v1")),connections::catalog(true)}));}
+void audit(const string& id,const string& status){
+    auto historyRows=load(logKey,J::array());
+    if(!historyRows.is_array()||historyRows.size()>64)historyRows=J::array();
+    if(historyRows.size()==64)historyRows.erase(historyRows.begin());
+    historyRows.push_back({{"id",modes::token("a",id)},{"status",status}});
+    storeText(logKey,dump(historyRows));
+}
+bool replay(const string& id){
+    auto auditLog=load(logKey,J::array());
+    auto token=modes::token("a",id);
+    return !auditLog.is_array()||std::any_of(auditLog.begin(),auditLog.end(),[&](auto& x){return x.is_object()&&x.value("id","")==token;});
+}
+J workflowTriggers(){
+    // Same order as dashboard::eventMatches and the Studio trigger picker.
+    return J::array({"login","daily","service","memory","app","resume","wsl","manual"});
+}
+void bindEvent(J& flowRule,const J& args){
+    if(!args.contains("trigger")){
+        for(auto keyName:{"time","threshold","triggerMachine","triggerService","triggerApp"})require(!args.contains(keyName));
+    }else{
+        const auto names=workflowTriggers();
+        const auto pos=std::find(names.begin(),names.end(),args.at("trigger"));
+        require(pos!=names.end());
+        const int event=static_cast<int>(pos-names.begin());
+        for(auto item:{std::pair{"time",1},{"threshold",3},{"triggerApp",4},{"triggerService",2}})
+            require(args.contains(item.first)==(event==item.second));
+        require(!args.contains("triggerMachine")||event==2||event==6);
+        const auto machine=args.value("triggerMachine",""),unit=args.value("triggerService",""),exe=args.value("triggerApp","");
+        require((machine.empty()?event!=6:bootName(wide(machine)))&&
+            (event!=2||(flow::textOK(unit)&&!unit.empty()))&&(event!=4||(flow::textOK(exe)&&!exe.empty())));
+        flowRule.update(J{{"t",event},{"windows",machine.empty()},{"machine",machine},{"unit",unit},
+            {"triggerApp",exe},{"time",args.value("time","09:00")},{"limit",args.value("threshold",85)},{"c",event==3?2:0}});
+        if(event!=0)flowRule.erase("beforeQueue");
+    }
+    if(args.contains("beforeQueue")){
+        require(flowRule.at("t")==0&&args.at("beforeQueue").is_boolean());
+        flowRule["beforeQueue"]=args.at("beforeQueue");
+    }
+}
+J nodeKinds(){
+    return J::array({"note","wait","distro","unit","service","probe","compare","logic","branch","log","sub","repeat","parallel","http","channel","browser","desktop"});
+}
+J graphContract(){
+    // Fields describe the public contract only. Private arguments never enter
+    // the catalog, including when a locally-created step cannot be proposed.
+    J result=J::object();
+    for(auto& k:nodeKinds()){
+        string kind=k,executor="pulse",output="none";
+        J inputs=J::array();
+        if(kind=="probe")output="integer|boolean";
+        if(kind=="compare"){inputs=J::array({"integer"});output="boolean";}
+        if(kind=="logic"){inputs=J::array({"boolean","boolean?"});output="boolean";}
+        if(kind=="branch")inputs=J::array({"boolean"});
+        if(kind=="distro"||kind=="unit")executor="wsl";
+        if(kind=="service")executor="windows";
+        if(connections::handles(kind)){
+            executor=kind=="desktop"?"uia":kind=="browser"?"webview2":"winhttp";
+            if(kind!="channel")output="integer";
+        }
+        result[kind]={{"executor",executor},{"inputs",inputs},{"output",output},
+            {"needsConnection",connections::handles(kind)},{"group",flow::graphOps::group(kind)},
+            {"ports",kind=="branch"?"true/false":"success/error"}};
+    }
+    return result;
+}
+void checkTargets(const J& graph);
+string supported(const J& r){
+    if(!r.contains("graph"))return r.value("windows",false)&&r.at("a")==2&&r.at("next")==-1?"ok":"unsupported";
+    if(!flow::validChain(r))return "invalid_or_unsupported";
+    try{checkTargets(r);}catch(...){return "connection_denied";}
+    return "ok";
+}
+J capabilities(){
+    return {{"schema",3},{"kinds",nodeKinds()},{"contract",graphContract()},
+        {"editOperations",J::array({"insert","replace","remove","move","set"})},
+        {"outcomes",J::array({"ok","yes","no","assumed","disabled","profile","paused","missing","failed","invalid","timeout","cancelled","blocked"})},
+        {"preserveOnly",J::array({"app","script","builtin"})},
+        {"limits",{{"steps",20},{"depth",4},{"edits",32}}},{"ports",J::array({"okTo","failTo"})},
+        {"triggers",workflowTriggers()},
+        {"connections",connections::catalog(true)},{"requestActions",canRequest()},{"directExecution",false},{"localReview",true}};
+}
 J description(){
     auto cfg=modes::defaults();auto list=load(ruleKey,J::array());
     J result={{"revision",stamp()},{"profileIndex",cfg["active"]},{"profiles",J::array()},{"rules",J::array()},
@@ -32,14 +115,24 @@ J description(){
     }
     if(list.is_array())for(size_t i=0;i<list.size();++i){
         auto& r=list[i];if(!validRule(r))continue;
-        bool editable=!r.contains("graph")&&r.value("windows",false)&&r["a"]==2&&r["next"]==-1;
+        auto support=accessLevel()==2?supported(r):"summary_only";
+        bool editable=support=="ok";
         result["rules"].push_back({{"index",i},{"trigger",r.at("t")},{"action",r.at("a")},{"enabled",r.at("on")},
-            {"workflow",r.contains("graph")},{"editable",editable},{"route",flow::routeKey(r)},
+            {"workflow",r.contains("graph")},{"editable",editable},{"support",support},{"route",flow::routeKey(r)},
             {"folderDepth",r.contains("folders")?r.at("folders").size():0},
             {"context",r.contains("canvasHost")?(r.at("canvasHost")==""?"windows":"wsl"):
                        (r.value("windows",false)?"windows":"wsl")}});
     }
     result["canvas"]={{"schema",2},{"maxGraphDepth",4},{"maxNodes",20},{"maxLoops",10},{"maxParallel",4},{"maxFolderDepth",4},{"manualTrigger",7},{"contextStartsWorkflow",false}};
+    if(accessLevel()==2){
+        result["capabilities"]=capabilities();
+        auto auditLog=load(logKey,J::array());
+        if(auditLog.is_array()&&!auditLog.empty()&&auditLog.back().is_object()){
+            const auto code=auditLog.back().value("status","");
+            if(flow::graphOps::oneOf(code,{"pending","dismissed","revoked","ran","cancelled","restored","applied"}))
+                result["lastReview"]=code;
+        }
+    }
     auto queueConfig=load(flow::seqKey,J::array());
     if(library::validSequence(queueConfig))for(auto& x:queueConfig)
         result["queue"].push_back({{"kind",x.at("kind")},{"on",x.at("on")},{"delay",x.at("delay")},{"gate",x.at("gate")}});
@@ -67,35 +160,55 @@ J tools(int level){
         p["gate"]=text;p["delay"]=number;p["limit"]=number;p["timeout"]=number;
         add("pulse_propose_component","Draft a wait or notification for the workflow editor. Optional gate ready/time/net/cpu/ram/port, limit, delay and timeout in seconds. Requires review.",p,J::array({"revision","requestId","name","kind"}));
         auto wf=common;
-        wf["trigger"]={{"type","string"},{"enum",J::array({"login","daily","memory","resume","app","manual"})}};
+        wf["trigger"]={{"type","string"},{"enum",workflowTriggers()}};
+        wf["triggerMachine"]=text;wf["triggerService"]=text;wf["beforeQueue"]=flag;
         wf["folders"]={{"type","array"},{"maxItems",4},{"items",{{"type","string"},{"maxLength",48}}},
                        {"description","Visual group path inside the host. Does not change the trigger."}};
         wf["canvasHost"]={{"type","string"},{"description","Visual WSL context only. Empty for Windows."}};
         wf["time"]=text;wf["threshold"]=number;wf["triggerApp"]=text;wf["startAt"]=number;
-        J node={{"kind",{{"type","string"},{"enum",J::array({"note","wait","distro","unit","service","probe","compare","logic","branch","log","sub","repeat","parallel"})}}},
+        J node={{"kind",{{"type","string"},{"enum",nodeKinds()}}},
             {"name",text},{"machine",text},{"gate",{{"type","string"},{"enum",J::array({"time","ready","net","cpu","ram","port"})}}},
             {"limit",number},{"delay",number},{"timeout",number},{"okTo",number},{"failTo",number}};
         for(auto keyName:{"sensor","subject","arg","arg2","op","out"})node[keyName]=text;
         node["sensor"]["enum"]=J::array({"number","bool","cpu","memory","free","vm","disk","battery","ac","hour","online","tcp","serviceUp","appUp","distroUp","unitUp","wslFree","uptime"});
         node["value"]={{"type",J::array({"integer","boolean"})}};node["format"]=flag;
+        for(auto f:{"connection","payload","method","pointer","severity"})node[f]=text;
+        node["channels"]={{"type","array"},{"items",text},{"maxItems",3}};
+        node["actions"]={{"type","array"},{"items",text},{"minItems",1},{"maxItems",20}};
+        node["expect"]=number;node["retries"]=number;
         node["loops"]=number;node["interval"]=number;
         J partSchema={{"type","object"},{"properties",{{"name",text},{"startAt",number},{"steps",{{"type","array"},{"items",{{"type","object"}}},{"minItems",1},{"maxItems",20}}}}},
             {"required",J::array({"name","startAt","steps"})},{"additionalProperties",false}};
         node["parts"]={{"type","array"},{"items",{{"oneOf",J::array({number,partSchema})}}},{"minItems",1},{"maxItems",4}};
         wf["steps"]={{"type","array"},{"minItems",1},{"maxItems",20},{"items",{{"type","object"},
             {"properties",node},{"required",J::array({"name","kind","okTo"})},{"additionalProperties",false}}}};
-        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
+        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp, wsl triggerMachine, service triggerService and optional triggerMachine for WSL. Login accepts beforeQueue. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
         add("pulse_inspect_workflow","Analyze a saved workflow by zero-based rule index. Returns structure without paths, names, message text or arguments.",{{"revision",text},{"index",number}},J::array({"revision","index"}));
+        wf["sample"]={{"type","object"},{"description","Simulation only. Optional cpu, memory percentages, freeMiB, online (boolean), outcome ok/fail/timeout/cancel and zero-based target."}};
         add("pulse_check_workflow","Check a proposed workflow without saving or executing. Same input as pulse_propose_workflow. Returns redacted topology and typed outputs.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
         J change={{"index",number},{"branch",number}};
         J edit={{"revision",text},{"requestId",text},{"index",number},{"copyAs",text},
             {"folders",wf.at("folders")},{"canvasHost",text},{"beforeQueue",flag},
-            {"trigger",{{"type","string"},{"enum",J::array({"login","manual"})}}},
+            {"trigger",wf.at("trigger")},{"triggerMachine",text},{"triggerService",text},{"triggerApp",text},{"time",text},{"threshold",number},
             {"path",{{"type","array"},{"maxItems",4},{"items",{{"type","object"},{"properties",change},{"required",J::array({"index","branch"})},{"additionalProperties",false}}}}},
             {"startAt",number},{"node",number},{"okTo",number},{"failTo",number},{"delay",number},{"timeout",number},{"on",flag}};
-        add("pulse_revise_workflow","Draft a disabled copy or revision without reading private fields. Zero-based path of group indices and branches, then optional node to rewire, bypass or retime. failTo -1 clears failure. copyAs creates a copy. Optional folders, canvasHost, login/manual trigger and beforeQueue. Local review required.",edit,J::array({"revision","requestId","index"}));
+        edit["edits"]={{"type","array"},{"minItems",1},{"maxItems",32},{"items",{
+            {"type","object"},{"properties",{{"op",{{"type","string"},{"enum",J::array({"move","remove","set","insert","replace"})}}},
+            {"node",number},{"ref",text},{"to",number},{"okTo",number},{"failTo",number},{"on",flag},{"delay",number},{"timeout",number},
+            {"step",{{"type","object"},{"properties",node},{"additionalProperties",false}}}}},
+            {"required",J::array({"op","node"})},{"additionalProperties",false}}}};
+        add("pulse_revise_workflow","Draft a disabled copy or revision without reading private fields. Zero-based path of group indices and branches, then optional node to rewire, bypass or retime. failTo -1 clears failure. copyAs creates a copy. Optional folders, canvasHost, trigger fields as for pulse_propose_workflow and beforeQueue. Optional ordered edits: set, move (reindex preserving links), remove (bypass via success; no failure port), insert (on success after node, default delay 0), replace (supply a complete step without ports, retain identity, enabled state and ports). Indices refer to the current state after previous edits. Optional ref checks step identity. Local review required.",edit,J::array({"revision","requestId","index"}));
+        edit["sample"]=wf.at("sample");
+        add("pulse_check_revision","Validate a revision exactly like pulse_revise_workflow and return redacted topology without queuing.",edit,J::array({"revision","requestId","index"}));
+        if(canRequest())add("pulse_request_action","Request run of an enabled manual workflow, cancellation of that run, or restore of the last board checkpoint. Requires local confirmation.",
+            {{"revision",text},{"requestId",text},{"action",{{"enum",J::array({"run","cancel","restore"})},{"type","string"}}},{"index",number}},
+            J::array({"revision","requestId","action"}));
     }
     return result;
+}
+J schemaFor(const string& name){
+    for(auto& tool:tools(2))if(tool.at("name")==name)return tool.at("inputSchema").at("properties");
+    throw std::runtime_error("unknown tool");
 }
 J wiredCopy(const J& original){
     require(flow::validChain(original));
@@ -113,29 +226,46 @@ J wiredCopy(const J& original){
     wf.erase("board");
     return wf;
 }
+#include "forecast.hpp"
+string stepRef(const J& row){
+    return modes::token("s",row.contains("stepId")?row.at("stepId"):row);
+}
 J topology(const J& wf){
     J outline=J::array();
     int idx=0;
     for(auto& e:wf.at("graph")){
-        J info={{"index",idx++}};
+        J info={{"index",idx++},{"ref",stepRef(e)}};
         for(auto prop:{"kind","gate","okTo","failTo","on","delay","timeout","loops","interval"})
             if(e.contains(prop))info[prop]=e.at(prop);
+        if(connections::handles(e.at("kind"))&&e.contains("out"))info["output"]="integer";
         if(e.at("kind")=="probe")info["output"]=flow::graphOps::numeric(e.at("sensor"))?"integer":"boolean";
+        if(e.at("kind")=="logic"||e.at("kind")=="compare")info["output"]="boolean";
+        if(flow::graphOps::oneOf(e.at("kind"),{"app","script","builtin"}))info["preserveOnly"]=true;
         if(flow::graphOps::group(e.at("kind"))){
             info["branches"]=e.at("parts").size();
             for(auto& child:e.at("parts"))info["parts"].push_back(topology(child));
         }
         outline.push_back(info);
     }
-    return {{"startAt",wf.at("startAt")},{"steps",outline}};
+    J result={{"startAt",wf.at("startAt")},{"steps",outline}};
+    if(wf.contains("t")){
+        result["trigger"]=wf.at("t");
+        result["source"]=wf.value("windows",true)?"windows":"wsl";
+        if(wf.at("t")==0)result["beforeQueue"]=wf.value("beforeQueue",false);
+    }
+    return result;
 }
 J inspect(const J& args){
     require(args.size()==2&&args.at("revision")==stamp());
     auto list=load(ruleKey,J::array());
     require(list.is_array()&&modes::integer(args.at("index"),0,int(list.size())-1));
     auto& original=list.at(args.at("index").get<size_t>());
+    auto support=supported(original);
+    if(support=="invalid_or_unsupported")return {{"supported",false},{"reason",support},{"editable",false}};
     auto wf=wiredCopy(original);
     auto result=topology(wf);
+    result["support"]=support;
+    result["editable"]=support=="ok";
     result.update(J{{"trigger",wf.at("t")},{"enabled",original.at("on")},
         {"folderDepth",wf.contains("folders")?wf.at("folders").size():0},
         {"context",wf.value("canvasHost",wf.value("machine","")).empty()?"windows":"wsl"},
@@ -150,17 +280,183 @@ J inspect(const J& args){
             if(!event.is_array()||event.size()!=3||!event[0].is_string()||!event[1].is_string()||!event[2].is_number_unsigned())continue;
             auto path=event[0].get<string>();
             if(path.size()<=24&&path.find_first_not_of("1234567890/")==string::npos&&flow::graphOps::oneOf(event[1],
-                {"ok","yes","no","failed","disabled","profile","timeout","missing","invalid","paused","cancelled"})&&clean.size()<128)
+                {"ok","yes","no","failed","disabled","profile","timeout","missing","invalid","paused","cancelled","blocked"})&&clean.size()<128)
                 clean.push_back(event);
         }
         result["trace"]=clean;
     }
     return result;
 }
+// Copied branches become distinct objects. Re-evaluating the same pending
+// request must return the same IDs without persisting an extra draft.
+void identify(J& wf,const J& args,bool renew=false){
+    auto seed=modes::token("p",J::array({args.at("revision"),args.at("requestId")}));
+    if(renew||!wf.contains("flowId"))wf["flowId"]=modes::token("f",seed);
+    int ordinal=0;
+    auto visit=[&](auto& self,J& graph,int depth)->void{
+        require(depth<=4);
+        for(auto& step:graph.at("graph")){
+            ++ordinal;
+            if(renew||!step.contains("stepId"))step["stepId"]=modes::token("n",J::array({seed,ordinal}));
+            if(flow::graphOps::group(step.at("kind")))for(auto& part:step.at("parts"))self(self,part,depth+1);
+        }
+    };
+    visit(visit,wf,0);
+}
+bool permittedField(const string& type,const string& field){
+    using flow::graphOps::oneOf;
+    if(oneOf(field,{"kind","name","machine","gate","limit","delay","timeout","okTo","failTo"}))return true;
+    if(type=="probe")return oneOf(field,{"out","sensor","subject","value"});
+    if(type=="logic")return oneOf(field,{"out","arg","arg2","op"});
+    if(type=="compare")return oneOf(field,{"out","arg","op","value"});
+    if(type=="branch")return field=="arg";
+    if(type=="repeat")return oneOf(field,{"parts","interval","loops"});
+    if(type=="parallel"||type=="sub")return field=="parts";
+    if(type=="note"||type=="log")return field=="format";
+    if(type=="channel")return oneOf(field,{"connection","channels","payload","severity"});
+    if(type=="http")return oneOf(field,{"connection","method","payload","expect","pointer","retries","out"});
+    if(connections::interactiveKind(type))return oneOf(field,{"connection","actions","out"});
+    return false;
+}
+J decodeSteps(const J& rowsIn,const J& list,const J& schema,int initialDepth=0){
+        auto& allowed=schema.at("steps").at("items").at("properties");
+        auto decode=[&](auto& self,const J& rows,int depth)->J{
+        require(depth<=4&&rows.is_array()&&!rows.empty()&&rows.size()<=20);
+        J graph=J::array();
+        for(auto& row:rows){
+            require(row.is_object());
+            for(auto& [keyName,v]:row.items()){
+                require(allowed.contains(keyName)&&permittedField(row.at("kind"),keyName));
+                auto& fieldType=allowed.at(keyName).at("type");
+                require(keyName=="value"?v.is_number_integer()||v.is_boolean():fieldType=="array"?v.is_array():
+                    fieldType=="boolean"?v.is_boolean():fieldType=="integer"?v.is_number_integer():v.is_string());
+            }
+            auto type=row.at("kind").get<string>();
+            require(type=="note"||type=="wait"||type=="distro"||type=="unit"||type=="service"||flow::graphOps::operation(type));
+            auto item=flow::migration(type,row.at("name"),row.value("machine",""),"");
+            item["okTo"]=row.at("okTo");item["delay"]=0;item["gate"]="time";
+            for(auto field:{"delay","gate","limit","timeout","failTo"})if(row.contains(field))item[field]=row.at(field);
+            if(flow::graphOps::operation(type)){
+                for(auto prop:{"sensor","subject","out","arg","arg2","op","value","loops","interval"})if(row.contains(prop))item[prop]=row.at(prop);
+                if(type=="probe"&&row.at("sensor")=="appUp")require(row.contains("subject"));
+            }
+            if(connections::handles(type)){
+                for(auto prop:{"connection","channels","actions","payload","method","pointer","severity","expect","retries"})
+                    if(row.contains(prop))item[prop]=row.at(prop);
+                connections::authorize(item,true);
+            }
+            if(row.contains("format"))item["format"]=row.at("format");
+            if(flow::graphOps::group(type)){
+                require(row.at("parts").size()<=4);item["parts"]=J::array();
+                for(auto& ref:row.at("parts")){
+                    if(ref.is_object()){
+                        require(ref.size()==3&&library::validName(ref.at("name")));
+                        auto nested=self(self,ref.at("steps"),depth+1);
+                        item["parts"].push_back(J{{"name",ref.at("name")},{"v",2},{"on",true},{"startAt",ref.at("startAt")},{"graph",std::move(nested)}});
+                        continue;
+                    }
+                    require(modes::integer(ref,0,int(list.size())-1));
+                    auto part=wiredCopy(list.at(ref.get<size_t>()));require(flow::validPart(part));
+                    for(auto& child:part.at("graph"))child.erase("stepId");
+                    item["parts"].push_back(J{{"name",part.at("name")},{"v",2},{"on",true},{"startAt",part.at("startAt")},{"graph",part.at("graph")}});
+                }
+            }
+            graph.push_back(std::move(item));
+        }
+        return graph;
+        };
+    return decode(decode,rowsIn,initialDepth);
+}
+void checkTargets(const J& graph){
+    for(auto& step:graph.at("graph")){
+        if(connections::handles(step.at("kind")))connections::authorize(step,true);
+        if(flow::graphOps::group(step.at("kind")))for(auto& part:step.at("parts"))checkTargets(part);
+    }
+}
+// Remap every port atomically. Never turn a removed failure branch into a success.
+void editBatch(J& wf,const J& edits,const J& list){
+    require(edits.is_array()&&!edits.empty()&&edits.size()<=32);
+    auto& nodes=wf.at("graph");
+    for(auto& edit:edits){
+        int count=int(nodes.size());
+        require(edit.is_object()&&modes::integer(edit.at("node"),0,count-1));
+        const int from=edit.at("node");const auto action=edit.at("op").get<string>();
+        auto& editedNode=nodes.at(from);
+        if(edit.contains("ref"))require(edit.at("ref")==stepRef(editedNode));
+        for(auto& [prop,v]:edit.items()){
+            if(prop=="op"||prop=="node"||prop=="ref")continue;
+            if(action=="set")require((prop=="on"&&v.is_boolean())||
+                (flow::graphOps::oneOf(prop,{"okTo","failTo","delay","timeout"})&&v.is_number_integer()));
+            else require((action=="move"&&prop=="to")||((action=="insert"||action=="replace")&&prop=="step"));
+        }
+        if(action=="set"){
+            for(auto prop:{"delay","timeout","okTo","failTo","on"})if(edit.contains(prop)){
+                if(string(prop)=="failTo"&&edit.at(prop)==-1)editedNode.erase(prop);
+                else editedNode[prop]=edit.at(prop);
+            }
+            continue;
+        }
+        if(action=="insert"||action=="replace"){
+            require((action=="replace"||count<20)&&edit.at("step").is_object());
+            auto step=edit.at("step");require(!step.contains("failTo")&&!step.contains("okTo"));
+            step["okTo"]=editedNode.at("okTo");
+            auto built=decodeSteps(J::array({step}),list,schemaFor("pulse_propose_workflow"));
+            if(action=="replace"){
+                auto replacement=built.at(0);
+                for(auto prop:{"stepId","failTo","on"})if(editedNode.contains(prop))replacement[prop]=editedNode.at(prop);
+                editedNode=std::move(replacement);
+            }else{
+                editedNode["okTo"]=count;nodes.push_back(built.at(0));
+            }
+            continue;
+        }
+        std::vector<int> order;
+        for(int i=0;i<count;++i)if(i!=from)order.push_back(i);
+        if(action=="move"){
+            require(modes::integer(edit.at("to"),0,count-1));
+            order.insert(order.begin()+edit.at("to").get<int>(),from);
+        }else require(action=="remove"&&count>1&&!editedNode.contains("failTo"));
+        auto remap=[&](int i){
+            if(action=="remove"&&i==from)i=editedNode.at("okTo");
+            if(i==-1)return -1;
+            auto at=std::find(order.begin(),order.end(),i);require(at!=order.end());
+            return int(at-order.begin());
+        };
+        wf["startAt"]=remap(wf.at("startAt"));
+        J updated=J::array();
+        for(int i:order){
+            auto next=nodes.at(i);next["okTo"]=remap(next.at("okTo"));
+            if(next.contains("failTo")){
+                auto target=remap(next.at("failTo"));require(target>=0);next["failTo"]=target;
+            }
+            updated.push_back(std::move(next));
+        }
+        nodes=std::move(updated);
+    }
+    wf.erase("board");
+}
 J prepare(const string& kind,const J& args){
+    if(kind=="pulse_request_action"){
+        require(canRequest()&&args.at("revision")==stamp()&&library::validName(args.at("requestId")));
+        auto action=args.at("action").get<string>();
+        require(flow::graphOps::oneOf(action,{"run","cancel","restore"}));
+        J info={{"operation",action},{"id",args.at("requestId")}};
+        if(action=="restore"){
+            require(args.size()==3&&vault::present(L"CanvasRestore.v1"));
+            info["token"]=load(L"CanvasStudio.v1",J::object()).at("token");
+        }else{
+            auto list=load(ruleKey,J::array());
+            require(args.size()==4&&list.is_array()&&modes::integer(args.at("index"),0,int(list.size())-1));
+            const auto& wf=list.at(args.at("index").get<size_t>());
+            require(flow::validChain(wf)&&wf.at("on")==true&&wf.at("t")==7);
+            checkTargets(wf);
+            info["index"]=args.at("index");info["title"]=wf.at("name");info["route"]=flow::routeKey(wf);
+        }
+        return info;
+    }
     if(kind=="pulse_revise_workflow"){
-        require(args.is_object()&&args.dump().size()<=4096&&args.at("revision")==stamp()&&library::validName(args.at("requestId")));
-        auto fields=tools(2).back().at("inputSchema").at("properties");
+        require(args.is_object()&&args.dump().size()<=16384&&args.at("revision")==stamp()&&library::validName(args.at("requestId")));
+        auto fields=schemaFor(kind);
         for(auto& [keyName,v]:args.items()){
             auto t=fields.at(keyName).at("type");
             require(t=="array"?v.is_array():t=="integer"?v.is_number_integer():t=="boolean"?v.is_boolean():v.is_string());
@@ -171,15 +467,10 @@ J prepare(const string& kind,const J& args){
         if(list.at(idx).contains("board"))draft["board"]=list.at(idx).at("board");
         if(args.contains("copyAs")){
             require(list.size()<64&&library::validName(args.at("copyAs")));
-            draft["name"]=args.at("copyAs");draft.erase("canvasId");idx=-1;
+            draft["name"]=args.at("copyAs");draft.erase("canvasId");draft.erase("flowId");idx=-1;
         }
-        for(auto prop:{"folders","canvasHost","beforeQueue"})if(args.contains(prop))draft[prop]=args.at(prop);
-        if(args.contains("trigger")){
-            auto t=args.at("trigger");require(t=="manual"||t=="login");
-            draft["t"]=t=="manual"?7:0;draft["windows"]=true;draft["machine"]="";draft["c"]=0;
-            if(t=="manual")draft.erase("beforeQueue");
-        }
-        require(!args.contains("beforeQueue")||draft.at("t")==0);
+        for(auto prop:{"folders","canvasHost"})if(args.contains(prop))draft[prop]=args.at(prop);
+        bindEvent(draft,args);
         auto* graph=&draft;
         if(args.contains("path")){
             require(args.at("path").size()<=4);
@@ -197,7 +488,9 @@ J prepare(const string& kind,const J& args){
             if(string(prop)=="failTo"&&args.at(prop)==-1)target.erase(prop);
             else target[prop]=args.at(prop);
         }
-        require(flow::validChain(draft));draft["on"]=false;
+        if(args.contains("edits"))editBatch(*graph,args.at("edits"),list);
+        identify(draft,args,idx<0);draft["on"]=true;
+        require(flow::validChain(draft));checkTargets(draft);draft["on"]=false;
         return {{"workflow",true},{"profile",false},{"index",idx},{"value",draft},{"id",args.at("requestId")}};
     }
     const bool component=kind=="pulse_propose_component";
@@ -206,7 +499,7 @@ J prepare(const string& kind,const J& args){
     const bool isProfile=kind=="pulse_propose_profile";
     require(args.is_object()&&args.dump().size()<=(workflow?16384u:2048u)&&args.at("revision")==stamp()&&
         library::validName(args.at("name"))&&library::validName(args.at("requestId")));
-    auto schema=tools(2).at(workflow?4:component?3:isProfile?1:2).at("inputSchema").at("properties");
+    auto schema=schemaFor(kind);
     for(auto& [keyName,v]:args.items()){
         require(schema.contains(keyName));auto type=schema.at(keyName).at("type");
         require(type=="array"?v.is_array():type=="integer"?v.is_number_integer():type=="boolean"?v.is_boolean():v.is_string());
@@ -217,14 +510,14 @@ J prepare(const string& kind,const J& args){
             flow::validChain(list.at(args.at("index").get<size_t>())));
         auto& draftSteps=args.at("steps");
         require(!draftSteps.empty()&&draftSteps.size()<=20);
-        auto t=args.at("trigger");int trigger=t=="login"?0:t=="daily"?1:t=="memory"?3:t=="resume"?5:t=="app"?4:t=="manual"?7:-1;
-        require(trigger>=0&&(trigger!=1||args.contains("time"))&&(trigger!=3||args.contains("threshold")));
-        auto appName=args.value("triggerApp","");
-        require(trigger!=4||(flow::textOK(appName)&&!appName.empty()));
-        J wf={{"name",args.at("name")},{"windows",true},{"machine",""},{"unit",""},{"script",0},
-              {"on",true},{"v",2},{"t",trigger},{"c",trigger==3?2:0},{"a",2},{"next",-1},
-              {"triggerApp",appName},{"time",args.value("time","09:00")},{"limit",args.contains("threshold")?args.at("threshold"):J(85)},
+        require(args.contains("trigger"));
+        J wf={{"name",args.at("name")},{"script",0},{"on",true},{"v",2},{"a",2},{"next",-1},
               {"startAt",args.at("startAt")},{"graph",J::array()}};
+        bindEvent(wf,args);
+        if(wf.at("t")==0&&args.contains("index")&&!args.contains("beforeQueue")){
+            const auto& prior=list.at(args.at("index").get<size_t>());
+            if(prior.contains("beforeQueue"))wf["beforeQueue"]=prior.at("beforeQueue");
+        }
         for(auto field:{"folders","canvasHost"}){
             if(args.contains(field))wf[field]=args.at(field);
             else if(args.contains("index")){
@@ -232,49 +525,14 @@ J prepare(const string& kind,const J& args){
                 if(prior.contains(field))wf[field]=prior.at(field);
             }
         }
-        auto& allowed=schema.at("steps").at("items").at("properties");
-        auto decode=[&](auto& self,const J& rows,int depth)->J{
-        require(depth<=4&&rows.is_array()&&!rows.empty()&&rows.size()<=20);
-        J graph=J::array();
-        for(auto& row:rows){
-            require(row.is_object());
-            for(auto& [keyName,v]:row.items()){
-                require(allowed.contains(keyName));
-                auto& fieldType=allowed.at(keyName).at("type");
-                require(keyName=="value"?v.is_number_integer()||v.is_boolean():fieldType=="array"?v.is_array():
-                    fieldType=="boolean"?v.is_boolean():fieldType=="integer"?v.is_number_integer():v.is_string());
-            }
-            auto type=row.at("kind").get<string>();
-            require(type=="note"||type=="wait"||type=="distro"||type=="unit"||type=="service"||flow::graphOps::operation(type));
-            auto item=flow::migration(type,row.at("name"),row.value("machine",""),"");
-            item["okTo"]=row.at("okTo");item["delay"]=0;item["gate"]="time";
-            for(auto field:{"delay","gate","limit","timeout","failTo"})if(row.contains(field))item[field]=row.at(field);
-            if(flow::graphOps::operation(type)){
-                for(auto prop:{"sensor","subject","out","arg","arg2","op","value","loops","interval"})if(row.contains(prop))item[prop]=row.at(prop);
-                if(type=="probe"&&row.at("sensor")=="appUp")require(row.contains("subject"));
-            }
-            if(row.contains("format"))item["format"]=row.at("format");
-            if(flow::graphOps::group(type)){
-                require(row.at("parts").size()<=4);item["parts"]=J::array();
-                for(auto& ref:row.at("parts")){
-                    if(ref.is_object()){
-                        require(ref.size()==3&&library::validName(ref.at("name")));
-                        auto nested=self(self,ref.at("steps"),depth+1);
-                        item["parts"].push_back(J{{"name",ref.at("name")},{"v",2},{"on",true},{"startAt",ref.at("startAt")},{"graph",std::move(nested)}});
-                        continue;
-                    }
-                    require(modes::integer(ref,0,int(list.size())-1));
-                    auto part=wiredCopy(list.at(ref.get<size_t>()));require(flow::validPart(part));
-                    item["parts"].push_back(part);
-                }
-            }
-            graph.push_back(std::move(item));
+        wf["graph"]=decodeSteps(draftSteps,list,schema);
+        if(args.contains("index")){
+            const auto& original=list.at(args.at("index").get<size_t>());
+            if(original.contains("flowId"))wf["flowId"]=original.at("flowId");
         }
-        return graph;
-        };
-        wf["graph"]=decode(decode,draftSteps,0);
+        identify(wf,args);
         // Validate as enabled to reject unreachable actions, then return an inert draft.
-        require(flow::validChain(wf));wf["on"]=false;
+        require(flow::validChain(wf));checkTargets(wf);wf["on"]=false;
         return {{"workflow",true},{"profile",false},{"index",args.value("index",-1)},{"value",wf},{"id",args.at("requestId")}};
     }
     if(component){
@@ -319,15 +577,20 @@ J invoke(const string& name,const J& params,int level){
     if(name=="pulse_summary"){require(params.empty());return description();}
     require(level==2);
     if(name=="pulse_inspect_workflow")return inspect(params);
-    if(name=="pulse_check_workflow"){
-        auto check=prepare("pulse_propose_workflow",params).at("value");
-        auto result=topology(check);result["valid"]=true;result["queued"]=false;return result;
+    if(name=="pulse_check_workflow"||name=="pulse_check_revision"){
+        J args=params;auto sampleData=J::object();
+        if(args.contains("sample")){sampleData=args.at("sample");args.erase("sample");}
+        auto check=prepare(name=="pulse_check_revision"?"pulse_revise_workflow":"pulse_propose_workflow",args).at("value");
+        auto result=topology(check);
+        result["forecast"]=Forecast{}.simulate(check,sampleData);
+        result["valid"]=true;result["queued"]=false;return result;
     }
     Guard lock;
     auto proposal=prepare(name,params);
-    if(accessLevel()!=2||!stored(boxKey).empty()||stored(lastKey)==wide(proposal.at("id")))throw std::runtime_error("pending");
+    if(accessLevel()!=2||!stored(boxKey).empty()||stored(lastKey)==wide(proposal.at("id"))||replay(proposal.at("id")))throw std::runtime_error("pending");
     auto payload=dump({{"name",name},{"params",params}});
     storeText(boxKey,payload);require(stored(boxKey)==payload);
+    audit(proposal.at("id"),"pending");
     return {{"queued",true},{"applied",false},{"review","WSL Pulse > Settings > MCP"}};
 }
 struct Session{
@@ -388,9 +651,20 @@ int run(){
     }
     return 0;
 }
+J pendingDraft(const J& request){
+    auto raw=stored(boxKey);
+    require(!raw.empty()&&accessLevel()==2&&request.at("token")==modes::token("d",utf(raw)));
+    auto data=J::parse(utf(raw));
+    return prepare(data.at("name"),data.at("params"));
+}
+void consume(const string& id,const string& code){
+    storeText(lastKey,wide(id));storeText(boxKey,L"");require(stored(boxKey).empty());
+    audit(id,code);
+    recordEvent(L"MCP",tr(L"Reviewed locally · ",L"Проверено локально · ")+wide(code));
+}
 void publish(bool review=false){
     wchar_t file[32768]{};GetModuleFileNameW(nullptr,file,32768);
-    J info={{"review",review},{"level",accessLevel()},{"path",utf(file)}};
+    J info={{"review",review},{"level",accessLevel()},{"path",utf(file)},{"requests",canRequest()}};
     auto raw=stored(boxKey);
     if(!raw.empty()&&accessLevel()==2){
         try{
@@ -408,13 +682,28 @@ void handle(const J& request){
         if(level>accessLevel())require(approve(tr(L"Allow local MCP clients to read the summary and use the selected access level?",L"Разрешить локальным MCP-клиентам читать сводку и использовать выбранный уровень доступа?")));
         Guard lock;
         remember(accessKey,level);require(accessLevel()==level);
-        if(level<2)storeText(boxKey,L"");
+        if(level<2){
+            remember(runKey,0);
+            storeText(boxKey,L"");
+        }
         recordEvent(L"MCP",tr(L"Access changed",L"Доступ изменён"));
+    }else if(op=="requests"){
+        require(accessLevel()==2&&request.at("on").is_boolean());
+        const bool on=request.at("on");
+        if(on)require(approve(tr(L"Allow local MCP clients to request a manual run, cancellation or restore? Each request needs your confirmation in Pulse.",L"Разрешить клиентам MCP запрашивать ручной запуск, отмену или восстановление? Каждый запрос нужно подтвердить в Pulse.")));
+        Guard lock;remember(runKey,on?1:0);require(canRequest()==on);
+        if(!on&&!stored(boxKey).empty()){
+            auto box=load(boxKey,J::object());
+            if(box.value("name","")=="pulse_request_action")consume(box.at("params").at("requestId"),"revoked");
+        }
+        recordEvent(L"MCP",on?tr(L"Action requests allowed",L"Запросы действий разрешены"):tr(L"Action requests disabled",L"Запросы действий выключены"));
     }else if(op=="dismiss"){
         Guard lock;auto raw=stored(boxKey);
         require(!raw.empty()&&request.at("token")==modes::token("d",utf(raw)));
         auto req=J::parse(utf(raw),nullptr,false);
-        if(req.is_object()&&req.contains("params")&&req["params"].is_object())storeText(lastKey,wide(req["params"].value("requestId","")));
+        if(req.is_object()&&req.contains("params")&&req["params"].is_object()){
+            auto id=req["params"].value("requestId","");storeText(lastKey,wide(id));audit(id,"dismissed");
+        }
         storeText(boxKey,L"");require(stored(boxKey).empty());
         recordEvent(L"MCP",tr(L"Draft cleared",L"Черновик удалён"));
     }

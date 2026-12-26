@@ -6,6 +6,17 @@ J layout(){
     return data.is_object()?data:J::object();
 }
 void check(bool value){if(!value)throw std::runtime_error("studio");}
+constexpr auto backupKey=L"CanvasRestore.v1";
+J state(){
+    return {{"studio",layout()},{"canRestore",vault::present(backupKey)}};
+}
+J rollbackRequest(const J& request){
+    auto snap=vault::get(backupKey);
+    check(snap.is_object()&&request.at("token")==snap.at("token")&&
+        layout().at("token")==snap.at("token")&&snap.at("base")==rules&&snap.at("old")==flow::steps);
+    snap["restore"]=true;
+    return snap;
+}
 void apply(const J& j){
     const auto& board=j.at("layout");
     auto previous=layout();
@@ -20,7 +31,14 @@ void apply(const J& j){
     bool rulesChanged=rules!=nextRules,queueChanged=flow::steps!=nextQueue;
     wstring prompt;
     std::map<wstring,Policy> updates;
-    if(rulesChanged||queueChanged||!plans.empty()){
+    const bool restoring=j.value("restore",false);
+    if(restoring)check(j==rollbackRequest(j));
+    auto recovery=previous;
+    if(recovery.empty())recovery={{"v",6},{"nodes",J::array()},{"links",J::array()}};
+    recovery.erase("token");
+    J undo={{"token",revision+1},{"layout",recovery},{"base",nextRules},{"rules",rules},
+        {"old",nextQueue},{"steps",flow::steps},{"plans",J::array()}};
+    if(rulesChanged||queueChanged||!plans.empty()||restoring){
         check(!flow::running&&!flow::work.valid()&&!setup.step&&!IsUserAnAdmin());
         if(rulesChanged){
             prompt+=tr(L"\nWorkflows",L"\nСценарии");
@@ -29,15 +47,27 @@ void apply(const J& j){
         if(queueChanged)flow::save(j,&prompt);
         for(auto& row:plans){
             auto name=wide(row.at("name"));Policy candidate;
-            check(!updates.contains(name)&&editProfile(name,row,&candidate));
+            auto installation=center::disk(name).value("identity","");
+            if(restoring&&row.contains("installation"))check(!installation.empty()&&row.at("installation")==installation);
+            check(!updates.contains(name)&&editProfile(name,row,&candidate,restoring&&row.contains("installation")));
             prompt+=L"\n\n"+name+tr(L"\nSign-in / keep / recover · ",L"\nВход / удержание / восстановление · ");
             for(bool flag:{candidate.login,candidate.keep,candidate.recover})prompt+=flag?L"+ ":L"− ";
             prompt+=L" · "+to_wstring(candidate.delay)+L" s";
             prompt+=tr(L"\nStartup plan (system units run as root)",L"\nПлан запуска (системные юниты от root)");
             for(auto& step:candidate.services)prompt+=L"\n"+step.unit.id()+(step.optional?L" · ?":L"");
+            const auto& original=runtimes.at(name).config;
+            J units=J::array();
+            for(auto& step:original.services)units.push_back({{"id",utf(step.unit.id())},{"optional",step.optional}});
+            undo["plans"].push_back({{"name",utf(name)},{"revision",utf(candidate.encode())},{"login",original.login},
+                {"delay",original.delay},{"keep",original.keep},{"recover",original.recover},{"plan",units}});
+            if(!installation.empty())undo["plans"].back()["installation"]=installation;
             updates.emplace(name,std::move(candidate));
         }
-        check(approve(tr(L"Apply automation changes?",L"Применить изменения автоматизаций?")+prompt));
+        const auto title=restoring?tr(L"Restore the previous automation board?",L"Вернуть предыдущую доску автоматизаций?"):
+            tr(L"Apply automation changes?",L"Применить изменения автоматизаций?");
+        prompt=L"\n"+wstring(tr(L"Workflows",L"Сценарии"))+L" "+to_wstring(rules.size())+L" → "+to_wstring(nextRules.size())+
+            L" · "+tr(L"Queue",L"Очередь")+L" "+to_wstring(flow::steps.size())+L" → "+to_wstring(nextQueue.size())+prompt;
+        check(approve(title+prompt));
     }
     check(load(ruleKey,J::array())==rules&&load(flow::seqKey,J::array())==flow::steps&&layout()==previous);
     // Stage all writes after validation and confirmation. Roll back verified writes if a later one fails.
@@ -54,6 +84,8 @@ void apply(const J& j){
             check(item.before==stored(item.name));
             storeText(item.name,item.after);check(stored(item.name)==item.after);++written;
         }
+        // A successful restore itself is reversible. Never restore over a newer board.
+        check(vault::put(backupKey,undo));
     }catch(...){
         while(written){
             auto& item=writes[--written];
@@ -69,7 +101,7 @@ void apply(const J& j){
         if(candidate.keep)rt.resume();
         else {rt.armed=false;rt.lease.reset();rt.state=Run::Idle;}
     }
-    recordEvent(L"Pulse",tr(L"Automation board saved",L"Доска автоматизаций сохранена"));
+    recordEvent(L"Pulse",restoring?tr(L"Previous board restored",L"Предыдущая доска восстановлена"):tr(L"Automation board saved",L"Доска автоматизаций сохранена"));
     nextInfo=nextScan=nextLinux=0;
 }
 }

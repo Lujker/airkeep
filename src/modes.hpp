@@ -16,12 +16,15 @@ string entry(const string& kind,const J& row){
     auto copy=row;copy.erase("on");copy.erase("beforeQueue");
     // Neither position nor visual grouping may reset profile exclusions.
     if(copy.contains("graph")){
-        copy.erase("folders");copy.erase("canvasHost");copy.erase("canvasId");
+        copy.erase("folders");copy.erase("canvasHost");copy.erase("canvasId");copy.erase("flowId");
         auto stripLayout=[](auto& self,J& graph,int depth)->void{
             graph.erase("board");
-            if(depth>=4)return;
-            for(auto& step:graph.at("graph"))if(step.contains("parts"))
-                for(auto& part:step.at("parts"))if(part.is_object()&&part.contains("graph"))self(self,part,depth+1);
+            if(depth>4)return;
+            for(auto& step:graph.at("graph")){
+                step.erase("stepId");
+                if(step.contains("parts"))for(auto& part:step.at("parts"))
+                    if(part.is_object()&&part.contains("graph"))self(self,part,depth+1);
+            }
         };
         stripLayout(stripLayout,copy,0);
     }

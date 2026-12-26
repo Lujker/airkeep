@@ -1,14 +1,11 @@
 // Included from sequence.hpp. Values belong to one run and cannot enter commands.
 namespace graphOps {
 bool operation(const string& type){
-    return type=="probe"||type=="compare"||type=="logic"||type=="branch"||type=="log"||
+    return connections::handles(type)||type=="probe"||type=="compare"||type=="logic"||type=="branch"||type=="log"||
            type=="parallel"||type=="repeat"||type=="sub";
 }
 bool group(const string& type){return type=="parallel"||type=="repeat"||type=="sub";}
-bool symbol(const string& id){
-    return !id.empty()&&id.size()<=24&&id.front()!='_'&&!(id.front()>='0'&&id.front()<='9')&&
-        id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")==string::npos;
-}
+using connections::symbol;
 bool oneOf(const string& v,std::initializer_list<const char*> names){
     return std::any_of(names.begin(),names.end(),[&](const char* n){return v==n;});
 }
@@ -21,6 +18,8 @@ bool check(const J& row){
     if(!operation(type)||row.at("origin")!=""||row.at("args")!=""||row.at("name")==""||wide(row.at("name")).size()>128)return false;
     auto host=row.at("machine").get<string>();
     if(!host.empty()&&type!="probe")return false;
+    if(connections::handles(type))return connections::valid(row)&&
+        (!row.contains("out")||(type!="channel"&&symbol(row.at("out"))));
     if(type=="log")return true;
     if(group(type)){
         auto& branches=row.at("parts");
@@ -57,6 +56,8 @@ bool declare(const J& nodes,Types& types){
         string type=row.at("kind");
         if(group(type)){
             for(auto& part:row.at("parts"))if(!declare(part.at("graph"),types))return false;
+        }else if(connections::handles(type)&&row.contains("out")){
+            if(!types.emplace(row.at("out").get<string>(),true).second)return false;
         }else if(type=="probe"||type=="compare"||type=="logic"){
             if(!types.emplace(row.at("out").get<string>(),type=="probe"&&numeric(row.at("sensor"))).second)return false;
         }
@@ -73,6 +74,66 @@ bool typed(const J& nodes,const Types& types){
         }
     }
     return true;
+}
+// Require data on every route to a consumer. This runs only after validWires
+// has bounded each DAG and checked every index. Walk the graph in topological
+// order so merges take the intersection of the predecessor environments.
+using Names=connections::Names;
+using Bound=std::optional<Names>;
+void mergeFields(Bound& result,const Names& next){
+    if(!result)result=next;
+    else std::erase_if(*result,[&](const auto& k){return !next.contains(k);});
+}
+bool dataflow(const J& graph,const Names& outer,Names& exits){
+    auto& nodes=graph.at("graph");
+    std::array<Bound,20> known{};
+    std::array<bool,20> visited{};
+    std::vector<int> order;
+    auto visit=[&](auto& self,int i)->void{
+        if(i<0||visited[i])return;
+        visited[i]=true;
+        auto& step=nodes.at(i);
+        self(self,step.at("okTo"));
+        if(step.at("on")==true)self(self,step.value("failTo",-1));
+        order.push_back(i);
+    };
+    int start=graph.at("startAt");
+    if(start<0){exits=outer;return true;}
+    visit(visit,start);known[start]=outer;
+    Bound finalFields;
+    auto merge=[&](int i,const Names& names){mergeFields(i<0?finalFields:known[i],names);};
+    for(auto at=order.rbegin();at!=order.rend();++at){
+        const auto& row=nodes.at(*at);
+        const auto& input=known[*at].value();
+        if(row.at("on")!=true){merge(row.at("okTo"),input);continue;}
+        auto success=input;
+        auto kind=row.at("kind").get<string>();
+        if(group(kind)){
+            for(auto& child:row.at("parts")){
+                Names values;
+                if(!dataflow(child,input,values))return false;
+                success.insert(values.begin(),values.end());
+            }
+        }else{
+            auto bound=[&](const char* fieldName){return input.contains(row.at(fieldName).get<string>());};
+            if(oneOf(kind,{"compare","logic","branch"})&&!bound("arg"))return false;
+            if(kind=="logic"&&row.at("op")!="not"&&!bound("arg2"))return false;
+            if(connections::handles(kind)){
+                auto testPayload=connections::substitute(row.value("payload",""),[&](const string& field){
+                    require(input.contains(field));return "0";
+                });
+                if(kind=="http"&&!testPayload.empty()&&connections::jsonBody(testPayload).is_discarded())return false;
+            }
+            if((oneOf(kind,{"compare","logic","probe"})||connections::handles(kind))&&row.contains("out"))
+                success.insert(row.at("out").get<string>());
+        }
+        merge(row.at("okTo"),success);
+        // A false branch still completes normally. An error port cannot
+        // assume an output exists after a denied action or timeout.
+        if(row.contains("failTo")||kind=="branch")merge(row.value("failTo",-1),input);
+    }
+    exits=finalFields.value_or(outer);
+    return finalFields.has_value();
 }
 string message(const string& text,const J& vars){
     string result;
@@ -92,7 +153,15 @@ struct Session {
     bool stop=false;
     bool choseNo=false; // Main branch only, read after joining the worker.
     ULONGLONG until{};
-    J result=J::object(),events=J::array();
+    // Only the owning worker writes these fields. The UI reads after future::get.
+    ULONGLONG finishedAt{};
+    string stopReason;
+    J result=J::object(),events=J::array(),completed=J::array();
+    void finishChild(const string& where,const string& code,ULONGLONG begin){
+        const auto end=GetTickCount64();
+        std::lock_guard lock(guard);
+        if(completed.size()<128)completed.push_back(J::array({where,code,end>=begin?end-begin:0}));
+    }
     std::vector<std::pair<string,string>> messages;
     void trace(const string& where,const string& detail){
         std::lock_guard lock(guard);
@@ -174,6 +243,18 @@ J readSensor(const J& row,const Sample& metrics){
 bool evaluate(const J& row,J& vars,const Run& run,const string& path){
     string type=row.at("kind");
     if(type=="wait")return true;
+    if(connections::handles(type)){
+        auto response=connections::execute(row,vars,[&]{return run->alive();},[&](int n,const string& op){
+            run->trace(path+"/"+std::to_string(n),type+" · "+op);
+        });
+        run->trace(path,type+" · "+response.code);
+        if(!response.ok){
+            if(response.code=="cancelled"||response.code=="timeout")run->stopReason=response.code;
+            else if(oneOf(response.code,{"blocked","locked","protected","origin","busy"}))run->stopReason="blocked";
+        }
+        if(row.contains("out")&&(response.ok||response.value!=0))vars[row.at("out").get<string>()]=response.value;
+        return response.ok;
+    }
     if(type=="log"||type=="note"){
         auto text=row.at("name").get<string>();
         if(row.value("format",false))text=message(text,vars);
@@ -215,9 +296,10 @@ Result lane(const J& part,J vars,const Run& run,string path){
     bool ok=true;
     for(int count=0;index>=0&&count<20;count++){
         auto& row=nodes.at(index);
-        auto loc=path+"."+std::to_string(index+1);
+        auto loc=path+"/"+std::to_string(index+1);
+        const auto begin=GetTickCount64();
         if(!run->alive())return {false,vars};
-        if(!row.at("on").get<bool>()){index=row.at("okTo");continue;}
+        if(!row.at("on").get<bool>()){run->finishChild(loc,"disabled",begin);index=row.at("okTo");continue;}
         run->trace(loc,row.at("kind"));
         if(!run->delay(1000*row.at("delay").get<int>()))return {false,vars};
         auto until=GetTickCount64()+1000ull*row.at("timeout").get<int>();
@@ -229,8 +311,12 @@ Result lane(const J& part,J vars,const Run& run,string path){
         }
         ok=gatePassed&&evaluate(row,vars,run,loc)&&GetTickCount64()<=until;
         bool branch=row.at("kind")=="branch";
-        if(branch&&(!gatePassed||GetTickCount64()>until||!vars.contains(row.at("arg").get<string>())))
+        bool timedOut=!gatePassed||GetTickCount64()>until;
+        if(branch&&(timedOut||!vars.contains(row.at("arg").get<string>()))){
+            run->finishChild(loc,timedOut?"timeout":"failed",begin);
             return {false,vars};
+        }
+        run->finishChild(loc,branch?(ok?"yes":"no"):ok?"ok":timedOut?"timeout":"failed",begin);
         run->trace(loc,branch?(ok?"true":"false"):(ok?"OK":"×"));
         index=ok?row.at("okTo").get<int>():row.value("failTo",-1);
         if(branch)ok=true;
@@ -264,7 +350,10 @@ bool execute(const J& row,J vars,const Run& run,string path){
             run->choseNo=vars.contains(branchInput)&&vars.at(branchInput)==false;
         }
     }
-    if(!run->alive())return false;
+    // Judge completion against the worker clock, not the next UI timer tick.
+    // UI frames can be delayed by a settings refresh or modal confirmation.
+    run->finishedAt=GetTickCount64();
+    {std::lock_guard lock(run->guard);if(run->finishedAt>run->until||run->stop)return false;}
     run->result=std::move(vars);
     return ok;
 }
