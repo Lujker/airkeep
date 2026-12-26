@@ -8,7 +8,46 @@ RECT anchor{};
 ULONGLONG leftAt{},releaseAt{},generation{};
 bool keyAnchor=false,showSettings=false,menuOpen=false;
 unsigned lastSent{};
+// Reopening the warm controller must never replay actions or expose a
+// sensitive frame from another visit. The OS window stays hidden until the
+// renderer acknowledges the new, already filtered document.
+struct Visit {
+    DWORD counter{},id{};
+    ULONGLONG deadline{};
+    bool exposed{};
+    void end(){id=0;deadline=0;}
+    void dispose(){end();exposed=false;}
+    bool recycle(bool privacy)const{return exposed&&privacy;}
+    bool current(DWORD value)const{return id!=0&&value==id;}
+    bool expired(ULONGLONG now)const{return deadline&&now>=deadline;}
+    void start(ULONGLONG now){
+        if(++counter==0)++counter;
+        id=counter;deadline=now+3000;
+    }
+    bool accept(DWORD value,ULONGLONG now){
+        if(!current(value)||!deadline||expired(now))return false;
+        deadline=0;return true;
+    }
+} entryCycle;
+void release();
+void enter(Kind,bool,bool);
+void privacyChanged(){
+    if(!entryCycle.recycle(mail::feed.prefs.privateText))return;
+    const auto state=kind;
+    const bool byKey=keyAnchor,options=showSettings;
+    release();
+    if(state!=Kind::Hidden)enter(state,byKey,options);
+}
+
+#ifdef PULSE_TEST
+// The extra test mode is an offscreen hover only. Never activate a window
+// or consult the real taskbar to position it in this harness.
+std::optional<RECT> testDisplay;
+#endif
 bool presentation(){
+#ifdef PULSE_TEST
+    if(testDisplay)return false;
+#endif
     QUERY_USER_NOTIFICATION_STATE state{};
     return FAILED(SHQueryUserNotificationState(&state))||state==QUNS_PRESENTATION_MODE||state==QUNS_NOT_PRESENT;
 }
@@ -20,9 +59,16 @@ bool place(){
         anchor.left+=MulDiv(bell::start,dpi,96);
     }
     MONITORINFO m{sizeof(m)};
+#ifdef PULSE_TEST
+    if(testDisplay)m.rcWork=*testDisplay;
+    else
+#endif
     if(!GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&m))return false;
     auto r=bell::placement(anchor,m.rcWork,dpi,kind==Kind::Hover);
     if(IsRectEmpty(&r))return false;
+#ifdef PULSE_TEST
+    if(testDisplay&&(kind!=Kind::Hover||MonitorFromRect(&r,MONITOR_DEFAULTTONULL)))return false;
+#endif
     RECT previous{};if(GetWindowRect(pane.window,&previous)&&EqualRect(&r,&previous))return true;
     return SetWindowPos(pane.window,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE)!=FALSE;
 }
@@ -39,15 +85,20 @@ J snapshot(bool privacy){
 }
 void refresh(bool focus=false,bool rejected=false){
     if(!pane.ready||kind==Kind::Hidden)return;
-    auto data=snapshot(mail::feed.prefs.privateText);
+    if(entryCycle.recycle(mail::feed.prefs.privateText)){privacyChanged();return;}
+    const bool privacy=mail::feed.prefs.privateText;
+    auto data=snapshot(privacy);
     data["rejected"]=rejected;
-    pane.send({{"mail",std::move(data)},{"peek",kind==Kind::Hover},{"ru",russian},{"settings",showSettings},{"focus",focus}});
+    entryCycle.exposed|=!privacy;
+    pane.send({{"mail",std::move(data)},{"peek",kind==Kind::Hover},{"ru",russian},
+        {"settings",showSettings},{"focus",focus},{"visit",entryCycle.id},{"ack",entryCycle.deadline!=0}});
     lastSent=mail::feed.revision;
     showSettings=false;
 }
 void hide(bool force){
     if(kind==Kind::Hidden||(!force&&kind==Kind::Active))return;
-    kind=Kind::Hidden;showSettings=false;
+    kind=Kind::Hidden;showSettings=false;entryCycle.end();
+    if(pane.ready)pane.send({{"suspend",true}});
     if(pane.window){
         KillTimer(pane.window,19);
         ShowWindow(pane.window,SW_HIDE);
@@ -57,18 +108,15 @@ void hide(bool force){
 }
 void release(){
     hide(true);++generation;releaseAt=0;lastSent=0;
-    pane.ready=false;pane.inbox.clear();pane.initialUrl.clear();
-    if(pane.controller)pane.controller->Close();
-    pane.controller.Reset();pane.web.Reset();
+    entryCycle.dispose();pane.detach();
     if(pane.window){auto h=pane.window;pane.window=nullptr;DestroyWindow(h);}
 }
-void displayReady(){
-    if(!pane.ready||kind==Kind::Hidden||!pane.window)return;
+void presentVisit(){
+    if(!pane.ready||kind==Kind::Hidden||!pane.window||!entryCycle.id||entryCycle.deadline)return;
     if(!awake::unlocked||presentation()||!place()){hide(true);return;}
-    bool focus=kind==Kind::Active;
+    if(entryCycle.recycle(mail::feed.prefs.privateText)){privacyChanged();return;}
+    const bool focus=kind==Kind::Active;
     SetWindowLongPtrW(pane.window,GWL_EXSTYLE,WS_EX_TOPMOST|WS_EX_TOOLWINDOW|(focus?0:WS_EX_NOACTIVATE));
-    pane.economize(false);pane.bounds();
-    pane.controller->put_IsVisible(TRUE);refresh(focus);
     ShowWindow(pane.window,focus?SW_SHOW:SW_SHOWNOACTIVATE);
     if(focus){
         SetForegroundWindow(pane.window);
@@ -76,8 +124,20 @@ void displayReady(){
     }
     SetTimer(pane.window,19,160,nullptr);
 }
+void displayReady(){
+    if(!pane.ready||kind==Kind::Hidden||!pane.window)return;
+    if(!awake::unlocked||presentation()||!place()){hide(true);return;}
+    if(entryCycle.recycle(mail::feed.prefs.privateText)){privacyChanged();return;}
+    const bool hidden=!IsWindowVisible(pane.window);
+    if(hidden)entryCycle.start(GetTickCount64());
+    pane.economize(false);pane.bounds();
+    pane.controller->put_IsVisible(TRUE);
+    SetTimer(pane.window,19,160,nullptr);
+    refresh(kind==Kind::Active);
+    if(!hidden)presentVisit();
+}
 void fallback(){
-    bool expand=kind==Kind::Active;
+    bool expand=kind==Kind::Active&&awake::unlocked&&!presentation()&&!mail::feed.prefs.privateText;
     release();if(expand)openMail();
 }
 void navigate(const J& j){
@@ -101,7 +161,12 @@ void process(){
         try{
             auto type=j.at("cmd").get<string>();
             if(type=="ready"&&!pane.ready){pane.ready=true;displayReady();continue;}
-            if(!pane.ready||kind==Kind::Hidden)continue;
+            if(!pane.ready||kind==Kind::Hidden||!entryCycle.current(j.value("visit",0u)))continue;
+            if(type=="painted"){
+                if(entryCycle.accept(j.at("visit").get<DWORD>(),GetTickCount64()))presentVisit();
+                continue;
+            }
+            if(entryCycle.deadline)continue;
             if(type=="hide"){hide(true);continue;}
             if(!awake::unlocked||presentation()){hide(true);continue;}
             if(type=="pin"||type=="options"){
@@ -114,6 +179,7 @@ void process(){
                 if(!connections::oneOf(op,{"clear","seen","read","later","pin","reply","remove","test","settings"}))continue;
                 if(mail::feed.prefs.privateText&&!connections::oneOf(op,{"seen","settings","test"}))continue;
                 if(!mail::initialized||IsUserAnAdmin())continue;
+                if(op=="settings"&&entryCycle.exposed&&j.at("prefs").value("private",false))showSettings=true;
                 if(op=="test")mail::handle(j);
                 else{
                     if(!letterbox::edit(j)&&!mail::feed.edit(j,graphs::now())){refresh(false,true);continue;}
@@ -129,6 +195,9 @@ void hoverTimer(){
     auto now=GetTickCount64();
     if(!awake::unlocked){release();return;}
     if(kind!=Kind::Hover)return;
+#ifdef PULSE_TEST
+    if(testDisplay&&bell::highlight)return;
+#endif
     POINT pt{};
     if(!GetCursorPos(&pt)||(!inside(pane.window,pt)&&!(inside(strip,pt)&&bell::highlight))){
         if(!leftAt)leftAt=now;
@@ -146,7 +215,7 @@ LRESULT CALLBACK procedure(HWND h,UINT msg,WPARAM wp,LPARAM lp){
       case WM_KEYDOWN:if(wp==VK_ESCAPE){hide(true);return 0;}break;
       case WM_TIMER:if(wp==19){hoverTimer();return 0;}break;
       case WM_CLOSE:hide(true);return 0;
-      case WM_APP+88:if(h==pane.window)fallback();return 0;
+      case WM_APP+88:if(h==pane.window&&wp==pane.incarnation)fallback();return 0;
       case WM_APP+89:if(h==pane.window)process();return 0;
     }
     return DefWindowProcW(h,msg,wp,lp);
@@ -174,11 +243,11 @@ bool create(){
             auto connect=Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                 [h,token](HRESULT status,ICoreWebView2Controller* ctrl)->HRESULT{
                     if(h!=pane.window||token!=generation){if(ctrl)ctrl->Close();return S_OK;}
-                    if(FAILED(status)||!ctrl||FAILED(pane.attach(h,ctrl)))PostMessageW(h,WM_APP+88,0,0);
+                    if(FAILED(status)||!ctrl||FAILED(pane.attach(h,ctrl)))PostMessageW(h,WM_APP+88,pane.incarnation,0);
                     else if(kind==Kind::Hidden)ctrl->put_IsVisible(FALSE);
                     return S_OK;
                 });
-            if(FAILED(result)||!env||FAILED(env->CreateCoreWebView2Controller(h,connect.Get())))PostMessageW(h,WM_APP+88,0,0);
+            if(FAILED(result)||!env||FAILED(env->CreateCoreWebView2Controller(h,connect.Get())))PostMessageW(h,WM_APP+88,pane.incarnation,0);
             return S_OK;
         });
     return SUCCEEDED(CreateCoreWebView2EnvironmentWithOptions(nullptr,data.c_str(),nullptr,opened.Get()));
@@ -227,6 +296,8 @@ void tick(){
         if(bell::enabled&&widget&&bell::start>=0)drawStrip();
     }
     if(!pane.window)return;
+    if(entryCycle.recycle(mail::feed.prefs.privateText)){privacyChanged();return;}
+    if(entryCycle.expired(GetTickCount64())){fallback();return;}
     if(releaseAt&&GetTickCount64()>=releaseAt){release();return;}
     if(kind==Kind::Hidden)return;
     if(!pane.ready&&GetTickCount64()>launched+12000){fallback();return;}
@@ -236,6 +307,6 @@ void tick(){
         keyAnchor=true;
     }
     if(!place()){hide(true);return;}
-    if(lastSent!=mail::feed.revision)refresh();
+    if(lastSent!=mail::feed.revision&&!entryCycle.deadline)refresh();
 }
 }

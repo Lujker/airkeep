@@ -1452,6 +1452,7 @@ int stopTests(const wstring& distro){
     std::cout<<"Stop controls passed"<<std::endl;return 0;
 }
 #include "packaged.cpp"
+#include "flyout.cpp"
 #include "efficiency.cpp"
 #include "letterbox.cpp"
 int main(int argc,char** argv) {
@@ -1470,6 +1471,7 @@ int main(int argc,char** argv) {
     if(argc==2&&std::string(argv[1])=="--idle-test")return packagedDashboard(-4);
     if(argc==2&&std::string(argv[1])=="--frame-test")return packagedDashboard(-3);
     if(argc==2&&std::string(argv[1])=="--recovery-test")return packagedDashboard(-2);
+    if(argc==2&&std::string(argv[1])=="--hover-test")return offscreenHover();
     if(argc==2&&std::string(argv[1])=="--peek-test")return packagedDashboard(-1,true);
     if(argc==2&&std::string(argv[1])=="--download-fixture"){
         char block[8192]{};DWORD written=0;

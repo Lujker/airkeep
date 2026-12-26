@@ -6,20 +6,32 @@
 </head><body><div id="panel"></div>
 <script>
 (()=>{
- const bridge=window.chrome.webview,post=o=>bridge.postMessage(o)
- let ui,hover=true,lang=false
+ const bridge=window.chrome.webview
+ let ui,hover=true,lang=false,visit=0,quiet=false
+ const post=o=>{if(!quiet)bridge.postMessage({...o,visit})}
  bridge.addEventListener('message',({data:frame})=>{
+   if(frame.suspend){
+      quiet=true;visit=0
+      document.body.inert=true;document.body.style.visibility='hidden'
+      return
+   }
    if(frame.sleep){document.getElementById('panel').replaceWith(Object.assign(document.createElement('div'),{id:'panel'}));ui=null;return}
    if(!frame.mail)return
+   if(frame.visit)visit=frame.visit
+   if(frame.ack&&ui)ui.reopen(frame.peek)
    if(ui&&lang!==frame.ru){document.getElementById('panel').replaceWith(Object.assign(document.createElement('div'),{id:'panel'}));ui=null}
    lang=frame.ru
    if(!ui)ui=window.PulseInbox({host:document.getElementById('panel'),ru:lang,compact:true,peek:frame.peek,
       send:o=>post({cmd:'edit',...o}),close:()=>post({cmd:'hide'}),
       visit:(n,where)=>post({cmd:'visit',id:n?.id||0,where})})
-   else if(hover!==frame.peek)ui.pin(!frame.peek)
+   else if(!frame.ack&&hover!==frame.peek)ui.pin(!frame.peek)
    hover=frame.peek
    ui.update(frame.mail)
    if(frame.settings)ui.configure()
+   if(frame.ack){
+      document.body.inert=false;document.body.style.visibility='';quiet=false
+      post({cmd:'painted'})
+   }
    if(frame.focus&&!hover)document.getElementById('panel').shadowRoot.querySelector('#term')?.focus()
  })
  document.addEventListener('pointerdown',e=>{if(hover&&e.button===0)post({cmd:'pin'})},true)

@@ -25,7 +25,7 @@ try {
     foreach ($file in 'WslPulse.exe','widget.exe','ui-test.exe','view-test.exe','pipes.exe') {
         if (!(Test-Path -LiteralPath "build/$file")) { throw "Missing $file. Run build.cmd qa first." }
     }
-    foreach ($flag in '--packaged-test','--peek-test','--migration-test','--stop-test','--efficiency-test','--idle-test') {
+    foreach ($flag in '--packaged-test','--peek-test','--hover-test','--migration-test','--stop-test','--efficiency-test','--idle-test') {
         Write-Output "Running widget $flag"
         .\build\widget.exe $flag
         if ($LASTEXITCODE) { throw "widget $flag failed" }

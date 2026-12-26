@@ -1,6 +1,7 @@
 // Notification feed for a single user session. All changes run on the window
 // thread. The event journal, this feed and OS notification history are separate.
 namespace letterbox {void refresh(bool force,bool notify);void addTo(J&,bool);bool edit(const J&);}
+namespace fly {void privacyChanged();}
 namespace mail {
 using Event=chronicle::Event;
 constexpr auto feedKey=L"PulseInbox.v1";
@@ -207,6 +208,7 @@ J payload(bool full,bool reveal=false){
     return result;
 }
 void publish(bool reveal=false,bool reject=false){
+    if(feed.prefs.privateText)fly::privacyChanged();
     if(!primary.ready)return;
     if(requested){reveal=true;requested=false;}
     if(reveal)open=true;

@@ -114,10 +114,42 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         auto combined=beginMeter()->web;
         assert(!meter::usingMail&&combined.size()==std::set<DWORD>(combined.begin(),combined.end()).size());
         if(meter::available)assert(!combined.empty());
-        primary.web.Reset();fly::pane.web.Reset();fly::pane.window=nullptr;
+        primary.web.Reset();
+        // Use only the hidden test parent. Intercept every acknowledgement
+        // before the point that would make a native flyout visible.
+        auto& cycle=fly::entryCycle;
+        auto& popup=fly::pane;
+        popup.ready=true;popup.controller=surface.controller;popup.auxiliary=113;
+        cycle.start(10);auto stale=cycle.id;
+        assert(!cycle.accept(stale,3010));cycle.end();
+        assert(!cycle.current(stale));
+        mail::feed.take({at,chronicle::Service,chronicle::Failed,"demo-unit","Demo"});
+        for(int step=0;step<10;step++){
+            fly::kind=fly::Kind::Hover;
+            cycle.start(GetTickCount64());
+            popup.inbox.push_back({{"cmd","hide"},{"visit",stale}});
+            fly::process();
+            assert(fly::kind==fly::Kind::Hover&&cycle.id!=stale);
+            popup.controller->put_IsVisible(TRUE);
+            fly::refresh();
+            auto ack=command("painted");
+            assert(!IsWindowVisible(surface.window)&&ack.at("visit")==cycle.id);
+            assert(!cycle.accept(stale,GetTickCount64()));
+            assert(cycle.accept(ack.at("visit"),GetTickCount64()));
+            assert(evaluate(preview)==true);
+            assert(!cycle.accept(cycle.id,GetTickCount64()));
+            stale=cycle.id;
+            fly::hide(true);
+            assert(evaluate(L"document.body.inert&&document.body.style.visibility==='hidden'")==true);
+        }
+        assert(cycle.exposed&&!cycle.recycle(false)&&cycle.recycle(true));
+        surface.controller.Reset();surface.web.Reset();auto previous=surface.window;surface.window=nullptr;
+        // Enabling privacy retires the old controller even while it is hidden.
+        mail::feed.prefs.privateText=true;
+        mail::publish();
+        assert(!cycle.exposed&&!popup.window&&!popup.ready&&!popup.web&&!IsWindow(previous));
         assert(beginMeter()->web.empty()&&!meter::hasDocument);
-        surface.controller->Close();surface.controller.Reset();surface.web.Reset();
-        DestroyWindow(surface.window);surface.window=nullptr;
+        mail::feed=originalFeed;
         std::cout<<"Embedded taskbar inbox: inert hover, privacy projection, shared actions and accessible controls passed."<<std::endl;
         return 0;
     }

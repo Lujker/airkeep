@@ -10,7 +10,7 @@ Pulse groups repeated failures by source and target. The original time and repea
 
 Turn on the taskbar widget, then enable **Notification tile** under **Settings → Taskbar** or **Tiles**. The tile uses spare room after the metrics. If it cannot fit, use the tray or choose a global notification shortcut. A shortcut already in use is reported. The previous Pulse icon and Windows taskbar stay in place.
 
-Hover for a preview without marking messages read. Click to keep it open, search and reply. Right-click for quiet mode and delivery settings. Escape or another window closes the flyout. Text can be hidden outside the dashboard. A session lock clears the preview. Screen sharing tools that Windows does not report as presentation mode can still capture visible text. Turn on text hiding before sharing.
+Hover for a preview without marking messages read. Click to keep it open, search and reply. Right-click for quiet mode and delivery settings. Escape or another window closes the flyout. Reopening starts in the feed. Drafts may survive a brief close, but the temporary view is released after 20 seconds. Text can be hidden outside the dashboard. Switching on privacy retires any preview that displayed message text and clears its temporary replies. A session lock clears the preview. Screen sharing tools that Windows does not report as presentation mode can still capture visible text. Turn on text hiding before sharing.
 
 ## Notifications from other apps
 

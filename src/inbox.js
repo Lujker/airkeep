@@ -272,5 +272,11 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
     }
     paint()
     if(first&&!mode&&!compact)(q('#term')||q('button'))?.focus({preventScroll:true})
- },pin(value){mode=!value;paint()},configure(){settings=true;mode=false;paint(true)}}
+ },reopen(preview){
+     // The next visit starts in the feed. Don't expose a previous search,
+     // confirmation, settings form or half-written reply during hover.
+     mode=!!preview;settings=confirm=false;snooze=replyTo=filter=source=0;term=localError=''
+     if(q('#term'))q('#term').value=''
+     body.scrollTop=0;limit=pageSize
+  },pin(value){mode=!value;paint()},configure(){settings=true;mode=false;paint(true)}}
 }
