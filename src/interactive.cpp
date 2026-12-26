@@ -6,6 +6,7 @@
 #include <WebView2.h>
 #include <json.hpp>
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <memory>
@@ -28,6 +29,7 @@ struct WStr {
 };
 #ifdef PULSE_WEB_FIXTURE
 unsigned testClaimed{},testRetired{};
+std::atomic<int> testLayoutWidth{};
 struct BrowserWitness {
     DWORD pid{};
     HANDLE process{};
@@ -45,7 +47,8 @@ struct WebSession {
     HFONT font{};UINT dpi{};
     std::shared_ptr<BrowserHost> host;
     bool docked=false;
-    RECT attached{};
+    RECT attached{},rendered{};
+    bool hasBounds=false,withBrowser=false;
     static HBRUSH background(){static auto brush=CreateSolidBrush(RGB(32,32,34));return brush;}
     bool arrange(){
         HWND owner=host?host->parent.load():nullptr;
@@ -57,7 +60,7 @@ struct WebSession {
             SetWindowLongPtrW(window,GWL_STYLE,WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS);
             SetParent(window,owner);
             if(GetParent(window)!=owner)return false;
-            docked=true;
+            docked=true;hasBounds=false;
         }
         if(IsIconic(owner))return true;
         if(!EqualRect(&attached,&rc)||dpi!=GetDpiForWindow(owner)){
@@ -67,6 +70,7 @@ struct WebSession {
             if(!SetWindowPos(window,HWND_TOP,edge,top,std::max(1L,rc.right-2*edge),std::max(1L,rc.bottom-top-edge),
                    SWP_NOACTIVATE|SWP_FRAMECHANGED))return false;
             size();
+            if(!hasBounds)return false;
             if(controller)controller->NotifyParentWindowPositionChanged();
         }
         return true;
@@ -94,8 +98,12 @@ struct WebSession {
     ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> events;
     void size(){
         RECT rc{};
-        if(!window||!GetClientRect(window,&rc))return;
+        if(!window||!header||!site||!stop||!resume||!GetClientRect(window,&rc))return;
         const UINT currentDpi=GetDpiForWindow(window);
+        // SetWindowPos already sends WM_SIZE. Avoid a second layout and paint
+        // when arrange() or WM_DPICHANGED follows the same resize.
+        if(hasBounds&&font&&dpi==currentDpi&&withBrowser==bool(controller)&&EqualRect(&rendered,&rc))return;
+        hasBounds=false;
         auto scale=[&](int n){return MulDiv(n,int(currentDpi),96);};
         if(!font||dpi!=currentDpi){
             auto next=CreateFontW(-scale(13),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
@@ -111,12 +119,32 @@ struct WebSession {
         int left=scale(12),gap=scale(8),actionWidth=std::min(scale(128),std::max(1,(w-left*2-gap)/2));
         int actionY=scale(stack?77:21);
         const int textWidth=std::max(1,w-2*left-(stack?0:(2*actionWidth+2*gap)));
-        MoveWindow(site,left,scale(8),textWidth,scale(20),TRUE);
-        MoveWindow(header,left,scale(29),textWidth,scale(46),TRUE);
-        MoveWindow(resume,w-left-actionWidth,actionY,actionWidth,scale(32),TRUE);
-        MoveWindow(stop,w-left-2*actionWidth-gap,actionY,actionWidth,scale(32),TRUE);
+        struct Place {HWND child;int x,y,width,height;};
+        const std::array<Place,4> controls={{
+            {site,left,scale(8),textWidth,scale(20)},
+            {header,left,scale(29),textWidth,scale(46)},
+            {resume,w-left-actionWidth,actionY,actionWidth,scale(32)},
+            {stop,w-left-2*actionWidth-gap,actionY,actionWidth,scale(32)}
+        }};
+        // Commit the prompt and its buttons together to avoid showing half
+        // the previous row while crossing the stacked layout breakpoint.
+        auto batch=BeginDeferWindowPos(int(controls.size()));
+        for(auto& pos:controls){
+            if(!batch)break;
+            batch=DeferWindowPos(batch,pos.child,nullptr,pos.x,pos.y,pos.width,pos.height,
+                SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+        if(!batch||!EndDeferWindowPos(batch)){
+            for(auto& pos:controls)
+                if(!MoveWindow(pos.child,pos.x,pos.y,pos.width,pos.height,TRUE))return;
+        }
+        rendered=rc;withBrowser=bool(controller);
         rc.top=std::min(rc.bottom,LONG(scale(stack?121:78)));
-        if(controller)controller->put_Bounds(rc);
+        if(controller&&FAILED(controller->put_Bounds(rc)))return;
+        hasBounds=true;
+#ifdef PULSE_WEB_FIXTURE
+        if(docked)testLayoutWidth=w;
+#endif
     }
     static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         auto self=reinterpret_cast<WebSession*>(GetWindowLongPtrW(h,GWLP_USERDATA));

@@ -82,10 +82,13 @@ int main(int argc,char** argv){
         0,0,500,940,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     assert(parent);
     for(int test=0;test<2;test++){
+        testLayoutWidth=0;
         request.host=std::make_shared<BrowserHost>();request.ru=test==0;
         auto work=std::async(std::launch::async,[&]{return run(L"/login",{{"assist"}},15000,true);});
         auto started=GetTickCount64();
-        bool observed=false,resized=false,responded=false;
+        const int split=MulDiv(690,int(GetDpiForWindow(parent)),96);
+        const std::array widths={492,1732,split-1,split,split+1,492,split,517,890,492,1732};
+        size_t checked=0;bool responded=false;
         while(work.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready){
             MSG m;
             while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
@@ -94,25 +97,31 @@ int main(int argc,char** argv){
             auto dock=FindWindowExW(parent,nullptr,L"PulseScopedBrowser",nullptr);
             if(dock&&!responded&&(GetWindowLongW(dock,GWL_STYLE)&WS_VISIBLE)){
                 assert(GetParent(dock)==parent&&(GetWindowLongW(dock,GWL_STYLE)&WS_CHILD));
-                RECT rect{},primary{},secondary{},label{};
+                // The worker owns the dialog. Window size alone can be new
+                // before its WM_SIZE handler has placed the child controls.
+                if(testLayoutWidth.load()!=widths.at(checked)){Sleep(5);continue;}
+                RECT rect{},primary{},secondary{},label{},dockArea{};
                 auto site=FindWindowExW(dock,nullptr,L"STATIC",nullptr);
                 auto text=FindWindowExW(dock,site,L"STATIC",nullptr);
                 assert(text&&GetClientRect(dock,&rect)&&GetWindowRect(text,&label)&&
                     GetWindowRect(GetDlgItem(dock,1),&primary)&&GetWindowRect(GetDlgItem(dock,2),&secondary));
-                if(!observed){
-                    if(rect.right!=492){Sleep(5);continue;}
-                    assert(label.right-label.left>200&&label.bottom<=primary.top&&secondary.right<=primary.left);
-                    observed=true;SetWindowPos(parent,nullptr,0,0,1740,980,SWP_NOZORDER|SWP_NOACTIVATE);
-                }else if(rect.right==1732){
-                    assert(label.right<=secondary.left&&secondary.right<=primary.left);
-                    resized=true;responded=true;
+                assert(GetWindowRect(dock,&dockArea)&&rect.right==widths.at(checked));
+                assert(secondary.right<=primary.left&&primary.right<=dockArea.right&&
+                    label.left>=dockArea.left&&secondary.left>=dockArea.left&&label.right>label.left+200);
+                if(rect.right<split)assert(label.bottom<=primary.top&&label.bottom<=secondary.top);
+                else assert(label.right<=secondary.left);
+                if(++checked<widths.size()){
+                    assert(SetWindowPos(parent,nullptr,0,0,widths.at(checked)+8,980,SWP_NOZORDER|SWP_NOACTIVATE));
+                }else{
+                    responded=true;
                     PostMessageW(dock,test?WM_CLOSE:WM_COMMAND,1,0);
                 }
             }
             Sleep(8);
         }
         auto response=work.get();
-        assert(observed&&resized&&responded&&!FindWindowExW(parent,nullptr,L"PulseScopedBrowser",nullptr));
+        assert(checked==widths.size()&&responded&&!FindWindowExW(parent,nullptr,L"PulseScopedBrowser",nullptr));
+        std::cout<<"Validated "<<checked<<" prompt widths on the owning STA"<<std::endl;
         assert(test?response.code=="cancelled":response.ok);
         SetWindowPos(parent,nullptr,0,0,500,940,SWP_NOZORDER|SWP_NOACTIVATE);
     }
