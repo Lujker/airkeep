@@ -21,6 +21,7 @@
 !/tests/pace.py
 !/tests/monitor.js
 !/tests/processes.js
+!/tests/chronicle.js
 !/tests/diagnostics.js
 !/tests/compatibility.js
 !/tests/parity.js

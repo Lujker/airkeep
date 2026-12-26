@@ -355,6 +355,8 @@ void pollModes(ULONGLONG now){
     bool latched=pressureWindow.high&&now>=pressureWindow.last&&now-pressureWindow.last<=diagnosis::gap&&
         pressureWindow.limit==policy.threshold&&pressureWindow.duration==policy.duration;
     const bool high=pressureWindow.observe(now,diagnosis::trace.rows.back().ram,policy.threshold,policy.duration);
+    if(high&&!latched&&now>=snooze)chronicle::emit(chronicle::Pressure,chronicle::High);
+    if(!high&&latched)chronicle::emit(chronicle::Pressure,chronicle::Recovered);
     if(!high){alarm=false;muted=false;}
     if(active()==4)alarm=false;
     bool notify=high&&!latched&&data["warn"]==true&&!muted&&now>=snooze&&active()!=4;

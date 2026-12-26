@@ -48,6 +48,7 @@ auto& view=primary.view;
 bool woke=false,initial=true,busy=false;
 int interval=2;
 #include "cadence.hpp"
+#include "chronicle.hpp"
 bool pinned=setting(L"DeskPinned",0)!=0;
 struct Prompt { wstring text; };
 J pending;
@@ -67,6 +68,7 @@ void scanServices(bool force=false){
 void deliverServices(J catalogRows){
     if(!primary.ready){scmImages={};nativeServices=nullptr;scmFull=true;return;}
     if(!catalogRows.is_array())scmImages={};
+    else chronicle::observeServices("",catalogRows);
     J changes=scmFull?J(nullptr):serviceDelta(nativeServices,catalogRows);
     if(!changes.is_null()&&changes.empty())return;
     nativeServices=std::move(catalogRows);
@@ -135,6 +137,7 @@ void deliverGuests(J&& batch,uint64_t request){
         auto name=wide(d.at("machine"));
         if(!isUp(name)||guestBlocked(name))continue;
         if(d.contains("units")){
+            chronicle::observeServices(utf(name),d.at("units"));
             auto& ids=unitCatalog[name];ids.clear();
             for(auto& u:d["units"])ids.insert(u["id"].get<string>());
         }
@@ -1444,5 +1447,5 @@ void requestControl(int id){
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

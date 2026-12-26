@@ -32,10 +32,12 @@ void prune(J& items,long long now){
 void init(){
     if(loaded)return;
     enabled=setting(enabledName,0)==1;
+    chronicle::init(enabled);
     entries=load(keyName,J::array());prune(entries,minute());
     loaded=true;
 }
 void flush(){
+    chronicle::flush();
     if(!dirty||IsUserAnAdmin())return;
     auto dataText=dump(entries);
     while(dataText.size()>430000&&entries.size()>1){
@@ -47,9 +49,16 @@ void flush(){
 }
 void publish(){
     init();
-    send({{"timeline",{{"enabled",enabled},{"samples",entries},{"now",minute()},{"pending",dirty}}}});
+    auto& book=chronicle::book;book.prune(graphs::now());
+    send({{"timeline",{{"enabled",enabled},{"samples",entries},{"now",minute()},{"pending",dirty||book.dirty},
+        {"retention",book.retention},{"events",book.payload()}}}});
 }
 void update(ULONGLONG now){
+    chronicle::observeGuests();
+    if(now>=nextFlush){
+        chronicle::book.prune(graphs::now());
+        if(!enabled||now<nextSample||sample.memory<0||sample.cpu<0){flush();nextFlush=now+60000;}
+    }
     if(!enabled||now<nextSample||sample.memory<0||sample.cpu<0)return;
     nextSample=now+60000;
     auto ram=processes.ranked(true,false),cpu=processes.ranked(true,true);
@@ -63,7 +72,7 @@ void update(ULONGLONG now){
         ram.empty()?"":label(ram[0].name),ram.empty()?0:ram[0].ram/1048576,
         cpu.empty()||cpu[0].cpu<0?"":label(cpu[0].name),cpu.empty()?0:std::max(0,int(cpu[0].cpu))}));
     prune(entries,t);dirty=true;
-    if(now>=nextFlush){flush();nextFlush=now+300000;}
+    if(now>=nextFlush){flush();nextFlush=now+60000;}
     if(primary.visible()&&view==9)publish();
 }
 void handle(const J& req){
@@ -72,10 +81,19 @@ void handle(const J& req){
         if(!approve(tr(L"Clear saved resource history?",L"Очистить сохранённую историю нагрузки?")))return;
         storeText(keyName,L"[]");center::require(stored(keyName)==L"[]");
         entries=J::array();dirty=false;nextSample=GetTickCount64()+60000;
+        chronicle::book.clear();chronicle::resetBaseline();chronicle::flush();
+        center::require(!chronicle::book.dirty);
+    }else if(op=="retention"){
+        int choice=req.at("value").get<int>();
+        center::require(choice>=0&&choice<=2);
+        auto& book=chronicle::book;
+        if(choice<book.retention&&!book.rows.empty()&&!approve(tr(L"Shorten event retention and remove older events?",L"Сократить срок хранения и удалить старые события?")))return;
+        remember(chronicle::keepKey,choice);center::require(setting(chronicle::keepKey,9)==DWORD(choice));
+        book.retention=choice;book.prune(graphs::now());chronicle::flush();
     }else if(op=="enable"){
         bool on=req.at("value").get<bool>();
         remember(enabledName,on?1:0);center::require(setting(enabledName,0)==DWORD(on));
-        enabled=on;
+        enabled=on;chronicle::configure(on);
         if(on)nextSample=0;else flush();
     }
     publish();

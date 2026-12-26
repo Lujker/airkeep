@@ -57,6 +57,7 @@ void closeRun(const string& code,ULONGLONG now){
     recent.push_back({{"id",runId},{"status",code},{"duration",now>=runAt?now-runAt:0},
         {"time",std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}",tm.wYear,tm.wMonth,tm.wDay,tm.wHour,tm.wMinute,tm.wSecond)},{"events",eventsInRun}});
     while(recent.size()>16||(!recent.empty()&&recent.dump().size()>22000))recent.erase(recent.begin());
+    chronicle::emit(chronicle::Flow,code=="ok"?chronicle::Completed:code=="cancelled"||code=="profile"?chronicle::Cancelled:chronicle::Failed,runId);
     storeText(runsKey,dump(recent));runId.clear();
 }
 
