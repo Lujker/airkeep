@@ -158,9 +158,10 @@ document.addEventListener('keydown',e=>{
    else $('#hits button')?.focus()
  }else if(e.target.dataset.answer&&k==='Enter')dispatch('send:custom',e.target)
  else if(k==='Tab'&&S.panel&&!S.hover&&e.target.closest('#floater')){
-  const focusables=$$('#floater button:not(:disabled),#floater input')
+  const focusables=$$('#floater :is(button,input,select,textarea):not(:disabled)').filter(n=>n.getClientRects().length)
   if(!focusables.length)return
-  if(e.target===focusables.at(-1)&&!e.shiftKey)focusables[0].focus()
+  if(e.target===el('floater'))(e.shiftKey?focusables.at(-1):focusables[0]).focus()
+  else if(e.target===focusables.at(-1)&&!e.shiftKey)focusables[0].focus()
   else if(e.target===focusables[0]&&e.shiftKey)focusables.at(-1).focus()
   else return
  }else if(typing)return
@@ -186,7 +187,7 @@ document.addEventListener('keydown',e=>{
    S.procScroll=table.scrollTop;procPress(rows[next].id,e)
   }
  }else if(e.target.closest('#dock')&&['ArrowLeft','ArrowRight'].includes(k)){
-  const n=e.target.closest('button'),list=$$('#dock button'),dir=k==='ArrowLeft'?-1:1
+  const n=e.target.closest('button'),list=$$('#dock button:not(:disabled)').filter(b=>b.getClientRects().length),dir=k==='ArrowLeft'?-1:1
   if(e.ctrlKey&&n?.dataset.app)dispatchFrom('moveApp:'+n.dataset.app+':'+dir,n,e)
   else list[(list.indexOf(n)+dir+list.length)%list.length]?.focus()
  }else if(k==='Enter'&&S.screen==='resources'&&!e.target.closest('button')&&S.selected)goProcess(S.selected)
@@ -228,7 +229,7 @@ document.addEventListener('pointerover',e=>{
   hoverId=setTimeout(()=>{if(b.isConnected&&pointing===b&&(!S.panel||S.hover))popup(custom.slice(4),b,true)},300)
   return
  }
- if(b.closest('#middle')||b.dataset.app&&S.windows.some(x=>x.app===b.dataset.app)){
+ if(b.closest('#middle')||b.dataset.app&&activeWindows().some(x=>x.app===b.dataset.app)){
   clearTimeout(leaveId)
   if(b.closest('#middle'))S.floating=currentEvent()?.id
   hoverId=setTimeout(()=>{
@@ -273,7 +274,20 @@ document.addEventListener('drop',e=>{
  keepFocus(()=>drawUI())
 })
 document.addEventListener('dragend',()=>{dragged=null})
-window.addEventListener('resize',()=>{finishNode(true);clearHover();drawDock();positionPopup();if(el('processTable'))drawProcessRows();if(el('serviceTable'))paintServiceList()})
-window.addEventListener('blur',()=>{clearHover();if(S.hover)dismiss()})
+let resizeFrame=0
+function reflowScene(){
+ resizeFrame=0
+ dragged=null;pointing=null;finishNode(true);clearHover()
+ const focus=document.activeElement,inBar=focus?.closest('#desktop')
+ keepFocus(()=>{
+  drawDock();positionPopup()
+  if(el('processTable'))drawProcessRows()
+  if(el('serviceTable'))paintServiceList()
+ })
+ if(inBar&&!document.activeElement?.closest('#desktop'))($('#dock .startBtn')||$('.native button'))?.focus({preventScroll:true})
+ if(S.panel&&el('floater').contains(document.activeElement))document.activeElement.scrollIntoView({block:'nearest',behavior:'instant'})
+}
+window.addEventListener('resize',()=>{if(!resizeFrame)resizeFrame=requestAnimationFrame(reflowScene)})
+window.addEventListener('blur',()=>{dragged=null;finishNode(true);clearHover();if(S.hover)dismiss()})
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(cfg().theme==='auto')applyTheme()})
 drawUI()

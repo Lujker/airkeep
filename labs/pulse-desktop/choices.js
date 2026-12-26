@@ -110,7 +110,11 @@ function activate(id){
  drawOther();drawDock()
 }
 function launch(app,source,immediate=false){
- const list=S.windows.filter(x=>x.app===app)
+ const list=panelWindows().filter(x=>x.app===app)
+ if(!list.length){
+  const elsewhere=S.windows.find(w=>w.app===app&&!w.closed)
+  if(elsewhere)return activate(elsewhere.id)
+ }
  if(app==='settings')return page('settings')
  if(app==='docker'&&!S.guests.some(g=>g.id==='docker'))return announce(L('Docker Desktop is unavailable','Docker Desktop недоступен'))
  if(!apps()[app])return

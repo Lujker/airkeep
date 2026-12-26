@@ -1,9 +1,12 @@
 // Window groups may contain several views of a single process or separate instances.
+function panelWindows(){
+ return S.windows.filter(w=>!w.closed&&w.desktop===0&&!w.cloaked&&(!cfg().localWindows||w.monitor===screenNumber()||w.app==='pulse'&&S.min))
+}
 function activeWindows(){
- return S.windows.filter(w=>!w.closed&&w.desktop===0&&!w.cloaked&&(!w.extraApp||cfg().crowd||w.id===S.active||S.apps.includes(w.app)))
+ return panelWindows().filter(w=>(!w.extraApp||cfg().crowd||w.id===S.active||S.apps.includes(w.app)))
 }
 function visibleApps(){
- const seen=new Set([...S.apps,...activeWindows().map(w=>w.app)])
+ const seen=new Set([...(S.min?['pulse']:[]),...S.apps,...activeWindows().map(w=>w.app)])
  return Array.from(seen).filter(k=>Object.hasOwn(apps(),k))
 }
 const winProblem=reason=>({

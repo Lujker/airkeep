@@ -25,7 +25,7 @@ const settingsLabel=()=>pageName('settings')
 const layoutLabel=()=>L('Layout','Раскладка')
 const prefsTabs=()=>[desktopLabel(),visuals(),L('Applications','Приложения'),L('Access','Доступ')]
 const switchNames=()=>({glass:L('Transparency','Прозрачность'),motion:L('Motion','Анимация'),high:L('High contrast','Высокий контраст'),privacy:L('Hide private content','Скрыть личные данные'),
- zoom:L('Enlarge on hover','Увеличение при наведении'),top:L('Place at top','Расположение сверху'),autoHide:L('Hide panel until hover','Скрывать до наведения'),separators:L('Dividers','Разделители'),crowd:L('More applications','Больше приложений'),quiet:L('Do not disturb','Не беспокоить'),
+ localWindows:L('Show windows from this display only','Окна только с этого экрана'),zoom:L('Enlarge on hover','Увеличение при наведении'),top:L('Place at top','Расположение сверху'),autoHide:L('Hide panel until hover','Скрывать до наведения'),separators:L('Dividers','Разделители'),crowd:L('More applications','Больше приложений'),quiet:L('Do not disturb','Не беспокоить'),
  eco:L('Save energy','Экономия заряда'),rate:L('Keep awake','Не засыпать'),wifi:'Wi-Fi',bluetooth:'Bluetooth',sound:L('Sound','Звук')})
 const applyTheme=()=>{
  const c=cfg(),root=document.documentElement
@@ -43,7 +43,7 @@ function drawLab(){
  flag('flip:crowd','braces',switches.crowd,c.crowd)+flag('flip:privacy','shield',switches.privacy,privacy())+
  divider+btn('lang',langRu()?'EN':'RU','','',langRu()?'English':'Русский')+
  ib('reset','back',L('Reset demo','Сбросить макет'))+'</div>'+
- '<div>'+btn('origin',S.original?L('Show Pulse','Показать Pulse'):L('Back to Windows','Вернуть Windows'),S.original?'pulse':'desk','','Esc')+'</div>'
+ '<div>'+btn('origin',S.original?L('Show Pulse','Показать Pulse'):L('Back to Windows','Вернуть Windows'),S.original?'pulse':'desk','',(S.original?L('Show Pulse','Показать Pulse'):L('Back to Windows','Вернуть Windows'))+' · Esc')+'</div>'
 }
 function drawChrome(){
  const c=cfg()
@@ -160,16 +160,16 @@ function drawBarContents(){
   return
  }
  const c=cfg(),widthAvailable=availableWidth(),small=widthAvailable<1180||c.layout==='Minimal',tiny=widthAvailable<880
- const show=m=>c.modules.includes(m)
+ const show=m=>c.modules.includes(m)||m==='apps'&&S.min
  const current=S.windows.find(w=>w.id===S.active)?.app
  const groups=WindowIndex.windowsIndex(activeWindows(),0).groups
  const opened=w=>groups.get(w)||[]
  const source=visibleApps()
  const count=show('apps')?Math.max(1,Math.floor(((Math.min(1640,widthAvailable-24)-Math.min(270,Math.max(196,widthAvailable*.18)))/2-(tiny?146:small?219:286))/40)):0
  const overflow=source.length>count
- const visible=source.slice(0,Math.max(count,1))
- const priority=S.min&&S.apps.includes('pulse')?'pulse':current
- if(show('apps')&&source.includes(priority)&&!visible.includes(priority))visible[visible.length-1]=priority
+ const visible=widthAvailable<=555&&source.includes('pulse')?['pulse']:source.slice(0,Math.max(count,1))
+ const priority=S.min?'pulse':current
+ if(widthAvailable>555&&show('apps')&&source.includes(priority)&&!visible.includes(priority))visible[visible.length-1]=priority
  const start='<div class="island">'+cmd('pop:launch',I('start',22),'ib startBtn '+chosen(S.panel,'launch'),starts()+' · Ctrl+K')+
  (!tiny&&c.layout!=='Minimal'?ib('pop:launch','search',L('Search','Поиск')):'')+'</div>'
  const group=show('apps')?'<div class="island appGroup">'+visible.map(k=>{

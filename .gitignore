@@ -25,6 +25,9 @@
 !/tests/desktop-builder.js
 !/tests/desktop-agents.js
 !/tests/desktop-modes.js
+!/tests/desktop-screens.js
+!/tests/desktop-geometry.js
+!/tests/desktop-access.js
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
@@ -37,6 +40,7 @@
 !/labs/pulse-desktop/objects.js
 !/labs/pulse-desktop/window-model.js
 !/labs/pulse-desktop/lookup.js
+!/labs/pulse-desktop/display-plan.js
 !/labs/pulse-desktop/view.js
 !/labs/pulse-desktop/events.js
 !/labs/pulse-desktop/devices.js

@@ -9,10 +9,10 @@ const PanelPlan=(()=>{
  const areas=['left','right','hover']
  const menu={layout:['Islands','Classic','Minimal'],panelTheme:['match','dark','light'],density:['small','normal','large'],tint:['cyan','violet','mint']}
  const limits={radius:[6,25],blur:[0,48],opacity:[65,100],gap:[4,14]}
- const switches=['top','wrap','autoHide','separators','zoom','crowd']
+ const switches=['localWindows','top','wrap','autoHide','separators','zoom','crowd']
  const clean=(list,valid)=>Array.from(new Set((Array.isArray(list)?list:[]).filter(k=>valid.includes(k))))
  function shape(input={}){
-  const c={layout:'Islands',modules:basic.slice(),widgets:['cpu','ram','net'],bindings:{},radius:22,gap:8,blur:32,opacity:92,autoHide:false,top:false,wrap:false,
+  const c={layout:'Islands',modules:basic.slice(),widgets:['cpu','ram','net'],bindings:{},radius:22,gap:8,blur:32,opacity:92,localWindows:false,autoHide:false,top:false,wrap:false,
    zoom:true,separators:false,crowd:false,panelTheme:'match',density:'normal',tint:'cyan'}
   if(input==null||typeof input!=='object')return c
   for(const [k,allowed] of Object.entries(menu))if(allowed.includes(input[k]))c[k]=input[k]

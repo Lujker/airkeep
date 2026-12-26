@@ -72,7 +72,7 @@ function launchPanel(){
    ib('page:settings','settings',settingsLabel())+ib('pop:power','power',L('Power · demo','Питание · пример'))+'</div>'
 }
 function moreWindows(group=''){
- const values=S.windows.filter(x=>!group||x.app===group)
+ const values=panelWindows().filter(x=>!group||x.app===group)
  if(!group)return popHeading(L('All windows','Все окна'))+values.map(x=>row('win:'+x.id,pad(x.app),privacy()?masked():x.title,appNames(x.app),x.id===S.active?dot():I('right',14))).join('')
  return popHeading(appNames(group),btn('pinApp:'+group,S.apps.includes(group)?L('Unpin','Открепить'):L('Pin','Закрепить'),'pin','link'))+
  '<div class="winGrid">'+values.map(windowCard).join('')+'</div>'+
@@ -157,8 +157,11 @@ function positionPopup(){
  }else if(a?.closest('#lab,#title,#nav')){
    y=(bounds.bottom+h<=innerHeight-15)?bounds.bottom+7:Math.max(10,Math.min(innerHeight-12-h,bounds.top-h-8))
  }else if(S.panel==='help'&&!bounds)y=(innerHeight-h)/2
- n.style.left=clamp(Math.round(x),10,Math.max(10,innerWidth-w-10))+'px'
- n.style.top=clamp(Math.round(y),10,Math.max(10,innerHeight-h-10))+'px'
+ const box=DisplayPlan.fit({x:Math.round(x),y:Math.round(y),w,h},{x:0,y:0,w:innerWidth,h:innerHeight},10)
+ if(box){
+  n.style.left=box.x+'px'
+  n.style.top=box.y+'px'
+ }
 }
 function resolveAnchor(){
  if(S.source?.isConnected&&!S.source.closest('#floater'))return S.source

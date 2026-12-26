@@ -9,8 +9,8 @@ const root=path.join(__dirname,'..'),dir=path.join(root,'build/desktop-lab')
 execFileSync(process.execPath,[path.join(root,'tools/desktop-lab.js')])
 const shots=process.env.PULSE_REPORT?path.join(root,process.env.PULSE_REPORT,'desktop'):null
 if(shots)fs.mkdirSync(shots,{recursive:true})
-async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=false}){
- const context=await b.newContext({viewport:{width,height},offline:true,deviceScaleFactor:dpi,reducedMotion:full?'no-preference':'reduce'})
+async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=false,topBar=false,max=false,forced=false,opaque=false,matrix=false}){
+ const context=await b.newContext({viewport:{width,height},offline:true,deviceScaleFactor:dpi,forcedColors:forced?'active':'none',reducedMotion:full?'no-preference':'reduce'})
  const p=await context.newPage()
  const identify=[width,height,lang,dpi,profile].join('-')
  const errors=[]
@@ -23,7 +23,7 @@ async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=fa
  const key=k=>p.keyboard.press(k)
  const field=id=>p.locator('#'+id)
  const check=async k=>assert.equal(await p.evaluate(()=>S.screen),k)
- const shot=async label=>{if(shots)await p.screenshot({path:path.join(shots,label+'-'+identify+'.png'),animations:'disabled'})}
+ const shot=async label=>{if(shots&&(!matrix||['failure','overview','quick','question','minimized'].includes(label)))await p.screenshot({path:path.join(shots,label+'-'+identify+'.png'),animations:'disabled'})}
  const bounds=()=>p.evaluate(()=>{
   let problems=[]
   const elements='#lab,#dock,#dock .cluster,#dock .island,#title,#nav,#view,.page,#status,.grid,.rail,.card,.scope,#floater,#middle button,.pageHead,.tProc,.actions,.setting,.seg'
@@ -47,6 +47,10 @@ async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=fa
   assert.equal(await p.locator('html').getAttribute('lang'),lang)
   if(light)await click('theme','#lab')
   await click('layout:'+profile,'#lab')
+  if(matrix)await p.evaluate(({topBar,opaque,max,forced})=>{
+   S.cfg.top=topBar;S.cfg.glass=!opaque;S.cfg.high=forced;S.max=max
+   drawUI()
+  },{topBar,opaque,max,forced})
   await check('home');await fits();await shot('overview')
   if(width>=1366&&height>=768)assert.ok(await p.evaluate(()=>el('view').scrollHeight<=el('view').clientHeight+1))
   const middle=await p.locator('#middle').boundingBox()
@@ -99,6 +103,7 @@ async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=fa
   await fits();await shot('resources')
   await click('min','#title')
   assert.ok(await field('window').isHidden())
+  if(width<=720)await shot('minimized')
   await click('app:pulse','#dock')
   assert.ok(await field('window').isVisible())
   assert.deepEqual(await sel(),prior)
@@ -222,7 +227,8 @@ async function walkthrough({p,click,action,key,fits,shot,field,check}){
  assert.deepEqual(forbidden,[[],[],false,0])
 }
 
-;(async()=>{
+module.exports={run}
+if(require.main===module)(async()=>{
  const b=await chromium.launch({channel:process.env.PULSE_BROWSER||'msedge'})
  try{
   const variants=[

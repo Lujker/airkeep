@@ -122,7 +122,7 @@ function renderPanelGroup(){
   '<hr>'+titleBar(pageName('resources'),btn('resetGroup:metrics',L('Reset','Сбросить'),'back','link'))+
   '<div class="actions">'+baseDials().map(([k,t])=>btn('dataTile:'+k,t,k,c.widgets.includes(k)?'on':'','',active('metrics')?'':'disabled')).join('')+'</div>'+
   (!active('metrics')?note(L('Enable Resources to edit these widgets.','Включите «Ресурсы» для настройки виджетов.')):'')+
-  settingRow('crowd','stack')
+  settingRow('crowd','stack')+settingRow('localWindows','desk')
 }
 function panelBuilder(){
  const c=cfg(),active=screenNumber()
