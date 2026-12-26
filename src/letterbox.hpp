@@ -266,7 +266,7 @@ J projection(const J& db,long long now){
         if(n.at("expires")<=now||n.at("at")>now)continue;
         auto& client=db.at("profiles").at(n.at("owner").get<string>());
         J row={{"id",n.at("id")},{"e",J::array({n.at("at"),mail::agents,chronicle::Ready,"","",1})},
-            {"first",n.at("first")},{"back",0},{"later",n.at("later")},{"read",n.at("read")},{"pin",n.at("pin")},
+            {"first",n.at("first")},{"cursor",n.at("cursor")},{"back",0},{"later",n.at("later")},{"read",n.at("read")},{"pin",n.at("pin")},
             {"by",client.at("name").get<string>()+" / "+n.at("project").get<string>()+" · "+n.at("thread").get<string>()},
             {"question",n.at("question")==true&&!n.contains("answer")},{"reply",bool(client.at("mask").get<int>()&Replies)},
             {"sent",n.contains("answer")},{"urgent",n.at("urgent")},{"title",n.at("title")},{"text",n.at("text")},
@@ -291,9 +291,14 @@ void action(J& db,const J& request,long long now){
     }
     if(op=="later"){
         int minutes=request.at("mins");require(minutes==0||minutes==15||minutes==60||minutes==240||minutes==1440);
-        n["later"]=minutes?std::min(n.at("expires").get<long long>()-1,now+minutes*60000LL):0;n["read"]=false;return;
+        long long resume=minutes?now+minutes*60000LL:0;
+        require(!resume||resume+1500<n.at("expires").get<long long>());
+        n["later"]=resume;n["read"]=false;return;
     }
-    require(op=="reply"&&!n.contains("answer")&&n.at("question")==true);
+    // The writer can update the question while the reader is typing.
+    // Accept a reply only for the revision the user actually saw.
+    require(op=="reply"&&!n.contains("answer")&&n.at("question")==true&&
+        request.at("cursor").is_number_integer()&&request.at("cursor")==n.at("cursor"));
     require(db.at("profiles").at(n.at("owner").get<string>()).at("mask").get<int>()&Replies);
     auto text=safe(request.at("text"),1500);
     require(text!="[hidden]");
@@ -343,7 +348,7 @@ void addTo(J& result,bool full){
         if(row.at("expires")<=now)continue;
         if(row.at("later")<=now){
             unread+=row.at("read")==false;
-            waiting+=row.at("question")==true;
+            waiting+=row.at("question")==true&&row.at("reply")==true;
         }
         if(full)result.at("rows").push_back(row);
     }

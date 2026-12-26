@@ -27,10 +27,11 @@ function eventBody(e,compact=false){
  else if(e.later)actions=btn('later:'+id,restoreLabel(),'clock')
  else if(id==='ask'||e.kind==='question'){
    selectAnswer(e)
+   const review=!!S.needsReview?.[id]
    actions=e.answer||e.sent?pill(answeredLabel(),'green'):
     (e.mailId?'':'<div class="actions">'+btn('send:yes',L('Yes, run tests','Да, проверить'),'ok','primary')+btn('send:wait',L('Wait','Подождать'),'pause')+'</div>')+
-    '<div class="replyBox"><input id="'+(compact?'reply':'replyFull')+'" data-answer="'+esc(id)+'" autocomplete="off" maxlength="280" value="'+esc(S.answer)+'" aria-label="'+replyLabel()+'" placeholder="'+L('Write a reply…','Свой ответ…')+'">'+ib('send:custom','send',replyLabel())+'</div>'+
-    '<small>'+L('Reply stays in this demo.','Ответ остаётся в макете.')+'</small>'
+    '<div class="replyBox"><input id="'+(compact?'reply':'replyFull')+'" data-answer="'+esc(id)+'" autocomplete="off" maxlength="280" value="'+esc(S.answer)+'" aria-label="'+replyLabel()+'" placeholder="'+L('Write a reply…','Свой ответ…')+'">'+(review?btn('reviewText:'+id,L('Reviewed','Проверил'),'ok','primary'):ib('send:custom','send',replyLabel()))+'</div>'+
+    '<small role="status">'+(review?L('The question changed. Review it before replying.','Текст вопроса изменился. Проверьте ответ.'):L('Reply stays in this demo.','Ответ остаётся в макете.'))+'</small>'
  }else if(e.mailId){
    actions=typeof e.progress==='number'?progress(e.progress,'green')+pill(e.progress+'%','green'):e.sent?pill(answeredLabel(),'green'):''
  }else if(id==='ram'){

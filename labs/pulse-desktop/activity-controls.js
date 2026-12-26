@@ -11,6 +11,7 @@ function selectAnswer(e){
 }
 function removeMessage(key){
  if(S.answers)delete S.answers[key]
+ if(S.needsReview)delete S.needsReview[key]
  if(S.answerKey===key){S.answer='';S.answerKey=null}
  for(const name of ['pin','pinned','floating'])if(S[name]===key)S[name]=null
  if(S.testReply?.id===key)S.testReply=null
@@ -19,11 +20,24 @@ function replaceActivity(raw,now=Date.now()){
  const incoming=ActivityModel.importRows(raw,now)
  const keep=new Set(incoming.map(x=>x.id)),lost=S.events.filter(e=>e.mailId&&!keep.has(e.id))
  for(const e of lost)removeMessage(e.id)
+ let updated=false
+ for(const n of incoming){
+   const old=S.events.find(e=>e.id===n.id)
+   if(!old)continue
+   if(!activeQuestion(n)){
+     if(S.answers)delete S.answers[n.id]
+     if(S.needsReview)delete S.needsReview[n.id]
+     continue
+   }
+   if((n.id===S.answerKey||S.answers?.[n.id])&&(old.title!==n.title||old.description!==n.description)){
+     S.needsReview={...S.needsReview,[n.id]:true};updated=true
+   }
+ }
  const other=S.events.filter(e=>!e.mailId)
  S.events=incoming.concat(other)
  const target=selectedEvent(),input=el('reply')||el('replyFull')
  if(S.answerKey&&!S.events.some(e=>e.id===S.answerKey&&activeQuestion(e)))removeMessage(S.answerKey)
- const sensitiveChange=lost.length||S.panel==='launch'||!target||!input||target.id!==S.answerKey||privacy()
+ const sensitiveChange=updated||lost.length||S.panel==='launch'||!target||!input||target.id!==S.answerKey||privacy()
  if(sensitiveChange){
   hush()
   el('toast').textContent='';el('toast').className=''

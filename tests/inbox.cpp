@@ -30,6 +30,18 @@ void inboxTests(){
     using namespace desk::chronicle;
     using dashboard::J;
     auto now=graphs::now()-day;
+    FeedBook recurring;
+    assert(recurring.take({now,Service,Failed,"example","Lab"}));
+    assert(!recurring.take({now+1000,Service,Recovered,"example","Lab"}));
+    assert(recurring.take({now+7200000,Service,Failed,"example","Lab"}));
+    assert(recurring.rows.size()==2);
+    assert(!recurring.take({now+7201000,Service,Recovered,"example","Lab"}));
+    assert(recurring.rows.front().recovery==now+1000&&recurring.rows.back().recovery==now+7201000);
+    assert(!recurring.take({now+7201500,Service,Recovered,"example","Lab"})&&recurring.rows.back().recovery==now+7201000);
+    recurring.prefs.keep=1;
+    auto msgId=recurring.rows.back().id;
+    assert(!recurring.edit({{"op","later"},{"mins",1440},{"id",msgId}},now+7201600));
+    assert(recurring.edit({{"op","later"},{"mins",60},{"id",msgId}},now+7201600));
     FeedBook f;
     assert(f.prefs.keepMessage(Service)&&!f.prefs.banner(Service,30));
     assert(!f.take({now,Service,Started,"a",""}));

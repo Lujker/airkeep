@@ -23,10 +23,14 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
  const button=(a,label,cls='',attrs='')=>'<button type="button" class="'+cls+'" data-do="'+a+'" '+attrs+'>'+label+'</button>'
  const tool=(a,img,txt,cls='')=>button(a,icon(img),'tool '+cls,'aria-label="'+esc(txt)+'" title="'+esc(txt)+'"')
  const opt=(items,v)=>items.map((n,i)=>'<option value="'+i+'"'+(i===v?' selected':'')+'>'+esc(n)+'</option>').join('')
- const fmt=(n,full=false)=>new Date(n).toLocaleString(ru?'ru-RU':'en-GB',{...((full||Date.now()-n>=864e5)?{day:'2-digit',month:'short'}:{}),hour:'2-digit',minute:'2-digit',...(full?{second:'2-digit'}:{})})
+ const times=[0,1,2].map(kind=>new Intl.DateTimeFormat(ru?'ru-RU':'en-GB',{
+   ...(kind?{day:'2-digit',month:'short'}:{}),hour:'2-digit',minute:'2-digit',...(kind===2?{second:'2-digit'}:{})
+ }))
+ const fmt=(n,full=false)=>times[full?2:Number(Date.now()-n>=864e5)].format(n)
  const time=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
  let data={rows:[],prefs:{routes:[],start:1320,end:420},unread:0,waiting:0},filter=0,term='',source=0,replyTo=0,snooze=0,confirm=false
- let draft=new Map(),localError='',mode=peek
+ const draft=new Map(),changed=new Set(),pageSize=compact?24:36
+ let localError='',mode=peek,limit=pageSize
  const alias=t('Notifications','Уведомления')
  const css='*{box-sizing:border-box} :host{display:block;color:#f1f1f4;color-scheme:dark;font:13px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;--line:#ffffff16;--accent:#69cdff;--muted:#b3b4be}'+
  '.wrap{display:flex;flex-direction:column;background:#242527;border:1px solid #47484c;border-radius:13px;overflow:hidden;max-height:100%;height:100%;box-shadow:0 12px 32px #0006}'+
@@ -55,17 +59,22 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
    return (host||names[src])+' · '+t('Operation failed','Ошибка операции')+(name&&name!=='docker'?' · '+name:'')
  }
  const hidden=n=>n.later>Date.now()
+ const mayReply=n=>n.question&&n.reply!==false
+ const postpone=n=>{
+    const until=n.expires||Math.max(n.e[0],n.back||0)+(data.prefs.keep||7)*864e5
+    return [15,60,240,1440].filter(min=>Date.now()+min*60000+10000<until)
+ }
  function visible(){
     const match=term.trim().toLocaleLowerCase()
     return data.rows.filter(n=>(!source||source===n.e[1]+1)&&
-       (filter===3?hidden(n):!hidden(n)&&(filter===0||filter===1&&!n.read||filter===2&&n.question||filter===4&&(n.pin||n.urgent||n.e[2]===2&&!n.back)))&&
+       (filter===3?hidden(n):!hidden(n)&&(filter===0||filter===1&&!n.read||filter===2&&mayReply(n)||filter===4&&(n.pin||n.urgent||n.e[2]===2&&!n.back)))&&
        (!match||[names[n.e[1]],describe(n),...(masked()?[]:[n.text,n.e[4],n.by])].join(' ').toLocaleLowerCase().includes(match)))
        .sort((a,b)=>+b.pin-+a.pin||(filter===3?a.later-b.later:Math.max(b.e[0],b.back||0)-Math.max(a.e[0],a.back||0))||b.id-a.id)
  }
  function letter(n){
-   const [at,src,status,name,host,count]=n.e,id=n.id,privateView=masked(),canReply=n.question&&n.reply!==false
+   const [at,src,status,name,host,count]=n.e,id=n.id,privateView=masked(),canReply=mayReply(n),delays=postpone(n)
    const short=n.back?t('Recovered','Восстановлено')+' · '+fmt(n.back):hidden(n)?t('Until ','До ')+fmt(n.later):
-       n.question?t('Waiting for reply','Ждёт ответа'):status===2?t('Failed','Сбой'):n.sent?t('Reply sent','Ответ отправлен'):''
+       canReply?t('Waiting for reply','Ждёт ответа'):n.question?t('Replies disabled','Ответы отключены'):status===2?t('Failed','Сбой'):n.sent?t('Reply sent','Ответ отправлен'):''
    const detail=privateView?'':(n.text||'')
    let line='<article class="letter'+(n.read?'':' new')+'" style="--c:'+colors[src]+'" data-id="'+id+'"><span class="mark">'+icon(symbols[src],17)+'</span><div>'+
     '<div class="line meta"><span class="grow">'+esc(privateView||!n.by?names[src]:n.by)+'</span>'+(n.pin?icon('pin',13):'')+
@@ -79,11 +88,16 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
         (src<7?tool('history','graph',t('Graph at this time','График в момент события')):'')+
         '<span class="grow"></span>'+tool('read',n.read?'dot':'check',n.read?t('Mark unread','Не прочитано'):t('Mark read','Прочитано'))+
         tool('pin','pin',n.pin?t('Unpin','Открепить'):t('Pin','Закрепить'),n.pin?'on':'')+
-        tool('later','later',hidden(n)?t('Return now','Вернуть сейчас'):t('Snooze','Отложить'),hidden(n)||snooze===id?'on':'')+
+        (hidden(n)||delays.length?tool('later','later',hidden(n)?t('Return now','Вернуть сейчас'):t('Snooze','Отложить'),hidden(n)||snooze===id?'on':''):'')+
         tool('remove','archive',t('Remove locally','Убрать из ленты'))))+'</div>'
-     if(snooze===id)line+='<div class="smallbar">'+[15,60,240,1440].map(min=>button('later:'+min,min===15?t('15 min','15 мин'):(min/60)+t(' h',' ч'),'on')).join('')+'</div>'
+     if(snooze===id&&!privateView&&delays.length)line+='<div class="smallbar">'+delays.map(min=>button('later:'+min,min===15?t('15 min','15 мин'):(min/60)+t(' h',' ч'),'on')).join('')+'</div>'
      if(!privateView&&replyTo===id&&canReply){
-        line+='<form><input id="piReply" autocomplete="off" maxlength="500" required placeholder="'+t('Your reply','Ваш ответ')+'" value="'+esc(draft.get(id))+'">'+button('send',t('Send','Отправить'),'on')+'</form><div class="smallbar">'+[t('Done','Готово'),t('Later','Позже')].map((x,i)=>button('quick:'+i,x)).join('')+'</div><small>'+t('Replies do not authorize actions.','Ответ не разрешает выполнение команд.')+'</small>'
+        const check=changed.has(id)
+        if(check)line+='<div class="warning" role="status">'+t('The question changed. Review it before replying.','Текст вопроса изменился. Проверьте ответ перед отправкой.')+'</div>'
+        line+='<form><input id="piReply" autocomplete="off" maxlength="500" required aria-label="'+t('Your reply','Ваш ответ')+'" placeholder="'+t('Your reply','Ваш ответ')+'" value="'+esc(draft.get(id))+'">'+
+          (check?button('review',t('Reviewed','Проверил'),'on'):button('send',t('Send','Отправить'),'on'))+'</form>'+
+          (check?'':'<div class="smallbar">'+[t('Done','Готово'),t('Later','Позже')].map((x,i)=>button('quick:'+i,x)).join('')+'</div>')+
+          '<small>'+t('Replies do not authorize actions.','Ответ не разрешает выполнение команд.')+'</small>'
      }
    }
    return line+'</div></article>'
@@ -97,9 +111,10 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
         flag('private',t('Hide text outside this window','Скрывать текст вне этого окна'))+
         '<h4>'+t('Sources','Источники')+'</h4>'+names.map((n,i)=>'<label class="pref">'+esc(n)+'<select data-route="'+i+'">'+opt(route,p.routes[i])+'</select></label>').join('')+
         '<p class="hint">'+t('Only Pulse activity is collected. Banners also respect existing rule and system settings.','Собираются только события Pulse. Показ баннеров также зависит от правил и настроек системы.')+'</p>'+
-        '<label class="pref">'+t('Keep up to 160 entries','До 160 записей')+'<select data-pref="keep">'+opt([t('1 day','1 день'),t('7 days','7 дней'),t('30 days','30 дней')],[1,7,30].indexOf(p.keep))+'</select></label>'+
+        '<label class="pref">'+t('Pulse · up to 160 entries','Pulse · до 160 записей')+'<select data-pref="keep">'+opt([t('1 day','1 день'),t('7 days','7 дней'),t('30 days','30 дней')],[1,7,30].indexOf(p.keep))+'</select></label>'+
+        '<p class="hint">'+t('Agent mail has its own limit of 80 entries. Each expires in up to 7 days.','Для агентов отведено ещё 80 записей. Срок каждой задаёт отправитель, максимум 7 дней.')+'</p>'+
         '<div class="smallbar">'+button('test',t('Test notification','Проверить уведомления'),'on')+button('clear',t('Clear local feed','Очистить ленту'))+'</div>'+
-        (confirm?'<div class="smallbar"><small>'+t('Remove all local entries, including pins? External notifications are unchanged.','Убрать все местные записи, включая закреплённые? Уведомления других приложений останутся.')+'</small>'+button('erase',t('Clear','Очистить'),'warning')+button('cancel',t('Cancel','Отмена'))+'</div>':'')
+        (confirm?'<div class="smallbar"><small>'+t('Permanently remove all Pulse entries, pins, agent messages and their replies on this PC? This includes replies not yet received by agents.','Удалить все записи Pulse, закрепления, сообщения агентов и ответы на этом ПК? Даже ответы, которые агенты ещё не успели получить, будут потеряны.')+'</small>'+button('erase',t('Clear','Очистить'),'warning')+button('cancel',t('Cancel','Отмена'))+'</div>':'')
  }
  function paint(reset=false){
     const y=reset?0:body.scrollTop,focus=dom.activeElement
@@ -118,24 +133,42 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
     q('#alert').textContent=localError||(data.rejected?t('Action unavailable. Check the entry and pin limit.','Действие недоступно. Проверьте запись и лимит закреплений.'):data.failed?t('Could not save this feed.','Не удалось сохранить ленту.'):'')
     if(settings||mode)side.replaceChildren()
     else{
-       if(!q('#term'))side.innerHTML='<div class="line filters"><label class="search">'+icon('search')+'<input autocomplete="off" type="search" id="term" placeholder="'+t('Search','Поиск')+'" value="'+esc(term)+'"></label><select aria-label="'+t('Source','Источник')+'" id="source">'+opt([t('All sources','Все источники'),...names],source)+'</select></div><div class="tags"></div>'
+       if(!q('#term'))side.innerHTML='<div class="line filters"><label class="search">'+icon('search')+'<input autocomplete="off" type="search" id="term" aria-label="'+t('Search notifications','Поиск по уведомлениям')+'" placeholder="'+t('Search','Поиск')+'" value="'+esc(term)+'"></label><select aria-label="'+t('Source','Источник')+'" id="source">'+opt([t('All sources','Все источники'),...names],source)+'</select></div><div class="tags"></div>'
        html(q('.tags'),[t('All','Все'),t('Unread','Новые'),t('Awaiting reply','Ждут ответа'),t('Later','Позже'),t('Important','Важные')].map((x,i)=>button('filter:'+i,x,filter===i?'on':'','aria-pressed="'+(filter===i)+'"')).join(''))
     }
-    const items=settings?[]:visible().slice(0,mode?4:160)
+    if(reset)limit=pageSize
+    const list=settings?[]:visible()
+    if(!reset&&!mode&&list.length>limit&&(anchor||focused)){
+       const last=Math.max(list.findIndex(n=>n.id===+anchor?.dataset?.id),list.findIndex(n=>n.id===+focused))
+       if(last>=limit-1)limit=Math.min(list.length,last+pageSize)
+    }
+    const items=list.slice(0,mode?4:limit)
     if(settings)body.innerHTML=options()
     else if(!items.length)body.innerHTML='<div class="empty">'+icon(term||source?'search':'check',29)+'<br><b>'+(term||source||filter?t('No matches','Ничего не найдено'):t('You’re caught up','Пока всё спокойно'))+'</b><br><span class="hint">'+(term||source||filter?t('Try a different filter','Измените фильтр'):t('Updates and issues that need attention will appear here.','Здесь появятся обновления и события, требующие внимания.'))+'</span></div>'
     else{
        // Keep live controls intact across unaffected updates.
        const old=new Map([...body.children].map(node=>[node.dataset.id,node]));let prev=null
        for(const item of items){
-          let node=old.get(String(item.id));const text=letter(item)
-          if(!node||node.piHTML!==text){
-             const el=document.createElement('template');el.innerHTML=text
-             const fresh=el.content.firstElementChild;fresh.piHTML=text
+          let node=old.get(String(item.id))
+          const selected=replyTo===item.id
+          const sig=JSON.stringify([item,mode,masked(),selected,selected&&changed.has(item.id),
+             snooze===item.id,hidden(item),Date.now()-item.e[0]>=864e5,postpone(item).length])
+          if(!node||node.piSig!==sig){
+             const el=document.createElement('template');el.innerHTML=letter(item)
+             const fresh=el.content.firstElementChild;fresh.piSig=sig
              if(node)node.replaceWith(fresh);node=fresh
           }
           if(node.parentNode!==body||node.previousElementSibling!==prev)body.insertBefore(node,prev?prev.nextElementSibling:body.firstElementChild)
           prev=node;old.delete(String(item.id))
+       }
+       if(!mode&&list.length>limit){
+          let next=old.get(undefined)
+          if(next?.dataset.do!=='more'){
+             next=document.createElement('button');next.type='button';next.dataset.do='more'
+             next.className='on';next.style.cssText='width:100%;margin-top:8px'
+             body.append(next)
+          }else old.delete(undefined)
+          next.textContent=t('Show more','Показать ещё')+' · '+Math.min(list.length-limit,pageSize)+'  ('+limit+' / '+list.length+')'
        }
        old.forEach(el=>el.remove())
     }
@@ -152,7 +185,9 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
  }
  function finishReply(id,value){
     const text=String(value||'').trim();if(!text)return
-    draft.set(id,text);send({op:'reply',id,text})
+    const row=data.rows.find(x=>x.id===id)
+    if(!row||!mayReply(row)||changed.has(id)||masked())return
+    draft.set(id,text);send({op:'reply',id,text,...(row.cursor?{cursor:row.cursor}:{})})
  }
  function edit(k,v){
     localError='';const p={...data.prefs,[k]:v}
@@ -167,6 +202,11 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
     if(a==='quiet')return edit('quiet',!data.prefs.quiet)
     if(a==='settings'||a==='back'){settings=a==='settings';confirm=false;return paint(true)}
     if(a==='test'){settings=false;filter=0;term='';source=0;paint(true);return send({op:'test'})}
+    if(a==='more'){
+       const first=limit;limit+=pageSize;paint()
+       const target=body.children[first]?.querySelector('button')
+       target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});return
+    }
     if(a==='seen')return send({op:'seen'})
     if(a==='erase'){draft.clear();confirm=false;settings=false;paint(true);return send({op:'clear'})}
     if(['clear','cancel'].includes(a)){confirm=a==='clear';paint();if(confirm)body.scrollTop=body.scrollHeight;return}
@@ -179,6 +219,7 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
        if(hidden(row)||v){snooze=0;return item(a,{mins:+v||0})}
        snooze=snooze===id?0:id;paint()
     }
+    if(a==='review'){changed.delete(id);paint();q('#piReply')?.focus();return}
     if(a==='reply'){replyTo=id===replyTo?0:id;paint();q('#piReply')?.focus()}
     if(a==='quick')return finishReply(id,+v?t('Later','Позже'):t('Done','Готово'))
     if(a==='send')return finishReply(id,q('#piReply')?.value)
@@ -213,8 +254,22 @@ globalThis.PulseInbox=({host,ru=false,compact=false,peek=false,send,close,visit,
  })
  return {update(next){
     const first=!data.revision
-    data={...data,...next}
-    if(replyTo&&data.rows.every(n=>n.id!==replyTo||!n.question)){draft.delete(replyTo);replyTo=0}
+    const before=data
+    data={...data,rejected:false,...next}
+    if(masked()){
+       draft.clear();changed.clear();snooze=replyTo=0
+       if(term){term='';if(q('#term'))q('#term').value=''}
+    }
+    if(draft.size||replyTo||changed.size){
+       const live=new Map(data.rows.filter(mayReply).map(n=>[n.id,n]))
+       const prev=new Map(before.rows.map(n=>[n.id,n]))
+       for(const id of new Set([...draft.keys(),...changed,replyTo])){
+          const row=live.get(id),old=prev.get(id)
+          if(!row||!old||row.first!==old.first||old.by!==row.by){
+             draft.delete(id);changed.delete(id);if(replyTo===id)replyTo=0
+          }else if(old.title!==row.title||old.text!==row.text)changed.add(id)
+       }
+    }
     paint()
     if(first&&!mode&&!compact)(q('#term')||q('button'))?.focus({preventScroll:true})
  },pin(value){mode=!value;paint()},configure(){settings=true;mode=false;paint(true)}}

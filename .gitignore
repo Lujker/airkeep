@@ -17,6 +17,7 @@
 !/src/peek.html
 !/tests/peek.js
 !/tests/inbox.js
+!/tests/inbox-load.js
 !/tests/shell.js
 !/tests/navigation.js
 !/tests/catalog.js

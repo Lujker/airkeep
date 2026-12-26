@@ -201,10 +201,10 @@ function refreshActivityLabels(active){
 }
 function sendReply(v){
  const e=selectedEvent()
- if(!activeQuestion(e)||privacy()||e.id!==S.answerKey||e.id==='ask'&&S.revoked?.[0])return
+ if(!activeQuestion(e)||privacy()||S.needsReview?.[e.id]||e.id!==S.answerKey||e.id==='ask'&&S.revoked?.[0])return
  const t=v==='yes'?L('Yes, run tests','Да, проверить'):v==='wait'?L('Wait','Подождать'):S.answer.trim()
  if(!t){focusSoon(el('reply')||el('replyFull'));return}
- if(e.mailId)S.testReply={id:e.id,op:'reply',mailId:e.mailId,text:t}
+ if(e.mailId)S.testReply={id:e.id,op:'reply',mailId:e.mailId,cursor:e.mailCursor,text:t}
  e.unread=false;e.answer=t;S.answer='';S.answerKey=null;if(S.answers)delete S.answers[e.id];S.pin=e.id
  S.floating=S.panel==='visits'?e.id:null
  drawUI()
@@ -462,6 +462,12 @@ function detailCommand(k,v,w,a,c,source){
   S.timeId=v;S.pin=v
   if(v==='rollback'||v==='ram')return page('opt')
   S.feedTab=0
+ }
+ else if(k==='reviewText'){
+  if(!privacy()&&v===S.answerKey&&S.needsReview?.[v]){
+    delete S.needsReview[v];drawUI();focusSoon(el('reply')||el('replyFull'))
+  }
+  return
  }
  else if(k==='send'){
   const target=source?.closest('[data-record]')?.dataset.record

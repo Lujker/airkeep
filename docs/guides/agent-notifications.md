@@ -26,6 +26,10 @@ For example, a build client with posting and reply permissions can send these ar
 {"project":"demo","thread":"build","key":"review-12","title":"Preview ready","text":"Which layout should we review?","question":true,"minutes":180}
 ```
 
+If the agent changes a question while you type, Pulse keeps your draft and asks you to review the new wording. Progress updates alone do not require a second review. Pulse rechecks the question version when saving your reply. Disabling reply access removes drafts. Clearing the entire feed deletes messages and replies, including those an agent has yet to collect.
+
+The combined feed holds up to 160 Pulse entries and 80 agent messages. The first 36 entries appear immediately, or 24 in the pinned taskbar panel. **Show more** expands the list. Search and filters cover all available entries. Hover previews show up to four entries.
+
 The key identifies a connection, regardless of the advertised client name. Pulse stores a verifier and protects its local database with Windows user encryption. This is a permission check within Pulse. Programs running under the same Windows account can potentially access that user's data, keys and environment. Use separate Windows accounts for mutually untrusted agents. Do not send secrets. Common credential patterns and links are masked as a precaution. No content is passed to the workflow engine.
 
 Run `node tests/letterbox.js` after a QA build to exercise two real stdio processes against a volatile, isolated registry root. The fixture discards its temporary keys. Dashboard access controls and draft retention are exercised in `tests/inbox.js`.

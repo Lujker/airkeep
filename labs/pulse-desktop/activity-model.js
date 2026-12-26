@@ -29,7 +29,7 @@ const ActivityModel=(()=>{
   const canReply=n.question===true&&n.reply===true&&!n.sent
   const id='rc'+n.id+'_'+n.first
   return {id,ownerLabel:n.by.slice(0,200),src:'agent',app:'agent',at,first:n.first,expires:n.expires,
-    mailId:n.id,kind:canReply?'question':progress==null?'info':'work',unread:n.read!==true,
+    mailId:n.id,mailCursor:n.cursor,kind:canReply?'question':progress==null?'info':'work',unread:n.read!==true,
     sent:n.sent===true,urgent:n.urgent===true,progress,later:n.later>now,pin:n.pin===true,
     time:new Date(at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),
     title:n.title.slice(0,180),description:n.text.slice(0,1500)}

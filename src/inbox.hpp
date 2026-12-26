@@ -102,15 +102,20 @@ struct FeedBook {
         if(!recovered&&e.state!=Failed&&e.state!=High&&e.state!=Ready)return false;
         if(!prefs.keepMessage(e.src))return !recovered&&prefs.routes[e.src]==Banner;
         trim(e.at);
-        auto it=std::find_if(rows.begin(),rows.end(),[&](auto& n){
-            auto& prev=n.event;
-            return prev.src==e.src&&prev.target==e.target&&prev.host==e.host&&n.message==body&&
-                (recovered||(prev.state==e.state&&e.at-n.last()<(e.src==Update?day:3600000)));
-        });
+        auto sameTarget=[&](const Letter& n){
+            const auto& prev=n.event;
+            return prev.src==e.src&&prev.target==e.target&&prev.host==e.host&&n.message==body;
+        };
         if(recovered){
-            if(it!=rows.end()&&!it->recovery){it->recovery=e.at;change();}
+            // A service may have failed on several occasions. Resolve its
+            // latest incident, even if an older incident was already closed.
+            auto last=std::find_if(rows.rbegin(),rows.rend(),sameTarget);
+            if(last!=rows.rend()&&!last->recovery){last->recovery=e.at;change();}
             return false;
         }
+        auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& n){
+            return sameTarget(n)&&n.event.state==e.state&&e.at-n.last()<(e.src==Update?day:3600000);
+        });
         bool fresh=true;
         Letter n;
         if(it!=rows.end()){
@@ -148,7 +153,9 @@ struct FeedBook {
         }else if(operationName=="later"){
             int mins=request.at("mins").get<int>();
             if(mins!=0&&mins!=15&&mins!=60&&mins!=240&&mins!=1440)return false;
-            it->later=mins?now+mins*60000LL:0;it->read=false;
+            long long resume=mins?now+mins*60000LL:0;
+            if(resume&&resume+10000>=it->last()+prefs.keep*chronicle::day)return false;
+            it->later=resume;it->read=false;
         }else if(operationName=="remove")rows.erase(it);
         else return false;
         change();return true;
