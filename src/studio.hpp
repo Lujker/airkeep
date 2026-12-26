@@ -7,6 +7,7 @@ J layout(){
 }
 void check(bool value){if(!value)throw std::runtime_error("studio");}
 constexpr auto backupKey=L"CanvasRestore.v1";
+#include "editions.hpp"
 J state(){
     return {{"studio",layout()},{"canRestore",vault::present(backupKey)}};
 }
@@ -14,7 +15,7 @@ J rollbackRequest(const J& request){
     auto snap=vault::get(backupKey);
     check(snap.is_object()&&request.at("token")==snap.at("token")&&
         layout().at("token")==snap.at("token")&&snap.at("base")==rules&&snap.at("old")==flow::steps);
-    snap["restore"]=true;
+    snap.erase("editions");snap["restore"]=true;
     return snap;
 }
 void apply(const J& j){
@@ -85,6 +86,7 @@ void apply(const J& j){
             storeText(item.name,item.after);check(stored(item.name)==item.after);++written;
         }
         // A successful restore itself is reversible. Never restore over a newer board.
+        retainEditions(undo,vault::get(backupKey));
         check(vault::put(backupKey,undo));
     }catch(...){
         while(written){

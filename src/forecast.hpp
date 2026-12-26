@@ -100,7 +100,7 @@ struct Forecast {
         J vars=J::object();
         bool ok=walk(graph,vars,"");
         J resultData={{"ok",ok},{"cancelled",cancelled},{"truncated",truncated},{"trace",trace},{"seconds",seconds},{"executed",false}};
-        if(localReport)resultData["variables"]=vars;
+        if(localReport)resultData["variables"]=flow::graphOps::visibleVars(vars);
         return resultData;
     }
 };

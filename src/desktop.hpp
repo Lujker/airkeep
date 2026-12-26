@@ -488,6 +488,7 @@ J canvasState(){
 #include "emergency.hpp"
 #include "process_batch.hpp"
 #include "inspector.hpp"
+#include "tune.hpp"
 // The per-user sequence retains its original storage and transfer metadata.
 // Only login events participate. No other rule or event is reordered.
 std::vector<int> loginOrder(const J& entries){
@@ -552,12 +553,13 @@ string eventIdentity(const J& row){
     if(!row.contains("graph"))return row.dump();
     if(row.contains("flowId")&&flow::validId(row.at("flowId"))){
         J trigger={{"id",row.at("flowId")}};
-        for(auto field:{"windows","machine","t","c","unit","triggerApp","app","limit","time"})
+        for(auto field:{"windows","machine","t","c","unit","triggerApp","app","limit","time","watch"})
             if(row.contains(field))trigger[field]=row.at(field);
         return trigger.dump();
     }
     return flow::routeKey(row);
 }
+#include "scene_poll.hpp"
 void schedule(ULONGLONG now){
     if(IsUserAnAdmin())return;
     bool wslReady=inventory.known&&initialized&&schedulesKnown;
@@ -577,6 +579,7 @@ void schedule(ULONGLONG now){
         auto minute=std::format("{:02}:{:02}",tm.wHour,tm.wMinute);
         J check=J::array();
         std::set<int> due;
+        auto sampled=signals::collect(now);std::map<string,J> requests;
         for(size_t ruleIndex=0;ruleIndex<rules.size();++ruleIndex){
             auto& r=rules.at(ruleIndex);
             if(!validRule(r)||!r["on"].get<bool>()||!modes::enabled("r",r))continue;
@@ -588,12 +591,13 @@ void schedule(ULONGLONG now){
             if(checkService)check.push_back(r);
             auto& state=events[eventIdentity(r)];
             if((first||state.first)&&r["t"]==1)state.clock=minute;
-            bool fired=eventMatches(r,state,first&&signInSession,woke,up,
+            bool fired=r.at("t")==8?signals::fired(state,now,r.at("watch"),sampled,requests):eventMatches(r,state,first&&signInSession,woke,up,
                 r["t"]==4&&appRunning(wide(r.value("triggerApp",r.value("app","")))),sample.memory,
                 checkService&&unitStates.contains(ruleId)?unitStates[ruleId]:-1,minute,now);
             if(fired&&login&&r.at("t")==0)due.insert(int(ruleIndex));
             else if(fired&&queue.size()<64)queue.push_back({r,0});
         }
+        signals::start(std::move(requests),now);
         if(login)enqueueLogin(due,initialized&&schedulesKnown);
         if(!check.empty()&&!serviceScan.valid())serviceScan=std::async(std::launch::async,[check](){
             J states=J::object();for(auto& r:check)states[r.dump()]=activeState(r);return states;
@@ -804,6 +808,7 @@ void describeSteps(wstring& details,const J& nodes,int depth=0){
     for(auto& step:nodes)if(step.at("on")==true){
         if(step.at("machine")!=""&&!available(wide(step.at("machine"))))throw std::runtime_error("target");
         details+=L"\n"+wstring(size_t(depth)*3,L' ')+wide(step.at("kind"))+L" · "+wide(step.at("machine"))+L" · "+wide(step.at("name"))+L" "+wide(step.at("args"));
+        if(step.at("kind")=="tune")details+=flow::describeTuning(step);
         if(connections::handles(step.at("kind")))details+=connections::describe(step);
         if(step.at("kind")=="builtin")
             details+=L" · "+wstring(std::array{L"Health check",L"Backup /home",L"Listening ports"}[step.at("script").get<int>()]);
@@ -831,6 +836,7 @@ void editRules(const J& request,wstring* preview=nullptr){
                 wstring details=tr(L"Enable workflow with the following actions?",L"Включить цепочку с этими действиями?");
                 details+=L"\n"+summary(r);
                 if(r.at("t")==0)details+=tr(L" · Runs at Windows sign-in",L" · Запуск при входе в Windows");
+                if(r.at("t")==8)details+=L"\n"+wide(r.at("watch").at("kind"))+L" · "+wide(r.at("watch").at("subject"))+L" · "+to_wstring(r.at("watch").at("value").get<int>());
                 if(r.at("t")==7)details+=tr(L" · Manual only",L" · Только вручную");
                 describeSteps(details,r.at("graph"));
                 if(preview)*preview+=L"\n"+details;
@@ -889,6 +895,7 @@ void Surface::dispatch(const J& j){
         try{result["result"]=agent::Forecast{}.simulate(j.at("rule"),j.at("options"),true);result["valid"]=true;}catch(...){}
         send({{"forecast",result}});return;
     }
+    if(type=="studioHistory"){send({{"studioHistory",studio::comparisons()}});return;}
     if(type=="studioLoad"){send(connections::state());send(studio::state());return;}
     if(type=="studio"){
         try{
@@ -899,7 +906,8 @@ void Surface::dispatch(const J& j){
                 studio::apply(j);
                 agent::consume(proposal.at("id"),"applied");
                 agent::publish();
-            }else if(j.value("restore",false))studio::apply(studio::rollbackRequest(j));else studio::apply(j);
+            }else if(j.contains("edition"))studio::apply(studio::editionRequest(j));
+            else if(j.value("restore",false))studio::apply(studio::rollbackRequest(j));else studio::apply(j);
             auto response=studio::state();response["studioResult"]=true;response["config"]=configuration();send(response);
         }
         catch(const Prompt&){throw;}
@@ -1112,15 +1120,24 @@ void Surface::dispatch(const J& j){
             return notice(tr(L"Workflow changed",L"Сценарий изменился"));
         auto candidate=rules.at(index);
         // dispatch owns busy during both the initial request and its confirmed replay.
-        if(candidate.at("t")!=7||candidate.at("on")!=true||!flow::validChain(candidate)||
+        const int restartAt=j.value("retry",-1);
+        if(j.contains("retry")&&(!j.at("retry").is_number_integer()||j.at("retry")<0||j.at("retry")>=20||
+            !j.contains("run")||!flow::retryAllowed(candidate,j.at("run"),restartAt)))
+            return notice(tr(L"Cannot restart here. Check the revision and start at a step that supplies all required inputs.",
+                             L"Нельзя повторить отсюда. Проверьте версию и выберите блок, который создаёт все необходимые входные данные."));
+        if((restartAt<0&&candidate.at("t")!=7)||candidate.at("on")!=true||!flow::validChain(candidate)||
            !modes::enabled("r",candidate)||flow::running||job.valid()||flow::work.valid()||workspace::work.valid()||
            admin::waiting||center::task.valid()||busyRuntime()||unitBusy()||operation.valid()||IsUserAnAdmin())
             return notice(tr(L"Check the workflow, profile and running actions",L"Проверьте сценарий, профиль и выполняющиеся действия"));
         auto prompt=wstring(tr(L"Run once?",L"Выполнить один раз?"))+L"\n"+summary(candidate);
+        if(restartAt>=0)prompt=tr(L"Start a new run from step #",L"Начать заново с блока №")+to_wstring(restartAt+1)+
+            tr(L"? Earlier steps will be skipped. External operations may run again. All workflow steps are listed below.\n",
+               L"? Предыдущие блоки будут пропущены. Внешние действия могут повториться. Ниже показан весь сценарий.\n")+summary(candidate);
         describeSteps(prompt,candidate.at("graph"));
         if(!approve(prompt))return;
         if(load(ruleKey,J::array())!=rules||index>=rules.size()||rules.at(index)!=candidate||
-           !modes::enabled("r",candidate)||!flow::beginChain(candidate,GetTickCount64()))
+           !modes::enabled("r",candidate)||(restartAt>=0&&!flow::retryAllowed(candidate,j.at("run"),restartAt))||
+            !flow::beginChain(candidate,GetTickCount64(),restartAt))
             return notice(tr(L"Cannot start workflow",L"Не удалось запустить сценарий"));
         if(j.contains("breaks")&&j.at("breaks").is_array()&&j.at("breaks").size()<=100){
             for(auto& point:j.at("breaks"))if(point.is_string()&&point.get<string>().size()<25)flow::stops.insert(point.get<string>());

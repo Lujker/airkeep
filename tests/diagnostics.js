@@ -273,6 +273,56 @@ async function run(b,lang,scale,width,height,full){
   assert.deepEqual(errors,[])
  }finally{await p.close()}
 }
+async function scenarioDraft(b,lang){
+ const {page:p,click,shot,errors}=await setup(b,lang,1,1180,800)
+ try{
+   await click('dxPlan')
+   await p.selectOption('#dxChoice',lang?'p3':'s5')
+   await p.selectOption('#dxMinutes','15')
+   await click('dxDraft')
+   await p.evaluate(()=>emit({studio:{token:5},canRestore:true}))
+   const root=p.locator('#pulse-studio'),act=a=>root.locator('[data-a="'+a+'"]').click()
+   await root.locator('.testRoute summary').click()
+   await root.locator('[data-preview-route]').click()
+   const proposal=await p.evaluate(()=>sent.findLast(j=>j.cmd==='forecast'))
+   assert.ok(proposal?.rule?.graph?.length===5,JSON.stringify(proposal))
+   const graph=proposal.rule.graph
+   assert.equal(proposal.rule.on,false)
+   assert.equal(graph[3].kind,'tune')
+   assert.equal(graph[3].tune,lang?'profile':'pace')
+   assert.equal(graph[3].minutes,15)
+   assert.equal(graph[2].failTo,4)
+   assert.ok(!await p.evaluate(()=>sent.some(j=>['runManual','studio','mode','power'].includes(j.cmd))))
+   await p.evaluate(id=>emit({forecast:{id,valid:true,result:{trace:[['1','ok',0],['2','ok',1],['3','yes',1],['4','assumed',1]],seconds:1,variables:{used:89,apiSecret:34567}}}}),proposal.id)
+   const result=await root.locator('.testRoute').innerText()
+   assert.match(result,/used = 89/)
+   assert.ok(!result.includes('34567'))
+   assert.ok(parseInt(await root.locator('output').first().textContent())>70)
+   await shot('scenario-draft')
+   await root.locator('[data-k=trigger]').selectOption({value:'Системное событие'})
+   await root.locator('[data-k=watchType]').selectOption('free')
+   await root.locator('[data-k=watchValue]').fill('900')
+   await root.locator('[data-k=watchValue]').blur()
+   await act('apply')
+   const saved=await p.evaluate(()=>sent.findLast(j=>j.cmd==='studio'))
+   assert.equal(saved.rules.at(-1).on,false)
+   assert.deepEqual(saved.rules.at(-1).watch,{kind:'free',subject:'',value:900})
+   if(process.env.PULSE_VALIDATE){
+      for(const rule of [proposal.rule,saved.rules.at(-1)]){
+         const proc=spawnSync(process.env.PULSE_WIDGET||'build/widget.exe',['--validate-workflow'],{input:JSON.stringify(rule)+'\n',windowsHide:true})
+         assert.equal(proc.status,0,JSON.stringify(rule))
+      }
+   }
+   await p.evaluate(()=>emit({studioResult:false}));await act('revert')
+   await act('versions')
+   assert.ok(await p.evaluate(()=>sent.some(x=>x.cmd==='studioHistory')))
+   await p.evaluate(()=>emit({studioHistory:{token:5,rows:[{revision:3,date:'Sample',queue:[],rules:[{op:'change',n:1,fields:['t','graph']}]}]}}))
+   assert.match(await root.locator('.edition').innerText(),/Sample/)
+   await act('edition')
+   assert.equal(await p.evaluate(()=>sent.at(-1).edition),3)
+   assert.deepEqual(errors,[])
+ }finally{await p.close()}
+}
 async function crossCheck(p){
  const preview=await p.evaluate(cases=>{
     const f=id=>document.getElementById(id)
@@ -288,6 +338,7 @@ async function crossCheck(p){
 ;(async()=>{
  const b=await chromium.launch({channel:process.env.PULSE_BROWSER||'msedge'})
  try{
+   for(const language of [1,0])await scenarioDraft(b,language)
    for(const [lang,scale,width,height,full] of [[1,1,1080,818,true],[0,1.5,790,680,false],[1,1.25,860,700,false],[0,1,1600,930,false]])await run(b,lang,scale,width,height,full)
    console.log('Diagnostics RU/EN 100–150%, stable focus, four metrics, 40 native forecasts, trials, gaps and missing data passed')
  }finally{await b.close()}

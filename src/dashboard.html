@@ -1447,7 +1447,7 @@ function pacePanel(){
  '<div class="paceCosts"><strong>'+T('Pulse · measured this session','Pulse · замеры в этом сеансе')+'</strong><small>'+T('CPU · private memory · working set (samples). Rolling mean of up to 60 readings per cell.','CPU · частная память · рабочий набор (замеров). Среднее по последним 60 замерам для каждой ячейки.')+'</small><div class="paceGrid"><span></span><b>'+T('Window','Окно')+'</b><b>'+T('Background','Фон')+'</b>'+
  labels.map((name,i)=>'<span class="'+(s.pace===i?'accentText':'')+'">'+name+'</span>'+[i*2+1,i*2].map(j=>'<span data-pace-cost="'+j+'">'+paceCostText(j)+'</span>').join('')).join('')+'</div></div>'
 }
-const triggers=['Windows sign-in','On a schedule','Service stopped','Memory pressure','App started','Resume from sleep','Distro started','Manual run'],conds=['Always','Distro is stopped','Memory above','Service is inactive','Distro is running'],acts=['Start distro','Start service','Show notification','Launch app','Run script','Run health check','Stop distro']
+const triggers=['Windows sign-in','On a schedule','Service stopped','Memory pressure','App started','Resume from sleep','Distro started','Manual run','System event'],conds=['Always','Distro is stopped','Memory above','Service is inactive','Distro is running'],acts=['Start distro','Start service','Show notification','Launch app','Run script','Run health check','Stop distro']
 function rule(name,t,c,a,extra={}){return {name,t,c,a,d:0,svc:0,triggerApp:'',time:'09:00',limit:85,app:'',script:0,on:true,next:-1,...extra}}
 const tip=l=>' aria-label="'+esc(l)+'" data-tooltip="'+esc(l)+'"'
 const btn=(a,t,cl='',attrs='')=>'<button type="button" class="'+cl+'" data-a="'+a+'" '+attrs+'>'+t+'</button>'
@@ -4440,8 +4440,8 @@ function flowCheck(failed=-1){
 const wfExtra=['probe','compare','logic','branch','log','sub','repeat','parallel']
 const wfLabels=()=>[T('Read value','Измерение'),T('Compare','Сравнение'),T('Logic','Логика'),T('Branch','Развилка'),T('Journal','Журнал'),T('Subgraph','Подсценарий'),T('Repeat','Повтор'),T('Parallel','Параллельно')]
 const wfGroup=x=>['sub','repeat','parallel'].includes(x.kind)
-const wfKeys=['number','bool','cpu','memory','free','vm','disk','battery','ac','hour','online','tcp','appUp','serviceUp','distroUp','unitUp','wslFree','uptime']
-const wfSensors=()=>[T('Number','Число'),T('Boolean','Да / нет'),'CPU · %',T('RAM used · %','Занято ОЗУ · %'),T('Free RAM · MiB','Доступно ОЗУ · МиБ'),T('WSL memory · MiB','Память WSL · МиБ'),T('System disk free · MiB','Свободно на диске · МиБ'),T('Battery · %','Заряд · %'),T('AC power','Питание от сети'),T('Local hour','Час по местному времени'),T('Online','Подключено к сети'),T('TCP listener','TCP-порт открыт'),T('Running app','Приложение запущено'),T('Service running','Служба работает'),T('Distro running','WSL запущена'),T('Linux unit active','Юнит Linux активен'),T('WSL disk free · MiB','Свободно в WSL · МиБ'),T('WSL uptime · s','Время работы WSL · с')]
+const wfKeys=['number','bool','cpu','memory','free','vm','disk','battery','ac','hour','online','tcp','appUp','serviceUp','distroUp','unitUp','wslFree','uptime','foreground','fullscreen','fileExists','removable']
+const wfSensors=()=>[T('Number','Число'),T('Boolean','Да / нет'),'CPU · %',T('RAM used · %','Занято ОЗУ · %'),T('Free RAM · MiB','Доступно ОЗУ · МиБ'),T('WSL memory · MiB','Память WSL · МиБ'),T('System disk free · MiB','Свободно на диске · МиБ'),T('Battery · %','Заряд · %'),T('AC power','Питание от сети'),T('Local hour','Час по местному времени'),T('Online','Подключено к сети'),T('TCP listener','TCP-порт открыт'),T('Running app','Приложение запущено'),T('Service running','Служба работает'),T('Distro running','WSL запущена'),T('Linux unit active','Юнит Linux активен'),T('WSL disk free · MiB','Свободно в WSL · МиБ'),T('WSL uptime · s','Время работы WSL · с'),T('Foreground app','Активное приложение'),T('Full screen','Полный экран'),T('Local file exists','Локальный файл существует'),T('Removable drive attached','Подключён съёмный диск')]
 const wfWsl=key=>['distroUp','unitUp','wslFree','uptime'].includes(key)
 const wfNeeds=key=>['appUp','serviceUp','unitUp'].includes(key)
 const wfNum=key=>['number','cpu','memory','free','vm','disk','battery','hour','wslFree','uptime'].includes(key)
@@ -4474,7 +4474,8 @@ function wfTiles(){
  const data=T('Data & logic','Данные и логика'),win='Windows',wsl='WSL'
  for(const [kind,name] of [['compare',wfLabels()[1]],['logic','AND'],['logic','OR'],['logic','NOT'],['branch',wfLabels()[3]],['log',wfLabels()[4]]])
    tile(kind,name,bpIcons[blockKinds.indexOf(kind)],data,kind==='logic'?{op:name.toLowerCase()}:{})
- for(const section of [data,win,wsl])wfKeys.forEach((sensor,i)=>{
+ // Keep the existing tile order for imported workflows. New system probes live in Studio.
+ for(const section of [data,win,wsl])wfKeys.slice(0,18).forEach((sensor,i)=>{
     const group=i<2?data:wfWsl(sensor)||sensor==='vm'?wsl:win
     if(group===section)tile('probe',wfSensors()[i],group===wsl?'wsl':wfNum(sensor)?'resources':'tick',section,{sensor})
  })
@@ -6362,11 +6363,14 @@ function replayOpen(i,n=0){
  const run=ax.replays[ax.replay],events=run.events
  n=Math.max(0,Math.min(n,events.length-1))
  const label=r=>(r.time||'')+' · '+(runSource(r)?.name||T('Earlier revision','Предыдущая версия'))+' · '+codeLabel(r.status)
+ const index=s.rules.indexOf(runSource(run)),item=s.rules[index],position=events[n]?.[0]
+ const retry=item?.on&&item.v===2&&/^\d+$/.test(position)&&item.graph?.[+position-1]?.on&&!flow.running
+ ax.retry=retry?{rule:structuredClone(item),index,run,retry:+position-1}:null
  const picker=select('runHistory',ax.replays.map(label),ax.replay,tr('History'))
  const items=events.map(([where,status,time],k)=>btn('axReplayStep:'+k,'<b>#'+esc(where)+'</b><span class="ellipsis">'+esc(eventTitle(run,where))+'</span><span>'+esc(codeLabel(status))+'</span><small>'+durationLabel(time)+'</small>','axRunRow'+(k===n?' current':''))).join('')
  dialog(T('Run history','История запусков'),'<div class="axForm">'+picker+'<div class="h">'+I('time',15)+durationLabel(run.duration)+' · '+T('Read-only replay','Просмотр без выполнения')+
  '<span class="push"></span>'+ib('axReplayStep:'+(n-1),'bpBack',T('Previous','Назад'))+(n+1)+' / '+events.length+ib('axReplayStep:'+(n+1),'bpForward',T('Next','Далее'))+'</div>'+
- '<div class="axFilm">'+items+'</div></div>',btn('close',tr('Close'),'action'))
+ '<div class="axFilm">'+items+'</div></div>',(retry?btn('axRetry',I('restart',13)+T('Review retry from #','Проверить повтор с №')+position,'action'):'')+btn('close',tr('Close'),'action'))
  $('.axRunRow.current')?.scrollIntoView({block:'nearest'})
 }
 function axReason(x){
@@ -6725,6 +6729,11 @@ function axAction(k,i,j){
  if(k==='axHistory')return replayOpen(runList().length-1)
  if(k==='axReplay')return replayOpen(i)
  if(k==='axReplayStep')return replayOpen(-1,i)
+ if(k==='axRetry'&&ax.retry){
+    const data=ax.retry;ax.retry=null;close()
+    if(stable(s.rules[data.index])!==stable(data.rule))return toast(T('Workflow changed','Сценарий изменился'))
+    return post('runManual',data)
+ }
  if(k==='axAgent'){s.page=4;category=5;post('agent',{op:'read'});render();return}
  if(k==='axHome')return axHome()
  if(k==='axPlacement')return axEditPlacement()
@@ -6854,6 +6863,7 @@ function studioMount(){
       running&&info(machine).units?.some(u=>u.id===n.watchUnit&&['inactive','failed'].includes(u.state))
     return [true,!running,n.trigger===tr(triggers[3])||s.pressure>n.pressure,down,running][n.condition]
   },
+  profileNames:()=>modes.profiles.map((_,i)=>modeName(i)),profileId:i=>modes.profiles[i]?.name,
   sensors:()=>Object.fromEntries(wfKeys.map((k,i)=>[k,wfSensors()[i]])),
   templates:()=>presetNames().concat(scripts.map(tr)),
   template:i=>i<presetNames().length?preset(i):rule(tr(scripts[i-presetNames().length]),1,0,2,{v:1,windows:true,machine:'',unit:'',on:false,graph:[builtinStep(i-presetNames().length,machines.find(m=>m.managed)?.name||'')]}),
@@ -7989,6 +7999,7 @@ const dx=(()=>{
    return '<div class="dxAction">'+I('time',17)+'<div class="grow"><b>'+active+'</b><small>'+sub+'</small></div>'+
      (t.active&&(t.priority||!t.seconds||!m.refresh)?btn('dxKeep',I('tick',14)+T('Keep','Оставить'),'action accent'):'')+
      (t.active?btn('dxUndo',I('back',15)+T('End early','Завершить досрочно'),'action'):'')+
+     (c?.checks&&studioEnabled()?btn('dxDraft',I('fork',14)+T('Draft workflow','На доску'),'action',tip(T('Open a disabled draft on the board','Открыть на доске выключенный черновик'))):'')+
      btn('baseline',c?T('Measure again','Измерить заново'):old?T('End comparison','Завершить сравнение'):T('Set baseline','Запомнить замер'),'action',present(m)?'':'disabled')+
      (t.active?'':btn('dxPlan',T('Trial settings','Пробный режим')+I(planOpen?'up':'down',13),'action accent','aria-expanded="'+planOpen+'" aria-controls="dxPlan"'))+(c?ib('dxClear','close',T('Clear comparison','Убрать сравнение')):'')+'</div>'+content
  }
@@ -8002,6 +8013,7 @@ const dx=(()=>{
    return !choices.length?'<div class="dxEmpty">'+T('A different temporary mode is active.','Уже действует другой временный режим.')+'</div>':
     '<div class="dxPlan">'+choice('dxChoice',T('Change','Что проверить'),choices,trialChoice,'grow')+
     choice('dxMinutes',T('Duration','Длительность'),[5,15,30,60].map(n=>[n,duration(n*60)]),trialMinutes)+
+    (studioEnabled()?btn('dxDraft',I('fork',14)+T('Draft workflow','На доску'),'action',tip(T('Create a disabled workflow without starting a trial','Создать выключенный сценарий без запуска пробы'))):'')+
     btn('dxStart',T('Review and start','Проверить и начать'),'action accent')+'</div><div class="dxNote" id="dxPlanSummary">'+previewPlan()+'</div>'
  }
  function previewPlan(){
@@ -8148,6 +8160,20 @@ const dx=(()=>{
       refresh()
       if(planOpen){$('#dxPlan')?.scrollIntoView({block:'nearest'});$('#dxChoice')?.focus({preventScroll:true})}
       return
+   }
+   if(k==='dxDraft'){
+      if(studio?.canImport&&!studio.canImport())return toast(T('Finish the pending board edit first','Сначала завершите текущее изменение доски'))
+      const chosen=$('#dxChoice')?.value||trialChoice
+      const minutes=+$('#dxMinutes')?.value||trialMinutes||5
+      const percent=Math.max(1,Math.min(99,Math.round(modes.threshold||85)))
+      const graph=[
+        {...wfProbe('memory','used'),okTo:1},
+        block('compare',T('Still above ','Всё ещё выше ')+percent+'%','',{arg:'used',op:'gt',value:percent,out:'high',okTo:2}),
+        block('branch',T('Pressure persists?','Нагрузка сохраняется?'),'',{arg:'high',okTo:3,failTo:4}),
+        chosen?block('tune',chosen[0]==='p'?modeName(+chosen.slice(1)):T('Monitoring interval','Интервал мониторинга'),'',{tune:chosen[0]==='p'?'profile':'pace',level:+chosen.slice(1),...(chosen[0]==='p'?{profileName:modes.profiles[+chosen.slice(1)]?.name}:{}),minutes,okTo:-1}):block('note','RAM · {used}%','',{format:true,okTo:-1}),
+        block('log',T('Pressure cleared','Нагрузка снизилась'),'',{okTo:-1})
+      ]
+      return suggestBoard(T('Check memory pressure','Проверка нагрузки на ОЗУ'),3,graph,{v:2,startAt:0,limit:percent})
    }
    if(k==='dxStart'){
      const choice=$('#dxChoice')?.value
@@ -8768,6 +8794,7 @@ function applyUpdate(j){
  if(j.localApps){cxPickApps(j.localApps);return}
  if(j.pickResult){cxPickPrompt(j.pickResult);return}
  if(j.connectionTargets){connectionUpdate(j);return}
+ if(j.studioHistory){studio?.showVersions(j.studioHistory);return}
  if(j.forecast){studio?.acceptForecast(j.forecast);return}
  if('canRestore' in j)canRestore=!!j.canRestore
  if(j.studio){studioState=j.studio;studioLoading=false}

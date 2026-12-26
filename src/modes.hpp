@@ -208,9 +208,9 @@ void persist(J updated){
     storeText(storage,text);require(stored(storage)==text);
     rawState=text;data=std::move(updated);blockedSince=0;
 }
-bool blocked(){return flow::running||flow::work.valid()||center::task.valid()||job.valid()||busyRuntime()||operation.valid()||unitBusy();}
-void change(int n,bool automatic=false,bool transient=false){
-    require(n>=0&&size_t(n)<data["profiles"].size()&&!blocked());
+bool blocked(bool inFlow=false){return (!inFlow&&flow::running)||flow::work.valid()||center::task.valid()||job.valid()||busyRuntime()||operation.valid()||unitBusy();}
+void change(int n,bool automatic=false,bool transient=false,bool inFlow=false){
+    require(n>=0&&size_t(n)<data["profiles"].size()&&!blocked(inFlow));
     if(n==active()&&(temporary<0||automatic))return;
     if(transient){
         auto prev=active();
@@ -231,7 +231,7 @@ void change(int n,bool automatic=false,bool transient=false){
 }
 // Temporary cadence never goes into Desktop.v1. A temporary profile uses
 // the existing transient slot so closing Pulse also restores the saved choice.
-bool canStartTrial(const J& j){
+bool canStartTrial(const J& j,bool inFlow=false){
     using diagnosis::trial;
     try{
         if(!integer(j.at("minutes"),5,60)||!integer(j.at("pace"),0,10)||
@@ -240,7 +240,7 @@ bool canStartTrial(const J& j){
         int n=j.at("index"),pace=j.at("pace");
         auto probe=trial;
         return probe.begin(GetTickCount64(),j.at("minutes"),pace,n)&&
-            (n<0?pace>regularRate(interval):(temporary<0&&n!=active()))&&!blocked()&&
+            (n<0?pace>regularRate(interval):(temporary<0&&n!=active()))&&!blocked(inFlow)&&
             rawState==stored(storage)&&(rawState.empty()||valid(J::parse(utf(rawState),nullptr,false)));
     }catch(...){return false;}
 }
@@ -260,9 +260,9 @@ wstring describeTrial(const J& j){
     return text+L"\n"+tr(L"Running tasks stay active. No preferences will be saved.",
         L"Запущенные задачи продолжат работу. Настройки не изменятся.");
 }
-void startTrial(const J& j,bool confirmed=false){
+void startTrial(const J& j,bool confirmed=false,bool inFlow=false){
     using diagnosis::trial;
-    require(canStartTrial(j));
+    require(canStartTrial(j,inFlow));
     if(!confirmed)require(approve(describeTrial(j)));
     int n=j.at("index");
     auto now=GetTickCount64();
@@ -270,7 +270,7 @@ void startTrial(const J& j,bool confirmed=false){
     nextMetrics=nextLinux=0;
     if(n>=0){
         memorySwitch=false;
-        try{change(n,false,true);}catch(...){trial.clear();throw;}
+        try{change(n,false,true,inFlow);}catch(...){trial.clear();throw;}
     }else{
         diagnosis::measure(now);
         recordEvent(L"Pulse",tr(L"Temporary refresh · ",L"Временный интервал · ")+std::to_wstring(trial.seconds)+tr(L" s",L" с"));

@@ -72,7 +72,7 @@ bool threshold(const string&,int,int,ULONGLONG);
 bool availablePort(int);
 #include "workflow.hpp"
 J config(){
-    return {{"runs",recent},{"current",location(cursor)},{"runId",runId},{"elapsed",running?GetTickCount64()-runAt:0},{"queueId",modes::token("q",steps)},{"steps",steps},{"workflow",running&&custom()?chain.at("name"):J("")},{"running",running},{"index",cursor},{"result",utf(outcome)},{"trace",graphOps::traceLog},{"vars",graphOps::values},{"debugName",custom()?chain.at("name"):J("")},{"paused",graphOps::paused}};
+    return {{"runs",recent},{"current",location(cursor)},{"runId",runId},{"elapsed",running?GetTickCount64()-runAt:0},{"queueId",modes::token("q",steps)},{"steps",steps},{"workflow",running&&custom()?chain.at("name"):J("")},{"running",running},{"index",cursor},{"result",utf(outcome)},{"trace",graphOps::traceLog},{"vars",graphOps::visibleVars(graphOps::values)},{"debugName",custom()?chain.at("name"):J("")},{"paused",graphOps::paused}};
 }
 bool textOK(const string& s){return s.size()<=1024&&s.find('\0')==string::npos&&s.find_first_of("\r\n")==string::npos;}
 void sendMessage(const string& delivery,const string& text,const wstring& title){
@@ -91,6 +91,21 @@ void sendMessage(const string& delivery,const string& text,const wstring& title)
     }
     recordEvent(title,body);
 }
+bool validTune(const J& row){
+    try{
+        if(row.at("kind")!="tune"||row.at("origin")!=""||row.at("machine")!=""||row.at("args")!=""||
+           row.at("name")==""||wide(row.at("name")).size()>128||!row.at("minutes").is_number_integer()||
+           !row.at("level").is_number_integer())return false;
+        const auto& minutes=row.at("minutes");const auto& level=row.at("level");
+        if(minutes!=5&&minutes!=15&&minutes!=30&&minutes!=60)return false;
+        auto code=row.at("tune").get<string>();
+        auto subject=wide(row.value("subject",""));
+        if(code=="priority")return scene::fileName(subject)&&_wcsicmp(std::filesystem::path(subject).extension().c_str(),L".exe")==0&&level>=0&&level<=2;
+        return subject.empty()&&((code=="profile"&&level>=0&&level<24&&row.contains("profileName")&&row.at("profileName").is_string()&&textOK(row.at("profileName"))&&row.at("profileName")!="")||(code=="pace"&&(level==5||level==10))||
+               (code=="awake"&&(level==0||level==1)));
+    }catch(...){return false;}
+}
+bool runTuning(const J& e,ULONGLONG now);
 bool valid(const J& e,bool workflow=false){
     try{
         if(!e.is_object()||!e.at("on").is_boolean()||!e.at("skip").is_boolean())return false;
@@ -104,6 +119,7 @@ bool valid(const J& e,bool workflow=false){
         if(!m.empty()&&!bootName(m))return false;
         if(e.contains("format")&&!e.at("format").is_boolean())return false;
         if(e.contains("delivery")&&(e.at("kind")!="note"||!graphOps::oneOf(e.at("delivery"),{"windows","silent","tray"})))return false;
+        if(workflow&&e.at("kind")=="tune")return validTune(e);
         if(workflow&&e.at("kind")=="builtin")return !m.empty()&&e.at("origin")==""&&e.at("args")==""&&
             !name.empty()&&name.size()<=128&&e.at("script").is_number_integer()&&e.at("script")>=0&&e.at("script")<=2;
         if(workflow&&graphOps::operation(e.at("kind")))return graphOps::check(e);
@@ -360,10 +376,26 @@ bool validChain(const J& rule){
             &&(rule.at("v")==1||graphOps::dataflow(rule,{},exits));
     }catch(...){return false;}
 }
-bool beginChain(const J& rule,ULONGLONG now){
+// A retry is a new run over the exact stored version, with fresh variables.
+// Never submit a shortened rule: that would drop the identity/hold checks in tick().
+bool retryAllowed(const J& rule,const J& saved,int entry){
+    try{
+        if(entry<0||!validChain(rule)||rule.at("v")!=2||rule.at("on")!=true||size_t(entry)>=rule.at("graph").size()||
+            rule.at("graph").at(entry).at("on")!=true||saved.at("id")!=routeKey(rule)||
+            !recent.is_array()||std::find(recent.begin(),recent.end(),saved)==recent.end())return false;
+        const auto& list=saved.at("events");
+        if(!list.is_array()||std::none_of(list.begin(),list.end(),[&](const J& item){
+            return item.is_array()&&item.size()>=2&&item.at(0)==std::to_string(entry+1)&&item.at(1)!="disabled";
+        }))return false;
+        auto check=rule;check["startAt"]=entry;
+        graphOps::Names exits;
+        return graphOps::dataflow(check,{},exits,true);
+    }catch(...){return false;}
+}
+bool beginChain(const J& rule,ULONGLONG now,int retry=-1){
     if(running||work.valid()||IsUserAnAdmin()||!validChain(rule))return false;
     graphOps::reset();chain=rule;openRun(now);lastSuccess=0;running=true;cancelled=false;
-    int entryIndex=wired()?rule.at("startAt").get<int>():0;
+    int entryIndex=retry>=0?retry:wired()?rule.at("startAt").get<int>():0;
     cursor=entryIndex<0?planSteps().size():size_t(entryIndex);
     outcome.clear();prepare(now);
     return true;
@@ -438,6 +470,11 @@ void tick(ULONGLONG now){
         while(k&&!allowStep(planSteps()[k-1]))--k;
         if(k){auto& prev=planSteps()[k-1];if(prev["kind"]=="app"&&!appRunning(wide(prev["name"])))return;
               if(prev["kind"]=="service"&&winState(prev["name"])!=1)return;}
+    }
+    if(custom()&&e.at("kind")=="tune"){
+        bool ok=false;
+        try{ok=runTuning(e,now);}catch(...){}
+        complete(ok,now);return;
     }
     if(custom()&&e.at("kind")=="sub"){
         auto entry=e.at("parts").at(0).at("startAt").get<size_t>();

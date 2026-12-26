@@ -36,7 +36,7 @@ function createPulseStudio(host,io){
   </div>
   <aside id="pulse-inspector" aria-label="Параметры блока"></aside>
  </div>
- <div class="commit"><div class="changes"></div><span class="spacer"></span><button data-a="restore" hidden><i data-lucide="undo-2"></i></button><button data-a="revert">Откатить</button><button data-a="apply">Применить</button></div>
+ <div class="commit"><div class="changes"></div><span class="spacer"></span><button data-a="versions" hidden><i data-lucide="time"></i></button><button data-a="restore" hidden><i data-lucide="undo-2"></i></button><button data-a="revert">Откатить</button><button data-a="apply">Применить</button></div>
  <footer aria-live="polite"></footer>
  </section>
 </div>
@@ -75,6 +75,9 @@ function createPulseStudio(host,io){
 #pulse-studio .routes button{display:flex;width:100%;gap:7px;justify-content:start;padding:5px 8px;align-items:center}
 #pulse-studio .routes button b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #pulse-studio .routes .rTitle{padding:5px 8px;display:block;font-size:12px;color:var(--cyan);font-weight:600}
+#pulse-studio .edition{padding:7px;border-top:1px solid var(--edge)}
+#pulse-studio .edition summary{cursor:pointer;color:var(--cyan)}
+#pulse-studio .edition small{display:block;color:var(--dim);padding:4px 0}
 #pulse-studio .routes .rInfo{border-top:1px solid var(--edge);padding:7px 8px 3px;display:block}
 #pulse-studio .activityLine{font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pulse-studio .activityLine[data-active=true]{color:var(--cyan)}
@@ -698,7 +701,7 @@ function commit(apply){
   pending=true;root.inert=true;status('Проверка и сохранение…');io.apply(payload);
  }catch(e){answer(false,e.message)}
 }
-const triggerName=t=>['При входе','По расписанию','Остановка службы','Порог памяти','Запуск приложения','Пробуждение','Запуск WSL','Вручную'][t];
+const triggerName=t=>['При входе','По расписанию','Остановка службы','Порог памяти','Запуск приложения','Пробуждение','Запуск WSL','Вручную','Системное событие'][t];
 function size(n){
  if(!paint)return measureNode(n)
  if(!paint.size.has(n.id))paint.size.set(n.id,measureNode(n))
@@ -734,6 +737,9 @@ function changes(){
  const restore=q('[data-a=restore]')
  restore.hidden=lanes.length>0||!base.canRestore||dirty;restore.title=tr2('Восстановить предыдущую сохранённую доску','Restore the previous saved board')
  restore.setAttribute('aria-label',restore.title)
+ const past=q('[data-a=versions]')
+ past.hidden=restore.hidden;past.title=tr2('Сравнить версии доски','Compare board versions')
+ past.setAttribute('aria-label',past.title)
  q('[data-a=apply]').disabled=!dirty||stale;q('[data-a=revert]').disabled=!dirty;
  q('.changes').textContent=stale?'Профиль изменён · откатите черновик':dirty?'Черновик · есть изменения':approved?'Изменения применены':'Текущий профиль';
  q('.changes').classList.toggle('changed',dirty)
@@ -841,6 +847,10 @@ function curve(a,b){
  const bend=Math.max(22,Math.abs(b.x-a.x)*.5);
  return 'M'+a.x+' '+a.y+' C'+(a.x+bend)+' '+a.y+' '+(b.x-bend)+' '+b.y+' '+b.x+' '+b.y;
 }
+let runPaint={id:null,source:null,vars:{},stamp:''}
+const debugValue=(key,v)=>/pass|secret|cookie|token|key|auth|credential|bearer|otp|pin|private/i.test(key)||!['number','boolean'].includes(typeof v)?'•••':v
+const debugPairs=values=>Object.entries(values||{}).map(([k,v])=>k+' = '+debugValue(k,v)).join(' · ')
+const debugTitle=name=>String(name||'').replace(/(?:bearer\s+\S+|(?:pass(?:word)?|token|secret|api[-_]?key|cookie|authorization)\s*[:=]\s*.+)/ig,'•••')
 function wires(){
  const layers={0:'','-1':''};s.nodes.filter(n=>n.open).forEach(n=>layers[n.id]='');
  let labels='';const slots={},taken=[];
@@ -874,11 +884,15 @@ function wires(){
     d='M'+start.x+' '+start.y+' C'+x1+' '+start.y+' '+start.x+' '+bypass+' '+x1+' '+bypass+' L'+x2+' '+bypass+' C'+end.x+' '+bypass+' '+x2+' '+end.y+' '+end.x+' '+end.y;
    }
   }
-  layers[lane]+='<path class="hit" data-edge="'+k+'" d="'+d+'"/><path class="cord '+(edge===k?'trace ':'')+(run?.fired.has(k)?'flow':'')+'" stroke="'+color+'" stroke-dasharray="'+(r.when==='ref'?'4 6':r.when==='fail'?'9 4':'none')+'" d="'+d+'"/>';
+  const liveEdge=runPaint.id===dst.id&&runPaint.source===src.p&&r.when!=='ref'
+  const output=src.raw?.out||src.resultName
+  const actual=output&&runPaint.source===src.p&&Object.hasOwn(runPaint.vars,output)?String(debugValue(output,runPaint.vars[output])):''
+  layers[lane]+='<path class="hit" data-edge="'+k+'" d="'+d+'"/><path class="cord '+(edge===k?'trace ':'')+(liveEdge||run?.fired.has(k)?'flow':'')+'" stroke="'+color+'" stroke-dasharray="'+(r.when==='ref'?'4 6':r.when==='fail'?'9 4':'none')+'" d="'+d+'"/>';
   let label=({start:'Старт',success:'Успех',fail:'Ошибка',end:'Финиш',ref:'Привязка'})[r.when];
   if(r.delay&&r.when!=='ref')label=(gap>142?label+' · ':'')+'+'+r.delay+' с';
+  if(actual)label=(gap>160?label+' · ':'')+actual
   if(r.on===false)label='Выкл.';
-  if((r.when!=='success'||r.delay||edge===k||r.on===false)&&(gap>100||Math.abs(dy)>113&&gap<1)){
+  if((actual||r.when!=='success'||r.delay||edge===k||r.on===false)&&(gap>100||Math.abs(dy)>113&&gap<1)){
    let y=bypass??((start.y+end.y)/2+offset+(!offset&&gap<=0?(dy>0?-15:15):0));
    const x=(start.x+end.x)/2;
    while(taken.some(p=>Math.abs(p.x-x)<80&&Math.abs(p.y-y)<27))y+=28;
@@ -1201,7 +1215,7 @@ function liveTools(){
  (f.workflow?nativeButton(f.paused?'resume':'pause',f.paused?tr2('Продолжить','Resume'):tr2('Пауза','Pause'))+(f.paused?nativeButton('step',tr2('Шаг','Step')):''):'')+
  nativeButton('stop',tr2('Остановить','Stop')):'')+
  replay+(f.result?'<small>'+esc(f.result)+'</small>':'')+
- (f.workflow?'<small>'+esc(Object.entries(f.vars||{}).map(([k,v])=>k+' = '+v).join(' · '))+'</small>'+
+ (f.workflow?'<small>'+esc(debugPairs(f.vars))+'</small>'+
  (f.trace||[]).slice(-5).reverse().map(([path,value])=>'<small>#'+esc(path)+' · '+esc(value)+'</small>').join(''):'')
 }
 function launchTools(n){
@@ -1226,12 +1240,24 @@ function execution(n){
  (queue?'':toggle(tr2('Подставлять переменные','Expand variables'),'format',!!n.format)):'')+
  (n.origin?'<small>'+tr2('Перенесено из автозагрузки. Восстановление — в исходной записи.','Transferred from Startup. Restore in the original entry.')+'</small>':'')+'</section>'
 }
+const watchOptions=()=>Object.fromEntries(['cpu','free','battery','ac','batteryPower','removable','foreground','game','fullscreen','exit','file','online'].map((k,i)=>[k,pickList(
+ ['Загрузка CPU достигла порога','Доступная ОЗУ ниже порога','Заряд снизился до порога','Подключено питание','Переход на батарею','Подключён съёмный диск','Приложение на переднем плане','Игра на полном экране','Вход в полный экран','Процесс завершился','Файл создан или изменён','Сеть доступна'],
+ ['CPU reaches threshold','Free RAM below threshold','Battery falls to threshold','AC connected','Switched to battery','Removable drive mounted','App gains focus','Game in full screen','Entered full screen','Process exited','File created or changed','Network available'])[i]]))
+const watchNumber=kind=>['cpu','free','battery'].includes(kind),watchText=kind=>['file','foreground','game','exit'].includes(kind)
+const watchDefault=kind=>kind==='free'?1024:kind==='battery'?20:80
 function triggerFields(n){
- const t=[0,1,2,3,4,5,6,7].find(i=>triggerName(i)===n.trigger)
+ const t=[0,1,2,3,4,5,6,7,8].find(i=>triggerName(i)===n.trigger)
  const env=n.sourceHost||''
  let html=''
  if(t===6||t===2||n.legacy){
     html+=selectField(tr2('Источник','Source'),'sourceHost',Object.fromEntries([...(t===6?[]:[['','Windows']]),...[...new Set([...distros,env].filter(Boolean))].map(x=>[x,x])]),env)
+ }
+ if(t===8){
+    const kind=n.watchType||'cpu'
+    html+=selectField(tr2('Событие','Event'),'watchType',watchOptions(),kind)
+    if(watchNumber(kind))html+=number(kind==='free'?tr2('Порог, МиБ','Threshold, MiB'):tr2('Порог, %','Threshold, %'),'watchValue',n.watchValue??watchDefault(kind),kind==='free'?1048576:100,1)
+    if(watchText(kind))html+=entry(kind==='file'?tr2('Путь на локальном диске','Local file path'):tr2('Имя EXE','EXE name'),'watchSubject',n.watchSubject||'','maxlength="240"')
+    html+='<small>'+tr2('Только при изменении после исходного замера. Проверка каждые 3 с, пауза между запусками 60 с.','Only on change after the first sample. Checked every 3 s, with a 60 s cooldown.')+'</small>'
  }
  if(t===4)html+=entry(tr2('Процесс при запуске','Process to watch'),'watchApp',n.watchApp,'maxlength="1024"')
  if(t===3||n.condition===2)html+=number(tr2('Занято ОЗУ выше, %','Memory above, %'),'pressure',n.pressure??85,100,1)
@@ -1260,6 +1286,7 @@ function removeRule(n){
  return '<button class="danger" data-delete-rule="'+n.id+'">'+ico('trash-2')+tr2('Удалить сценарий','Delete workflow')+'</button>'
 }
 function loadMeta(n,r){
+ if(r.watch)Object.assign(n,{watchType:r.watch.kind,watchValue:r.watch.value,watchSubject:r.watch.subject})
  if(r.canvasHost!==undefined)n.context=r.canvasHost
  Object.assign(n,{condition:r.c,pressure:r.limit,watchApp:r.triggerApp||r.app||'',watchUnit:r.unit||'',sourceHost:r.windows?'':r.machine||''})
  if(!r.graph)Object.assign(n,{op1:r.a,op2:r.next,builtin:r.script,path:r.app||''})
@@ -1274,8 +1301,8 @@ function copyTiming(n,x){
  for(const prop of timingFields)if(n[prop]!==undefined)x[prop]=n[prop]
  return x
 }
-const kindsAdvanced=['probe','compare','logic','branch','log','builtin','repeat','parallel','sub','http','channel','browser','desktop']
-const advancedNames=()=>pickList(['Датчик','Сравнение','Логика','Развилка','Запись в журнал','Встроенный скрипт','Повтор','Параллельные ветви','Подграф','HTTP','Канал уведомлений','Браузер','Приложение Windows'],['Sensor','Comparison','Logic','Branch','Log entry','Built-in script','Repeat','Parallel branches','Subgraph','HTTP','Notification channel','Browser','Windows app'])
+const kindsAdvanced=['probe','compare','logic','branch','log','builtin','repeat','parallel','sub','http','channel','browser','desktop','tune']
+const advancedNames=()=>pickList(['Датчик','Сравнение','Логика','Развилка','Запись в журнал','Встроенный скрипт','Повтор','Параллельные ветви','Подграф','HTTP','Канал уведомлений','Браузер','Приложение Windows','Временная оптимизация'],['Sensor','Comparison','Logic','Branch','Log entry','Built-in script','Repeat','Parallel branches','Subgraph','HTTP','Notification channel','Browser','Windows app','Temporary optimization'])
 const proOptions=()=>Object.fromEntries(kindsAdvanced.map((k,i)=>[k,advancedNames()[i]]))
 // A lane uses the same canvas, ports and compiler as its parent. Only the outer
 // Apply writes configuration. Each depth has a private undo stack and camera.
@@ -1445,8 +1472,16 @@ function technical(x,path='',len=0){
  let out=field('name',tr2('Название','Name'))
  if(path)out+=field('delay',tr2('Задержка, с','Delay, s'))+field('timeout',tr2('Таймаут','Timeout'))+field('gate',tr2('Условие','Gate'),gateLabels())+field('limit',tr2('Порог','Threshold'))+
  field('okTo',tr2('Успех','Success'),options)+field('failTo',tr2('Ошибка','Failure'),{'':'—',...Object.fromEntries(Object.entries(options).filter(([k])=>k!=='-1'))})
+ if(type==='tune'){
+    const variants={profile:io.profileNames?.()||['Original','Work','Development','Gaming','Eco','Night'],priority:pickList(['Низкий','Ниже обычного','Обычный'],['Idle','Below normal','Normal']),awake:pickList(['Не усыплять ПК','Не отключать экран'],['Keep awake','Keep display on']),pace:{5:'5 s',10:'10 s'}}
+    out+=field('tune',tr2('Настройка','Setting'),{pace:tr2('Интервал мониторинга','Monitoring interval'),profile:tr2('Профиль','Profile'),priority:tr2('Приоритет процесса','Process priority'),awake:tr2('Питание','Power')})+
+       field('level',tr2('Значение','Value'),variants[x.tune])+
+       field('minutes',tr2('Длительность, мин','Duration, min'),{5:'5',15:'15',30:'30',60:'60'})+
+       (x.tune==='priority'?field('subject',tr2('Полный путь к EXE','Full EXE path'))+'<small>'+tr2('Только один запущенный экземпляр текущего пользователя.','Exactly one running instance owned by this user.')+'</small>':'')+
+       '<small>'+tr2('Временное изменение. Активную пробу не прерывает.','Temporary change. An active trial is left alone.')+'</small>'
+ }
  if(remoteKinds.includes(type))out+=targetControls(x,field,prefix)
- if(type==='probe')out+=field('sensor',tr2('Датчик','Sensor'),io.sensors())+(['appUp','unitUp','serviceUp'].includes(x.sensor)?field('subject',tr2('Объект','Subject')):'')
+ if(type==='probe')out+=field('sensor',tr2('Датчик','Sensor'),io.sensors())+(['appUp','unitUp','serviceUp','foreground','fileExists'].includes(x.sensor)?field('subject',tr2('Объект','Subject')):'')
  if(type==='probe'&&['number','tcp','bool'].includes(x.sensor)||type==='compare')out+=field('value',tr2('Значение','Value'),x.sensor==='bool'?{'true':'True','false':'False'}:null)
  if(['builtin','distro','unit','script'].includes(type)||['unitUp','distroUp','wslFree','uptime'].includes(x.sensor))out+=field('machine','WSL',choices([...new Set([x.machine,...distros].filter(Boolean))]))
  if(type==='builtin')out+=field('script',tr2('Скрипт','Script'),io.templates().slice(-3))
@@ -1487,7 +1522,7 @@ function changeTechnical(el){
    }
  }
  if(['failTo','out','pointer'].includes(key)&&v==='')delete dest[key]
- else dest[key]=['okTo','startAt','failTo','timeout','delay','script','loops','interval','limit','value','expect','retries'].includes(key)?(key==='value'&&dest.sensor==='bool'?v==='true':Math.trunc(+v)):v
+ else dest[key]=['okTo','startAt','failTo','timeout','delay','script','loops','interval','limit','value','expect','retries','minutes','level'].includes(key)?(key==='value'&&dest.sensor==='bool'?v==='true':Math.trunc(+v)):v
  if(key==='sensor'){
     const host=['unitUp','distroUp','wslFree','uptime'].includes(v)
     dest.machine=host?dest.machine||distros[0]||'':''
@@ -1497,7 +1532,9 @@ function changeTechnical(el){
  if(key==='script'&&dest.kind==='builtin'){dest.name=io.templates().slice(-3)[+v];dest.timeout=+v===1?950:90;if(dest===n.raw)n.timeout=dest.timeout}
  if(key==='machine'&&dest.kind==='distro')dest.name=v
  if(dest===n.raw)n.title=dest.name
- if(['sensor','script','op','name','connection'].includes(key)){
+ if(key==='tune'){dest.level=({pace:5,profile:4,priority:1,awake:0})[v];delete dest.subject;delete dest.profileName}
+ if(dest.kind==='tune'&&dest.tune==='profile'&&['tune','level'].includes(key))dest.profileName=io.profileId?.(dest.level)||''
+ if(['sensor','script','op','name','connection','tune'].includes(key)){
     const pos=aside.scrollTop;finish(tr2('Черновик изменён','Draft updated'));aside.scrollTop=pos
  }else{save();status(tr2('Черновик изменён','Draft updated'))}
 }
@@ -1507,6 +1544,7 @@ function newRaw(kind){
  if(kind==='compare')Object.assign(row,{op:'ge',arg:'load',value:80,out:'high'+s.next})
  if(kind==='logic')Object.assign(row,{op:'and',arg:'a',arg2:'b',out:'both'+s.next})
  if(kind==='branch')row.arg='high'
+ if(kind==='tune')Object.assign(row,{tune:'pace',level:5,minutes:5})
  if(kind==='builtin')Object.assign(row,{script:0,machine:distros[0]||'',name:io.templates().at(-3)})
  if(kind==='log')row.format=true
  if(remoteKinds.includes(kind)){
@@ -1649,10 +1687,27 @@ function renderActivity(){
  const id=current&&visible(current)?current.id:active&&shown(active)?.id
  for(const el of stage.querySelectorAll('.executing'))if(+el.dataset.node!==id)el.classList.remove('executing')
  if(id)stage.querySelector('[data-node="'+id+'"]')?.classList.add('executing')
+ const stamp=current?io.stable([current.id,f.vars,f.paused]):''
+ if(stamp!==runPaint.stamp){
+     runPaint={stamp,id:!f.paused?current?.id:null,source:active?.id??null,vars:current?f.vars||{}:{}}
+     wires()
+ }
  const pendingDraft=!!(c?.draft||io.live().agent?.draft)
  q('[data-a=routes]').classList.toggle('accent',pendingDraft)
 }
 function closeRoutes(){q('.routes').hidden=true;q('[data-a=routes]').setAttribute('aria-expanded','false')}
+function showVersions({token,rows}){
+ if(token!==base.token||pending||identity()!==savedKey||stale||lanes.length)return
+ const box=q('.routes')
+ const names=tr2({on:'доступность',t:'триггер',watch:'событие',time:'время',limit:'порог',unit:'служба',app:'программа',name:'название',graph:'блоки и связи',startAt:'вход',gate:'условие',delay:'пауза',kind:'тип',machine:'система',args:'аргументы'},{on:'enabled',t:'trigger',watch:'event',time:'time',limit:'limit',unit:'service',app:'application',name:'name',graph:'blocks and links',startAt:'entry',gate:'condition',delay:'delay',kind:'type',machine:'host',args:'arguments'})
+ const list=(text,items)=>items.map(x=>'<small>'+esc(text)+' #'+x.n+' · '+esc(x.op==='remove'?tr2('убрать','remove'):x.op==='add'?tr2('добавить','add'):(x.fields||[]).map(k=>names[k]).filter(Boolean).join(', ')||tr2('изменить','change'))+'</small>').join('')
+ const versions=rows.map(({rules,queue,revision,date},i)=>'<details class="edition" '+(!i?'open':'')+'><summary>v'+(revision-1)+' · '+esc(date)+' · '+(rules.length+queue.length)+'</summary>'+list(tr2('Сценарий','Workflow'),rules)+list(tr2('Очередь','Queue'),queue)+
+    '<button data-a="edition" data-rev="'+revision+'">'+ico('undo-2')+tr2('Проверить восстановление','Review restore')+'</button></details>').join('')
+ box.innerHTML='<button data-a="routes">'+ico('x')+tr2('Версии доски','Board versions')+' · '+rows.length+'</button>'+
+   '<small class="rInfo">'+tr2('Текущая версия','Current version')+' v'+token+' · '+tr2('Изменения при восстановлении сценариев и очереди. Параметры дистрибутивов сохранятся.','Changes when restoring workflows and queue. Distribution settings are preserved.')+'</small>'+
+   (versions||'<small class="rInfo">'+tr2('Сохранённых различий нет','No saved differences')+'</small>')
+ box.hidden=false
+}
 function showRoutes(){
  const box=q('.routes'),{canvas:c}=io.live(),events=new Map()
  const add=(name,n,label)=>{
@@ -1691,7 +1746,7 @@ function focusCard(n){
  reveal(n.id)
  const pos=at(n),d=size(n)
  zoom=Math.max(.44,Math.min(1, (view.clientWidth-48)/d.w,(view.clientHeight-48)/d.h))
- tx=24-pos.x*zoom;ty=24-pos.y*zoom;camera()
+ tx=24-pos.x*zoom;ty=24-pos.y*zoom;snapshot();camera()
  aside.scrollTop=0
 }
 function focus(intent){
@@ -1768,7 +1823,7 @@ function forecastName(loc){
    const index=item.kind==='sub'?0:parts.shift()
    list=item.parts[item.kind==='parallel'?index:0]?.graph
  }
- return item?.name||''
+ return debugTitle(item?.name)
 }
 function acceptForecast(reply){
  if(reply.id!==forecastId||!forecastTarget?.isConnected)return
@@ -1779,7 +1834,7 @@ function acceptForecast(reply){
  {blocked:'blocked',disabled:'off',wait:'wait',missing:'no value',assumed:'model',ok:'✓',yes:'yes',no:'no',failed:'failed',timeout:'timeout',cancelled:'cancelled'})
  const suffix=tr2(' с',' s')
  const notes=forecastTarget.previousElementSibling
- notes.textContent=Object.entries(variables||{}).map(([k,v])=>k+' = '+v).join(' · ')
+ notes.textContent=debugPairs(variables)
  forecastTarget.innerHTML='<b>'+header+' · '+seconds+suffix+' · '+tr2('без запуска','dry run')+'</b>'+
    trace.map(([loc,code,at])=>'<span class="forecastStep"><b>#'+esc(loc)+'</b><strong title="'+esc(forecastName(loc))+'">'+esc(forecastName(loc))+'</strong><em class="'+(['timeout','missing','cancelled','failed','blocked'].includes(code)?'issue':'')+'">'+esc(labels[code]||code)+'</em><span>'+at+suffix+'</span></span>').join('')+
    (truncated?tr2('Достигнут предел проверки','Preview limit reached'):'')
@@ -1828,7 +1883,7 @@ function groupForm(n){
  '<div class="deploy">'+toggle('Режим сценария','scenario',exec)+(exec?toggle('Включено','on',n.on):'')+
  (n.binding&&!exec?'<small class="warning">Сценарий будет отключён. Шаги сохранятся.</small>':'')+
  (exec&&!n.binding?toggle('Только моделирование','dry',!!n.dry):'')+
- (exec?selectField('Запуск','trigger',choices([...new Set([...Array.from({length:8},(_,i)=>triggerName(i)),'По связи',n.trigger].filter(Boolean))]),n.trigger||'Вручную')+
+ (exec?selectField('Запуск','trigger',choices([...new Set([...Array.from({length:9},(_,i)=>triggerName(i)),'По связи',n.trigger].filter(Boolean))]),n.trigger||'Вручную')+
  (!n.legacy?selectField(tr2('Контекст · без смены триггера','Context · keeps trigger'),'context',{'':'Windows',...choices([...new Set([n.context,...distros].filter(Boolean))])},n.context||''):'')+
  (n.binding&&base.rules[n.index]?.t===7&&n.trigger!==triggerName(7)?'<small class="warning">'+tr2('После применения сценарий сможет запускаться автоматически.','After Apply this workflow can start automatically.')+'</small>':'')+
  triggerFields(n)+(n.trigger==='При входе'?toggle('Перед очередью Pulse','beforeQueue',n.beforeQueue):'')+
@@ -2569,6 +2624,11 @@ root.addEventListener('click',e=>{
   case 'arrange':return arrange()
   case 'atlas':q('.atlas').hidden=!q('.atlas').hidden;b.setAttribute('aria-pressed',String(!q('.atlas').hidden));paintAtlas();break;
   case 'refs':showReferences=!showReferences;b.setAttribute('aria-pressed',String(showReferences));wires();break;
+  case 'versions':
+   if(!pending&&identity()===savedKey&&!stale)io.exec('studioHistory',{});break
+  case 'edition':
+   if(!base.canRestore||pending||identity()!==savedKey||stale||changeBase(io.read()))break
+   pending=true;root.inert=true;io.apply({edition:+d.rev,token:base.token});break
   case 'restore':
    if(!base.canRestore||pending||identity()!==savedKey||stale||changeBase(io.read()))break
    pending=true;root.inert=true;io.apply({restore:true,token:base.token});break
@@ -2630,13 +2690,14 @@ aside.addEventListener('change',e=>{
     if(![1,2,3].includes(n.op1))n.op1=2
     if(![1,2,3].includes(n.op2))n.op2=-1
  }
+ if(k==='watchType'){n.watchValue=watchDefault(v);n.watchSubject='';finish(tr2('Событие изменено','Event changed'));return}
  if(k==='sourceHost')n.watchUnit=''
  if(k==='gate'&&v==='cpu')n.limit=Math.min(100,n.limit??50)
  if(k==='gate'&&v==='port')n.limit=n.limit||8080
  if(k==='trigger'){
     if(v===triggerName(6))n.sourceHost=n.sourceHost||distros[0]||''
     if(!n.legacy&&![2,6].map(triggerName).includes(v))n.sourceHost=''
-    if(!n.legacy&&[2,6,7].map(triggerName).includes(v))n.condition=0
+    if(!n.legacy&&[2,6,7,8].map(triggerName).includes(v))n.condition=0
     if(v===triggerName(3)&&!n.legacy)n.condition=2
     const id='1-'+n.id
     if(v===triggerName(0)){
@@ -2799,8 +2860,8 @@ function compileBoard(lane=null){
   }
   return x
  };
- function fields({id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,sourceHost,op1,op2,builtin,service}){
-  return [id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,sourceHost,op1,op2,builtin,service]
+ function fields({id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,watchType,watchValue,watchSubject,sourceHost,op1,op2,builtin,service}){
+  return [id,t,on,delay,title,unit,machine,detail,path,args,timeout,mode,env,value,endpoint,threshold,free,criterion,data,resultName,gate,limit,skip,delivery,format,raw,condition,pressure,watchApp,watchUnit,watchType,watchValue,watchSubject,sourceHost,op1,op2,builtin,service]
  }
  if(lane)return graph(lane.hub,lane.list,lane.part)
  const items=ordered('queue');
@@ -2899,6 +2960,11 @@ function compileBoard(lane=null){
   r.c=n.condition??r.c;
   if(t===1)r.time=event?.value||n.atTime||'09:00';
   if(t===4)r.triggerApp=event?.value||n.watchApp||'';
+  if(t===8){
+     const kind=n.watchType||'cpu',subject=watchText(kind)?n.watchSubject||'':''
+     if(watchText(kind)&&!(kind==='file'?/^[a-z]:\\[^<>:"|?*]+$/i:/^[^\\/:*?"<>|]+\.exe$/i).test(subject))error(n,tr2('Проверьте путь или имя EXE','Check file path or EXE name'))
+     r.watch={kind,subject,value:watchNumber(kind)?n.watchValue??watchDefault(kind):0}
+  }else delete r.watch
   if(t===2)r.unit=event?.value||n.watchUnit||'';
   if(t===3||r.c===2)r.limit=event?.threshold||n.pressure||85;
   if(t===6||t===2||n.legacy){
@@ -2929,7 +2995,7 @@ function compileBoard(lane=null){
   const list=event?branch(n.id):membersOf(n.id).filter(a=>!flexible(a)&&a.t!=='comment'&&!a.binding);
   if(!event&&list.some(a=>a.planIndex!=null))error(n,'План WSL · Только привязка');
   if(!list.length&&!n.binding&&!n.legacy)continue;
-  let t=event?events[n.t]:n.trigger==='По связи'?(inbound(n).some(l=>[1,11].includes(l[0]))?0:-1):[0,1,2,3,4,5,6,7].find(t=>triggerName(t)===n.trigger);
+  let t=event?events[n.t]:n.trigger==='По связи'?(inbound(n).some(l=>[1,11].includes(l[0]))?0:-1):[0,1,2,3,4,5,6,7,8].find(t=>triggerName(t)===n.trigger);
   if(event&&((t===3&&n.value!=='RAM')||(t===1&&n.period&&n.period!=='Каждый день')||([4,6].includes(t)&&n.state==='Завершение')||(t===6&&n.value==='Остановка')||(t===2&&n.state!=='Остановлена')))error(n,'Этот триггер доступен для моделирования');
   if(event&&list.length&&inbound(list[0]).some(l=>rule(key(l)).when==='fail'))error(n,'Этот триггер доступен для моделирования');
   if(!event&&n.trigger==='По связи'){
@@ -2982,7 +3048,7 @@ function mount(){
   })
   observer.observe(view);observer.observe(q('.bar'));
  const locale=io.localize(root);
- return {refresh,answer,focus,acceptForecast,tape,canImport:()=>!lanes.length&&!pending&&s.nodes.length<2046,dirty:()=>lanes.length>0||identity()!==savedKey,pending:()=>pending,destroy(){stop();cancelAnimationFrame(mapFrame);observer.disconnect();locale?.disconnect()}}
+ return {refresh,answer,focus,showVersions,acceptForecast,tape,canImport:()=>!lanes.length&&!pending&&s.nodes.length<2046,dirty:()=>lanes.length>0||identity()!==savedKey,pending:()=>pending,destroy(){stop();cancelAnimationFrame(mapFrame);observer.disconnect();locale?.disconnect()}}
 }
 return mount()
 }
@@ -3587,7 +3653,7 @@ const studioLabels=new Map([
  ["открывает библиотеку","opens library"],
  ["с","s"],
  ["а","and"],
- ["Режим службы","Service mode"],
+ ["Режим службы","Service mode"],["Системное событие","System event"],
  ["Скопировать","Copy"],
  ["По умолчанию","Default"],
  ["Действия в окне","Window actions"],["Браузер","Browser"],["Приватный сеанс","Private session"],

@@ -38,6 +38,9 @@ bool check(const J& row){
             return sensor!="unitUp"||!service(J{{"unit",subject}}).empty();
         }
         if(!host.empty())return false;
+        if(sensor=="foreground")return scene::valid({{"kind","foreground"},{"subject",subject},{"value",0}});
+        if(sensor=="fileExists")return scene::fileName(wide(subject));
+        if(sensor=="fullscreen"||sensor=="removable")return true;
         if(sensor=="appUp"||sensor=="serviceUp")return !subject.empty()&&subject.find_first_of("\\/")==string::npos;
         if(sensor=="number")return scalar(row.at("value"));
         if(sensor=="bool")return row.at("value").is_boolean();
@@ -84,7 +87,7 @@ void mergeFields(Bound& result,const Names& next){
     if(!result)result=next;
     else std::erase_if(*result,[&](const auto& k){return !next.contains(k);});
 }
-bool dataflow(const J& graph,const Names& outer,Names& exits){
+bool dataflow(const J& graph,const Names& outer,Names& exits,bool retry=false){
     auto& nodes=graph.at("graph");
     std::array<Bound,20> known{};
     std::array<bool,20> visited{};
@@ -111,13 +114,21 @@ bool dataflow(const J& graph,const Names& outer,Names& exits){
         if(group(kind)){
             for(auto& child:row.at("parts")){
                 Names values;
-                if(!dataflow(child,input,values))return false;
+                if(!dataflow(child,input,values,retry))return false;
                 success.insert(values.begin(),values.end());
             }
         }else{
             auto bound=[&](const char* fieldName){return input.contains(row.at(fieldName).get<string>());};
             if(oneOf(kind,{"compare","logic","branch"})&&!bound("arg"))return false;
             if(kind=="logic"&&row.at("op")!="not"&&!bound("arg2"))return false;
+            if(retry&&oneOf(kind,{"note","log"})&&row.value("format",false)){
+                auto text=row.at("name").get<string>();
+                for(size_t p=0;(p=text.find('{',p))!=string::npos;++p){
+                    auto end=text.find('}',p+1);if(end==string::npos)break;
+                    auto id=text.substr(p+1,end-p-1);
+                    if(symbol(id)&&!input.contains(id))return false;
+                }
+            }
             if(connections::handles(kind)){
                 auto testPayload=connections::substitute(row.value("payload",""),[&](const string& field){
                     require(input.contains(field));return "0";
@@ -188,9 +199,23 @@ Run task;
 J values=J::object(),traceLog=J::array();
 bool paused=false;
 ULONGLONG pauseStart{};
+bool sensitive(string tag){
+    for(auto& c:tag)if(c>='A'&&c<='Z')c+=32;
+    for(auto fragment:{"pass","secret","cookie","token","key","auth","credential","bearer","otp","pin","private"})
+        if(tag.find(fragment)!=string::npos)return true;
+    return false;
+}
+J visibleVars(const J& input){
+    J result=J::object();
+    for(auto& [label,val]:input.items()){
+        if(!sensitive(label)&&(val.is_boolean()||val.is_number_integer()))result[label]=val;
+        else result[label]="•••";
+    }
+    return result;
+}
 void trace(const string& where,const string& detail){
     if(traceLog.size()==48)traceLog.erase(traceLog.begin());
-    traceLog.push_back(J::array({where,detail}));
+    traceLog.push_back(J::array({where,sensitive(detail)?"•••":detail}));
 }
 void reset(){
     values=J::object();traceLog=J::array();paused=false;task.reset();
@@ -202,6 +227,11 @@ J readSensor(const J& row,const Sample& metrics){
     if(sensor=="memory"&&metrics.memory>=0)return metrics.memory;
     if(sensor=="free"&&metrics.memory>=0)return metrics.available/1048576;
     if(sensor=="vm"&&metrics.vm)return *metrics.vm/1048576;
+    if(sensor=="fullscreen"||sensor=="foreground"||sensor=="fileExists"||sensor=="removable"){
+        auto sampleValue=sensor=="removable"?scene::removable():sensor=="fileExists"?scene::fileStamp(wide(row.at("subject"))):
+            scene::foreground(sensor=="foreground"?wide(row.at("subject")):wstring{},sensor=="fullscreen");
+        return sampleValue?J(bool(*sampleValue)):J(nullptr);
+    }
     if(sensor=="online")return threshold("net",0,0,0);
     if(sensor=="tcp")return availablePort(row.at("value"));
     if(sensor=="appUp")return appRunning(wide(row.at("subject")));
@@ -222,7 +252,7 @@ J readSensor(const J& row,const Sample& metrics){
         }
     }
     auto m=wide(row.at("machine"));
-    if(m.empty()||!eligible(m))return nullptr;
+    if(m.empty()||!eligible(m)||guestBlocked(m)||Runtime::heldAt(stored(L"Hold/"+m),bootStamp(),Runtime::clockSeconds()))return nullptr;
     auto up=query(true);if(!up)return nullptr;
     bool runningDistro=std::find(up->begin(),up->end(),m)!=up->end();
     if(sensor=="distroUp")return runningDistro;

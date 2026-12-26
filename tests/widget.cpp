@@ -462,6 +462,13 @@ int isolatedMigration(bool pipe=false){
             try{desk::studio::apply(forward);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
             desk::studio::apply(forward);assert(desk::flow::steps==request["steps"]);
             assert(stored(L"Desktop.v1")==panels&&setting(desk::admin::preference,0)==1&&setting(desk::admin::scopeKey,0)==13);
+            auto comparison=desk::studio::comparisons();
+            assert(!comparison.at("rows").empty()&&comparison.dump().find("Hello")==std::string::npos);
+            const auto older=desk::studio::editionRequest({{"token",4},{"edition",comparison.at("rows").at(0).at("revision")}});
+            assert(older.at("steps")==empty&&older.at("plans")==empty);
+            stale=false;
+            try{desk::studio::editionRequest({{"token",2},{"edition",2}});}catch(...){stale=true;}
+            assert(stale);
             {
                 // Eleven synthetic units on a stopped, deliberately held guest.
                 // Neither the editor nor restore is allowed to start that guest.
@@ -634,6 +641,26 @@ int isolatedMigration(bool pipe=false){
            {"c",0},{"a",2},{"next",-1},{"limit",85},{"script",0},{"v",1},{"graph",J::array({wait,first,alt})}};
         auto initial=engine::steps;
         assert(engine::validChain(graph));
+        {
+            auto sceneRule=graph;sceneRule["t"]=8;sceneRule["v"]=2;sceneRule["startAt"]=0;
+            sceneRule["watch"]={{"kind","free"},{"value",2048},{"subject",""}};
+            auto probe=alt;probe.update(J{{"kind","probe"},{"sensor","memory"},{"out","used"},{"okTo",1}});
+            auto compare=alt;compare.update(J{{"kind","compare"},{"arg","used"},{"value",70},{"op","gt"},{"out","high"},{"okTo",2}});
+            auto action=alt;action.update(J{{"kind","tune"},{"tune","pace"},{"level",5},{"minutes",5},{"okTo",-1}});
+            sceneRule["graph"]=J::array({probe,compare,action});assert(engine::validChain(sceneRule));
+            auto invalidRule=sceneRule;invalidRule["graph"][2]["minutes"]=0;assert(!engine::validChain(invalidRule));
+            invalidRule=sceneRule;invalidRule["watch"]["kind"]="bad";assert(!engine::validChain(invalidRule));
+            auto previousRuns=engine::recent;
+            J savedRun={{"id",engine::routeKey(sceneRule)},{"events",J::array({J::array({"1","ok",1}),J::array({"2","ok",1}),J::array({"3","failed",1})})}};
+            engine::recent=J::array({savedRun});
+            assert(engine::retryAllowed(sceneRule,savedRun,0)&&engine::retryAllowed(sceneRule,savedRun,2));
+            assert(!engine::retryAllowed(sceneRule,savedRun,1)); // missing "used"
+            assert(!engine::retryAllowed(invalidRule,savedRun,2)&&!engine::retryAllowed(sceneRule,savedRun,99));
+            auto changedRule=sceneRule;changedRule["graph"][2]["level"]=10;
+            assert(!engine::retryAllowed(changedRule,savedRun,2));
+            engine::recent=previousRuns;assert(!engine::retryAllowed(sceneRule,savedRun,0));
+            std::cout<<"Disabled draft validation, typed tuning, verified replay and stale run refusal passed.\n";
+        }
         {
             auto manual=graph;manual["t"]=7;
             auto profileKey=desk::modes::entry("r",manual);
