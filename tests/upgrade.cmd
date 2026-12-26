@@ -17,7 +17,19 @@ node tests\upgrade.js --prepare || exit /b 1
 set "FLAGS=%FLAGS% /bigobj /Ibuild /I%WV%\include"
 set "LIBS=user32.lib gdi32.lib shell32.lib iphlpapi.lib advapi32.lib ntdll.lib ole32.lib uuid.lib gdiplus.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib pdh.lib dwmapi.lib comdlg32.lib"
 set "ACTIONS=build\desktop-actions.obj build\interactive.obj build\transport.obj"
+if /i "%~1"=="reference" goto reference
 cl %FLAGS% /Ibuild\upgrade\stable tests\upgrade.cpp /Fo:build\upgrade\stable.obj /Fe:build\upgrade\stable.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
 cl %FLAGS% /Ibuild\upgrade\first tests\upgrade.cpp /Fo:build\upgrade\first.obj /Fe:build\upgrade\first.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
 cl %FLAGS% /Isrc tests\upgrade.cpp /Fo:build\upgrade\next.obj /Fe:build\upgrade\next.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
 node tests\upgrade.js || exit /b 1
+exit /b 0
+:reference
+rem Relink the optimized test host with the earlier dashboard, studio and shared CSS.
+rem This code path deliberately does not compile a second, different C++ fixture.
+if not exist build\widget.obj exit /b 1
+>build\upgrade\reference.rc echo 101 RCDATA "build/upgrade/first/dashboard.html"
+>>build\upgrade\reference.rc echo 111 RCDATA "build/upgrade/first/studio.js"
+>>build\upgrade\reference.rc echo 108 RCDATA "build/xterm/package/css/xterm.css"
+rc /nologo /fo build\upgrade\reference.res build\upgrade\reference.rc || exit /b 1
+link /nologo /out:build\pace-reference.exe /subsystem:console build\widget.obj build\upgrade\reference.res %ACTIONS% %LIBS% || exit /b 1
+exit /b 0

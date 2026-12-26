@@ -157,6 +157,43 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         "machines":[{"name":"Demo","managed":true,"running":false,"start":true,"keep":true,"revision":"fixture","delay":15,"plan":[]}],
         "history":[],"held":[],"selected":"Demo","rules":[],"flow":{"steps":[],"runs":[]}})");
     if(benchMode!=-4)surface.send({{"init",J::object()},{"page",-1},{"config",config}});
+    // The dashboard registers its message listener first. Read layout in a
+    // second listener and return the sequence through the same WebView. The
+    // hidden parent cannot dispatch commands. No frame or GPU timing implied.
+    auto listenForLayout=[&]{
+        assert(evaluate(LR"((()=>{
+            document.querySelector('[data-a="page:1"]').click()
+            window.measuredFrame=0
+            window.confirmFixtureLayout=e=>{
+                if(!e.data.metrics)return
+                const valid=document.body.offsetHeight>0&&!!document.querySelector('[data-row]')
+                chrome.webview.postMessage({cmd:'fixtureLayout',seq:++window.measuredFrame,valid})
+            }
+            chrome.webview.addEventListener('message',window.confirmFixtureLayout)
+            return true
+        })())")==true);
+    };
+    auto waitForLayout=[&](int seq){
+        const auto deadline=GetTickCount64()+20000;
+        for(;;){
+            while(!surface.inbox.empty()){
+                auto msg=std::move(surface.inbox.front());surface.inbox.pop_front();
+                if(msg.at("cmd")!="fixtureLayout")continue;
+                assert(msg.at("seq")==seq&&msg.at("valid")==true);
+                return;
+            }
+            assert(GetTickCount64()<deadline);
+            MSG message;
+            if(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+                TranslateMessage(&message);DispatchMessageW(&message);
+            }else if(surface.inbox.empty()){
+                // Wake directly on delivery. The regular helper polls via
+                // ExecuteScript and can add one or two scheduler ticks.
+                auto wake=MsgWaitForMultipleObjectsEx(0,nullptr,500,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                assert(wake!=WAIT_FAILED);
+            }
+        }
+    };
     if(benchMode>=0){
 #include "pace.cpp"
     }

@@ -4,8 +4,8 @@ assert(benchMode>=0&&benchMode<=3);
 using Clock=std::chrono::steady_clock;
 auto since=[](auto mark){return std::chrono::duration<double,std::milli>(Clock::now()-mark).count();};
 auto msWait=[&](auto deadline){assert(pump([&]{return Clock::now()>=deadline;}));};
-assert(evaluate(LR"((()=>{document.querySelector('[data-a="page:1"]').click();window.framesSeen=0;
- chrome.webview.addEventListener('message',e=>{if(e.data.metrics)++framesSeen});
+listenForLayout();
+assert(evaluate(LR"((()=>{
  window.testInput=document.createElement('input');testInput.value='draft';document.body.appendChild(testInput);
  window.testTicks=0;setInterval(()=>testTicks++,500);return true})())")==true);
 auto frame=[](int seq){
@@ -24,8 +24,7 @@ int sent{};
 auto deliver=[&]{
     auto start=Clock::now();
     surface.send(frame(sent++));
-    auto ack=evaluate(L"document.body.offsetHeight>0&&framesSeen").get<int>();
-    if(ack<sent)assert(pump([&]{return evaluate(L"framesSeen").get<int>()==sent;}));
+    waitForLayout(sent);
     return since(start);
 };
 deliver();
@@ -76,8 +75,8 @@ deliver();
 double returned=since(restoreStart);
 assert(evaluate(L"testInput.value==='draft'&&qaErrors.length===0&&document.querySelector('[data-row]')!=null")==true);
 assert(evaluate(L"testTicks").get<int>()>ticks);
-assert(evaluate(L"framesSeen").get<int>()==sent);
-J result={{"mode",benchMode},{"step",step},{"window",foreground},{"background",background},{"latency",latency},
+assert(evaluate(L"window.measuredFrame").get<int>()==sent);
+J result={{"protocol",2},{"mode",benchMode},{"step",step},{"window",foreground},{"background",background},{"latency",latency},
           {"resume",returned},{"missed",missed},{"frames",sent-2}};
 std::cout<<"PACE "<<result.dump()<<std::endl;
 surface.controller->Close();surface.web.Reset();surface.controller.Reset();

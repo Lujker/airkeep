@@ -4,14 +4,7 @@
 {
     using Clock=std::chrono::steady_clock;
     auto elapsed=[](auto t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();};
-    assert(evaluate(LR"((()=>{
-        document.querySelector('[data-a="page:1"]').click()
-        window.measuredFrame=0
-        chrome.webview.addEventListener('message',e=>{
-            if(e.data.metrics)window.measuredFrame++
-        })
-        return true
-    })())")==true);
+    listenForLayout();
     surface.view=1;
     auto fixture=[](int n){
         J data={{"total",16},{"cpu",5},{"memory",9},{"up",0},{"down",0},{"gpu",0},{"disk",1},
@@ -66,7 +59,7 @@
             }
             ++sent;
             auto deadline=Clock::now();
-            assert(pump([&]{return evaluate(L"document.body.offsetHeight>0 && window.measuredFrame")==sent;}));
+            waitForLayout(sent);
             if(i>=2)trace.at(prepared?"prepared":"inline").push_back({{"submit",submit},{"encode",encodeMs},{"ack",elapsed(deadline)}});
         }
         assert(evaluate(L"!!document.querySelector('[data-row]')&&qaErrors.length===0")==true);
@@ -76,7 +69,7 @@
     surface.invalidateFrames();
     assert(!surface.deliver(desk::DashboardFrame::encode(fixture(1),1,stale,true)));
     assert(surface.knownIcons.empty());
-    assert(evaluate(L"window.measuredFrame")==sent);
+    assert(evaluate(LR"((()=>{chrome.webview.removeEventListener('message',window.confirmFixtureLayout);return window.measuredFrame})())")==sent);
     std::cout<<"Worker-prepared metrics and discarded generations passed."<<std::endl;
     if(benchMode==-3){
         surface.controller->Close();surface.web.Reset();surface.controller.Reset();

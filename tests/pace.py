@@ -2,6 +2,7 @@
 Run from the repo root after building both hosts with the same tests/pace.cpp.
 """
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -14,11 +15,23 @@ parser.add_argument("candidate", type=Path)
 parser.add_argument("--out", type=Path, default=Path("build/pace.jsonl"))
 parser.add_argument("--summarize", action="store_true")
 args = parser.parse_args()
+# A resumed comparison must have the same acknowledgement protocol and the
+# exact pair of test binaries. Historical polling runs remain summarizable.
+identity = None
+if not args.summarize:
+    identity = [hashlib.sha256(p.read_bytes()).hexdigest() for p in (args.baseline, args.candidate)]
 data = {}
 if args.out.exists():
     for line in args.out.read_text(encoding="utf-8").splitlines():
         item = json.loads(line)
-        data[(item["round"], item["pair"], item["mode"])] = item
+        if identity and (item.get("protocol") != 2 or item.get("hosts") != identity):
+            parser.error("Protocol or hosts changed. Choose a new --out file.")
+        key = (item["round"], item["pair"], item["mode"])
+        if key in data or key[0] not in range(5) or key[1] not in (1, 2, 3) or key[2] not in (0, key[1]):
+            parser.error("Duplicate or invalid comparison row.")
+        data[key] = item
+    if len({r.get("protocol", 1) for r in data.values()}) > 1:
+        parser.error("Cannot combine polling and direct layout acknowledgements.")
 
 if not args.summarize:
     with args.out.open("a", encoding="utf-8") as f:
@@ -33,7 +46,9 @@ if not args.summarize:
                                           check=True, timeout=100)
                     row = json.loads(next(s[5:] for s in proc.stdout.splitlines() if s.startswith(b"PACE ")))
                     assert row["mode"] == mode and row["frames"] == len(row["latency"]) == 20//row["step"]
-                    row.update(round=i, pair=m)
+                    if row.get("protocol") != 2:
+                        parser.error("Rebuild both test hosts with direct layout acknowledgement.")
+                    row.update(round=i, pair=m, hosts=identity)
                     f.write(json.dumps(row)+"\n")
                     f.flush()
                     print("Pass", i+1, "pair", m, "mode", mode, "frames", row["frames"], "late", row["missed"], flush=True)
@@ -42,6 +57,7 @@ if not args.summarize:
 def quantile(vals, p):
     return round(sorted(vals)[math.ceil(len(vals)*p)-1], 2) if vals else None
 
+print("Acknowledgement:", "after layout" if all(r.get("protocol")==2 for r in data.values()) else "legacy polling")
 print("Pair mode runs | mean CPU%, private MiB, working sum MiB, cold or partial samples (window, hidden) | frame p95 ms, restore p50/p95 ms, late")
 for m in (1, 2, 3):
     for mode in (0, m):

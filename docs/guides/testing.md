@@ -50,7 +50,14 @@ Run `node tests/turnover.js` separately for a longer process-list test. It chang
 
 To compare two local dashboard files, run `node tests/heap.js <older-dashboard.html>`. The reference receives the complete icon set and configuration, while the new dashboard receives incremental frames. The fixture replays 400 processes with 160 icons, then 400 services with two changed records per refresh. Use the same computer, browser and viewport. This measures the test renderer's JavaScript allocation. It cannot establish total PC memory savings.
 
-For a paired UI benchmark, run `python tests/pace.py build/ref.exe build/widget.exe --out build/comparison.jsonl`. Use a saved baseline fixture that supports `--pace-test` and an optimized candidate, in an ordinary Windows account. Choose a new output file per build. The script resumes missing samples in existing files. It alternates five reference and candidate runs per mode with 400 synthetic processes, a visible controller in an offscreen parent for 20 seconds, then six seconds hidden and a return. It measures the test host and associated WebView2 processes. Summed working sets may double count shared pages. A GPU, service, live guest and other workloads can affect these results. Use `--summarize` to read existing measurements without opening a WebView.
+For a paired UI benchmark, run the following in an ordinary Windows account after `build.cmd qa`. The reference step needs the two local revisions described in the cross-version test below. It links the exact same optimized test object against the earlier dashboard and studio. Both fixtures load the same terminal stylesheet and skip terminal initialization.
+
+```bat
+tests\upgrade.cmd reference
+python tests/pace.py build/pace-reference.exe build/widget.exe --out build/comparison.jsonl
+```
+
+Choose a new output file per build. The script resumes missing samples only with the same two binary hashes and timing protocol. Protocol 2 uses a numbered reply after a synchronous layout read in the dashboard. This measures the host, delivery, script, layout and reply. GPU presentation is outside this measurement. Do not compare the absolute times with earlier polling runs. The test alternates five reference and candidate runs per mode with 400 synthetic processes, a visible controller in an offscreen parent for 20 seconds, then six seconds hidden and a return. It measures the test host and associated WebView2 processes. Summed working sets may double count shared pages. A GPU, service, live guest and other workloads can affect these results. Use `--summarize` to read existing measurements without opening a WebView.
 
 For an optional local benchmark, `build\widget.exe --bench-guest <distribution>` reads aggregate timings and payload sizes in five pairs. Use a disposable running guest with no manual hold. It never requests a start or release of a hold. The default suite uses synthetic Linux readings.
 
@@ -60,7 +67,7 @@ Use [Build and test](build.md) to create the installer and portable ZIP. The hos
 
 In a normal session after the QA build run `build\pipes.exe --measure` for transfer timings at 8 KiB, 256 KiB and 1 MiB. It starts only the disposable test program. The standard QA run checks cancellation, an unavailable guest, split Unicode, timeouts, byte limits and isolation of inherited handles. It does not register a WSL distribution.
 
-`build\widget.exe --frame-test` replays process snapshots to a hidden test WebView. It compares constructing the message on the UI thread and preparing it on the existing worker. Each BRIDGE line reports times in milliseconds for serialization on the worker, submission on the UI thread and a subsequent browser acknowledgement. Compare these costs separately. Moving work off the UI thread does not guarantee a shorter end-to-end delay.
+`build\widget.exe --frame-test` replays process snapshots to a hidden test WebView. It compares constructing the message on the UI thread and preparing it on the existing worker. Each BRIDGE line reports times in milliseconds for serialization on the worker, submission on the UI thread and the interval from returning from submission to receiving the matching layout reply. Compare these costs separately. Moving work off the UI thread does not guarantee a shorter end-to-end delay.
 
 ### Rendering costs and retained state
 
