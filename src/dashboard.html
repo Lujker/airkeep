@@ -1471,7 +1471,7 @@ const sendView=(persist=false)=>{
  if(s.canvas)prefs.canvas=s.canvas
  const machine=s.page===5?scope:s.page===3&&!s.auto?draft?.machine||raw(s.d):raw(s.d)
  // Keep the native profiles channel so profile editing doesn't poll optimizer counters.
- const d={page:s.page===9&&optimizerTab===2?8:s.page,...(s.page===9&&optimizerTab!==2?{diagnosticScope:optimizerTab===1?3:dx.scope()}:{}),machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,pace:s.pace,...(s.page===4&&category===1?{costs:true}:{}),freeze:s.freeze,...(s.page===2?{wslPanel:setupOpen||storePage?-2:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
+ const d={page:s.page===9&&optimizerTab===2?8:s.page,...(s.page===9&&optimizerTab!==2?{diagnosticScope:optimizerTab===1?3:dx.scope()}:{}),machine,overviewSensors:s.page===0?homeSensors():0,interval:s.interval,pace:s.pace,...(s.page===4&&category===1?{costs:true}:{}),...(s.idleView?{idleView:true}:{}),freeze:s.freeze,...(s.page===2?{wslPanel:setupOpen||storePage?-2:s.sub}:{}),...(s.page===4&&[3,4].includes(category)?{tile}:{})}
  if(persist||JSON.stringify(d)!==lastView){lastView=JSON.stringify(d);post('view',persist?{...d,prefs}:d)}
 }
 function save(){sendView(true)}
@@ -1500,6 +1500,7 @@ function pacePanel(){
  const details=[T('Keep the selected interval.','Постоянный интервал.'),T('Every 5 s, then 10 s after 30 s idle.','Каждые 5 с, через 30 с простоя — 10 с.'),T('Every 2 s, then 5 s after 30 s idle.','Каждые 2 с, через 30 с простоя — 5 с.'),T('Every second while open.','Каждую секунду, пока окно открыто.')]
  return optionList('resources',T('Monitoring mode','Режим мониторинга'),details[s.pace]+' '+T('Temporary tests and profile settings take priority.','Временные проверки и параметры профиля имеют приоритет.'),'pace',labels,s.pace)+
  (s.pace?'':optionList('time',tr('Refresh interval'),T('Chart and process updates','Обновление графиков и процессов'),'interval',[1,2,5,10].map(v=>v+T(' s',' с')),[1,2,5,10].indexOf(s.interval)))+
+ optionSwitch('resources',T('Release minimized Overview','Выгружать свёрнутый «Обзор»'),T('After 5 minutes with no pending work. Resume takes longer. Monitoring and automations stay on.','Через 5 минут без незавершённых действий. Возврат займёт чуть дольше. Мониторинг и автоматизации продолжат работать.'),'idleView',s.idleView)+
  '<div class="paceCosts"><strong>'+T('Pulse · measured this session','Pulse · замеры в этом сеансе')+'</strong><small>'+T('CPU · private memory · working set (samples). Rolling mean of up to 60 readings per cell.','CPU · частная память · рабочий набор (замеров). Среднее по последним 60 замерам для каждой ячейки.')+'</small><div class="paceGrid"><span></span><b>'+T('Window','Окно')+'</b><b>'+T('Background','Фон')+'</b>'+
  labels.map((name,i)=>'<span class="'+(s.pace===i?'accentText':'')+'">'+name+'</span>'+[i*2+1,i*2].map(j=>'<span data-pace-cost="'+j+'">'+paceCostText(j)+'</span>').join('')).join('')+'</div></div>'
 }
@@ -2219,6 +2220,7 @@ const px=(()=>{
     return ' pxCustom'+[0,1,2,3,4].filter(i=>!(cfg.columns&(1<<i))).map(i=>' pxOff'+i).join('')+'" style="--px-cols:'+['54px','65px','78px','76px','72px'].filter((_,i)=>cfg.columns&(1<<i)).join(' ')
  }
  return {cfg:()=>cfg,dockerStatus:()=>({busy:waiting,count:docker?.containers&&Date.now()-dockerAt<120000?docker.containers.filter(x=>['running','paused','restarting'].includes(x.State)).length:-1}),restore,mode,branch,hierarchy,star,only:()=>onlyStars,refreshDocker,banner,syncStrip,handleCommand,receive,mask,real,
+   hasSnapshot:()=>!!(before||after),
    dropTree(){links.clear()},
    showAll(){onlyStars=false},
    reset(){cfg.lineage=false;onlyStars=false;links.clear()},
@@ -8453,7 +8455,7 @@ const dx=(()=>{
       localize($('#dxPolicy'));return
    }
  }
- return {dashboard,refresh,received,readDraft,field,handle:handleDx,showTimer,scope:()=>scope,rows,
+ return {dashboard,refresh,received,readDraft,field,handle:handleDx,showTimer,scope:()=>scope,rows,unsaved:()=>!!draft,
     size,duration,valid,toggle,update}
 })()
 function profileComparison(){
@@ -8776,7 +8778,7 @@ const workShell=(()=>{
     return {page:s.page,sub:s.sub===11?0:s.sub,category,optimizerTab,activity:s.auto===3,scope,host:raw(s.d),tree,serviceSort,descending,appSort,reverseApps,scrolls}
  }
  function prefs(x){
-    Object.assign(x,{navOrder:order,compactUI:!!s.compactUI,rememberPlace:!!s.rememberPlace})
+    Object.assign(x,{navOrder:order,compactUI:!!s.compactUI,rememberPlace:!!s.rememberPlace,idleView:!!s.idleView})
     if(s.rememberPlace)x.workspacePlace=positions()
  }
  function remember(){
@@ -8791,7 +8793,8 @@ const workShell=(()=>{
  function init(j){
     clearTimeout(timer)
     const p=j.init,nav=p.navOrder
-    s.compactUI=p.compactUI===true;s.rememberPlace=p.rememberPlace===true
+    s.compactUI=p.compactUI===true;s.rememberPlace=p.rememberPlace===true;s.idleView=p.idleView===true
+    s.topOnWake=j.page===0?inRange(j.restoreOverviewTop,1e7):0
     order=Array.isArray(nav)&&nav.length===9&&nav.every(valid)&&new Set(nav).size===9?nav.slice():defaults.slice()
     destination='';scrolls={};restoreTop=null
     if(!s.rememberPlace||!p.workspacePlace||j.restoredSettings)return
@@ -8829,6 +8832,14 @@ const workShell=(()=>{
        restoreTop=s.rememberPlace&&scrolls[now]?.some(Boolean)?scrolls[now].slice():null
        remember()
     }
+    if(s.topOnWake&&s.page===0){
+       const panel=$('#main')
+       if(panel&&panel.scrollHeight>panel.clientHeight){
+          panel.scrollTop=s.topOnWake;s.topOnWake=0;restoreTop=null
+       }
+       return
+    }
+    s.topOnWake=0
     if(!restoreTop||!s.rememberPlace||restoring)return
     restoring=true
     const [mainTop,listTop]=restoreTop,main=$('#main'),list=$('.list')||$('.tablearea')
@@ -9506,7 +9517,20 @@ document.addEventListener('keydown',e=>{
     e.stopImmediatePropagation();e.preventDefault();mailOpen()
  }
 },true)
+function overviewCanRest(){
+ // No automatic serialization of drafts, selections, searches or terminal I/O.
+ return !!(initialized&&document.hidden&&s.idleView&&s.page===0&&!s.freeze&&
+    !homeDraft&&!dragWidget&&!studio?.dirty()&&!studio?.pending()&&!studioPick&&
+    !drafts.size&&!draft&&!recipe&&!seqDirty&&!orderDraft&&!orderPending&&!dx.unsaved()&&
+    !awakeDraft.some(Boolean)&&!mailDrawer&&!awaiting&&!$('#overlay')?.childElementCount&&
+    !fileTabs.size&&!terminals.size&&!labPending&&!cxPicking&&!hub.active&&
+    !copySession&&!pickedProcesses.size&&!px.hasSnapshot()&&!query&&!Object.keys(s.filters).length)
+}
 function applyUpdate(j){
+ if(Number.isInteger(j.idleCheck)){
+    const clean=overviewCanRest()
+    return post('idleState',{token:j.idleCheck,ok:clean,top:clean?Math.round($('#main')?.scrollTop||0):0})
+ }
  if(typeof j.terminalAvailable==='boolean')return terminalResult(j.terminalAvailable)
  if(j.rendererPing)return post('rendererAlive',{id:j.rendererPing})
  if(j.rendererRestored){
@@ -10735,7 +10759,7 @@ R.addEventListener('change',e=>{
    if(k==='d')serviceSearch=''
  }else if(f.dataset.switch){
    const [key,idx]=f.dataset.switch.split(':');let checked=f.checked
-   if(key==='compactUI'||key==='rememberPlace'){s[key]=checked;save();render();return}
+   if(key==='compactUI'||key==='rememberPlace'||key==='idleView'){s[key]=checked;save();render();return}
    if(key==='confirmEmergency'||key==='manualStop'){post('stopOptions',{field:key,value:checked});return}
    if(key==='chartCache'){f.checked=!checked;return post('graphCache',{op:'enable',on:checked})}
    if(key==='adminMode'){f.checked=adminState.active;return adminToggle()}

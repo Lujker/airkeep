@@ -14,6 +14,7 @@ The runner invokes `build.cmd qa`. Use `.\tools\qa.ps1 -Built` after a successfu
 | Test | Scope |
 | --- | --- |
 | `widget.exe --packaged-test` | Compares all application resources in the monitor and test binary. Loads the real embedded interface in a hidden WebView2 with an inert command queue. |
+| `widget.exe --idle-test` | Five accelerated release and resume cycles in the hidden Overview fixture. Compare low-memory, suspension (if available) and full teardown using process IDs from the test WebView2 environment. Check that late votes cannot release the controller. |
 | `widget.exe --peek-test` | Tests the packaged taskbar notification view, hover privacy, shared state and keyboard controls. |
 | `widget.exe --recovery-test` | Exercises the packaged dashboard with a simulated process failure, a real WebView2 recreation, an unanswered approval and a retry limit. No process is forcibly terminated. |
 | `shell.js` | Tests keyboard and mouse navigation, layout, both languages, 100–200% scale, restoring positions and cancellation during transfers. |

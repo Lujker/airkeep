@@ -6,6 +6,26 @@
 int efficiencyTests(){
     chronicleTests();inboxTests();findingTests();sceneTests();
     {
+        desk::IdleView v;
+        assert(!v.ask(0,true)&&!v.ask(350000,true));
+        v.allowed=true;
+        assert(!v.ask(1,true)&&!v.ask(300000,true));
+        auto n=v.ask(300001,true);
+        assert(n&&!v.accept(304001,n,true,true)&&!v.accept(304002,n,true,true));
+        assert(!v.ask(340000,true));
+        auto m=v.ask(360001,true);
+        assert(m&&m!=n&&!v.accept(360002,n,true,true));
+        assert(!v.accept(360003,m,false,true)&&!v.accept(360004,m,true,true));
+        n=v.ask(420001,true);
+        assert(n&&!v.accept(420002,n,true,false));
+        n=v.ask(480001,true);v.cancel();
+        assert(n&&!v.accept(480002,n,true,true));
+        assert(!v.ask(490000,true)&&!v.ask(780000,false)&&!v.ask(790000,true));
+        n=v.ask(1090000,true);assert(n&&v.accept(1090001,n,true,true));
+        assert(!v.accept(1090002,n,true,true));
+        v.parked=true;assert(!v.ask(1890000,true));
+    }
+    {
         desk::DashboardCadence policy;
         assert(policy.period(10,100)==10);
         policy.select(2,100);

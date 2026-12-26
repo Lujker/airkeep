@@ -8,7 +8,7 @@ Available in the 1.13 preview. Open **Optimizer → Diagnostics**. Each tile cha
 | --- | --- |
 | **This PC** | Check available physical RAM, committed memory as a share of the Windows commit limit and the duration of a high load. Switch the Windows process list between RAM and CPU. Select a row to search for its executable in Resources. |
 | **WSL** | Windows reports a working set for the virtual machine. It already includes guest memory. Docker may share it. A generic vmmem reading can include other VMs. Choose a distribution to inspect it. |
-| **Pulse** | Compare private allocations, CPU and base sampling time. The table separates the monitor, its Windows service and processes in the dashboard's WebView2 environment. It excludes unrelated browsers and separate browser workflow sessions. |
+| **Pulse** | Compare private allocations, CPU and base sampling time. The table separates the monitor, its Windows service and processes in the shared dashboard and notification panel WebView2 environment. Each process counts once. It excludes unrelated browsers and separate browser workflow sessions. |
 
 **Memory and CPU.** Private allocations can be paged out. Working sets can share pages, so the total on the Pulse tile counts private allocations. Missing components can make the total unavailable. CPU is a percentage of the whole computer. Guest RSS can count shared pages multiple times. Linux CPU adds the lifetime averages from `ps` and can exceed 100%.
 
@@ -17,6 +17,12 @@ Available in the 1.13 preview. Open **Optimizer → Diagnostics**. Each tile cha
 **Slow pages.** Open **Pulse → UI processing** after visiting a few pages. For the last five minutes in this window you can compare update counts, average and peak processing times and the number of updates that took at least 50 ms. The meter times the synchronous JavaScript handler. Probe time, transport, later layout and the final screen paint fall outside this measurement. Timing buckets keep numbers only and disappear when the window is destroyed. A single slow update on opening a page can skew a short sample.
 
 **Running with probes paused.** A guest that was manually stopped can be running again outside Pulse while a hold is still active. The Windows VM reading remains available. Check the hold in the distribution view. Resume automation only if you intend to re-enable its automatic actions.
+
+## Memory while minimized
+
+Enable **Settings → Resources → Release minimized Overview** to let Pulse check after five minutes whether the window can release its WebView. This is off by default. Overview and its scroll position return when you restore the window. Opening it again takes a little longer. An active notification panel can keep part of the shared WebView2 environment in memory.
+
+Other pages, terminal and file browser sessions, drafts, open prompts, paused updates and active trials keep the window in memory. Monitoring and automation continue independently. Manual distribution stops stay in effect.
 
 ## Measure a change
 

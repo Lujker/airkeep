@@ -104,6 +104,18 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         assert(sent);
         auto action=command("edit");assert(action.at("op")=="read"&&action.at("on")==true);
         assert(mail::feed.edit(action,at)&&mail::feed.unread()==0);mail::feed=originalFeed;
+        // A tray-only launch has no dashboard controller. Verify both the
+        // flyout-only case and sharing the same environment without counting it twice.
+        assert(!primary.web&&!fly::pane.web);
+        fly::pane.window=surface.window;fly::pane.web=surface.web;
+        auto standalone=beginMeter()->web;
+        if(meter::available)assert(meter::usingMail&&!standalone.empty());
+        primary.web=surface.web;
+        auto combined=beginMeter()->web;
+        assert(!meter::usingMail&&combined.size()==std::set<DWORD>(combined.begin(),combined.end()).size());
+        if(meter::available)assert(!combined.empty());
+        primary.web.Reset();fly::pane.web.Reset();fly::pane.window=nullptr;
+        assert(beginMeter()->web.empty()&&!meter::hasDocument);
         surface.controller->Close();surface.controller.Reset();surface.web.Reset();
         DestroyWindow(surface.window);surface.window=nullptr;
         std::cout<<"Embedded taskbar inbox: inert hover, privacy projection, shared actions and accessible controls passed."<<std::endl;
@@ -112,11 +124,12 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     auto config=J::parse(R"({"known":true,"lang":0,"pulse":true,"widget":true,"login":"On",
         "machines":[{"name":"Demo","managed":true,"running":false,"start":true,"keep":true,"revision":"fixture","delay":15,"plan":[]}],
         "history":[],"held":[],"selected":"Demo","rules":[],"flow":{"steps":[],"runs":[]}})");
-    surface.send({{"init",J::object()},{"page",-1},{"config",config}});
+    if(benchMode!=-4)surface.send({{"init",J::object()},{"page",-1},{"config",config}});
     if(benchMode>=0){
 #include "pace.cpp"
     }
     assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
+#include "idle.cpp"
 #include "frames.cpp"
     surface.loadTerminal();
     assert(pump([&]{return !surface.loadingTerminal;}));

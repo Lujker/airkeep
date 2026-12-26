@@ -1467,6 +1467,7 @@ int main(int argc,char** argv) {
     if(argc==3&&std::string(argv[1])=="--bench-guest")return guestReadingCheck(dashboard::wide(argv[2]));
     if(argc==3&&std::string(argv[1])=="--pace-test")return packagedDashboard(std::stoi(argv[2]));
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
+    if(argc==2&&std::string(argv[1])=="--idle-test")return packagedDashboard(-4);
     if(argc==2&&std::string(argv[1])=="--frame-test")return packagedDashboard(-3);
     if(argc==2&&std::string(argv[1])=="--recovery-test")return packagedDashboard(-2);
     if(argc==2&&std::string(argv[1])=="--peek-test")return packagedDashboard(-1,true);

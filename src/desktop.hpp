@@ -4,7 +4,12 @@ namespace desk {
 using namespace dashboard;
 using Microsoft::WRL::Callback;
 #include "dashboard_frame.hpp"
+#include "idle.hpp"
 struct Surface {
+    IdleView idle;
+    bool canPark()const;
+    void inspectIdle(ULONGLONG);
+    void wakeDisplay();
     HWND window{};
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
@@ -795,6 +800,7 @@ void poll(){
         }
         archive::tick(now,primary.visible()&&!primary.freeze);equipment::poll(now);
         if(done(linuxScan))deliverGuests(linuxScan.get(),guestRequest);
+        primary.inspectIdle(now);
         bool mainActive=primary.visible()&&!primary.freeze;
         if(!primary.visible())return;
         syncActivity();
@@ -898,6 +904,35 @@ void editRules(const J& request,wstring* preview=nullptr){
 }
 #include "studio.hpp"
 #include "rescue.hpp"
+bool Surface::canPark()const{
+    if(!idle.allowed||auxiliary||!window||!backgrounded||!ready||!controller||!web||
+       view!=0||freeze||loadingTerminal||retryButton||deferFailure||resumeNotice)return false;
+#ifdef PULSE_TEST
+    // The inert fixture has a hidden parent instead of a minimized live desktop.
+    if(persistView&&!IsIconic(window))return false;
+#else
+    if(!IsIconic(window))return false;
+#endif
+    return inbox.empty()&&pending.is_null()&&accepted.empty()&&challenge.empty()&&
+        !mail::open&&!mail::requested&&mail::pendingVisit.empty()&&console::sessions.empty()&&
+        !connections::dock::active()&&!connections::local::recorder.worker.valid()&&
+        !connections::local::selection.work.valid()&&!connections::test.valid()&&
+        !rescue::stage.until&&!diagnosis::trial.active()&&!workspace::work.valid()&&
+        !admin::waiting&&!admin::persistent::installer.value&&!job.valid()&&!center::task.valid()&&
+        !flow::work.valid()&&!flow::running&&!operation.valid()&&!updates::transfer.valid()&&
+        !firstRun::child.value&&!firstRun::checking.valid()&&!firstRun::versionJob.valid()&&
+        !batch::detail.valid()&&!batch::worker.valid()&&!busyRuntime()&&!unitBusy();
+}
+void Surface::inspectIdle(ULONGLONG now){
+    if(!idle.allowed||idle.parked)return;
+    if(auto id=idle.ask(now,canPark()))send({{"idleCheck",id}});
+}
+void Surface::wakeDisplay(){
+    idle.cancel();
+    if(!idle.parked)return;
+    idle.parked=false;idle.restoring=true;
+    if(!connect())offerRetry(false);
+}
 void Surface::dispatch(const J& j){
     string type=j.at("cmd");auto m=wide(j.value("machine",""));
     if(type=="engaged"){
@@ -950,7 +985,8 @@ void Surface::dispatch(const J& j){
     }
     if(type=="ready"){
         ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
-        send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"recovery",rescue::state()},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"recovery",rescue::state()},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"restoreOverviewTop",idle.restoring&&targetPage==0?idle.top:0},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        idle.restoring=false;
         if(resumeNotice){
             resumeNotice=false;
             if(console::sessions.empty())send({{"rendererRestored",J::array()}});
@@ -959,6 +995,15 @@ void Surface::dispatch(const J& j){
         mail::publish();if(!mail::pendingVisit.empty()){send({{"mailVisit",mail::pendingVisit}});mail::pendingVisit=nullptr;}modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
     if(!ready)return;
+    if(type=="idleState"){
+        if(idle.accept(GetTickCount64(),j.at("token").get<DWORD>(),j.at("ok")==true,canPark())){
+            idle.top=std::clamp(j.value("top",0),0,10000000);targetPage=0;
+            detach();
+            idle.parked=true;
+            if(this==&primary&&!scmJob.valid()){scmImages={};nativeServices=nullptr;scmFull=true;}
+        }
+        return;
+    }
     if(type=="rendererAlive"){if(retryButton&&j.at("id")==probeId)hideRetry();return;}
     if(type=="recovery"){
         try{rescue::handle(j);}
@@ -1026,6 +1071,8 @@ void Surface::dispatch(const J& j){
         cadence.reporting=next==4&&j.value("costs",false);
         if(cadence.reporting)send({{"cadenceCosts",cadence.costs()}});
         bool changed=next!=view;
+        idle.allowed=j.value("idleView",false);
+        if(changed||!idle.allowed)idle.cancel();
         if(changed||freeze!=j.at("freeze").get<bool>())invalidateFrames();
         if(persistView&&j.contains("prefs")&&diagnosis::trial.active()&&diagnosis::trial.seconds&&
            interval!=std::clamp(j.at("interval").get<int>(),1,10))modes::endTrial(true);
@@ -1272,7 +1319,7 @@ void Surface::dispatch(const J& j){
 void Surface::shutdown(){
     mail::open=false;console::closeAll();detach();failures=0;resumeNotice=deferFailure=false;
     if(this==&primary&&!scmJob.valid()){scmImages={};nativeServices=nullptr;scmFull=true;}
-    focus.clear();view=1;freeze=false;
+    focus.clear();view=1;freeze=false;idle={};
     if(window){auto hwnd=window;window=nullptr;DestroyWindow(hwnd);}
 }
 // Primary UI recovery never terminates Pulse, restarts an automation or replays
@@ -1308,6 +1355,7 @@ void Surface::placeRetry(){
         SWP_SHOWWINDOW|SWP_NOACTIVATE);
 }
 void Surface::detach(){
+    idle.cancel();backgrounded=false;
     hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=false;
     // Invalidate all queued commands, approvals and import tokens first.
     inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
@@ -1408,8 +1456,16 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         }
         return l?HTLEFT:r?HTRIGHT:HTCLIENT;
     }
+    if(msg==WM_PAINT&&idle.restoring&&!web){
+        PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);RECT rc{};GetClientRect(h,&rc);
+        auto font=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(205,205,214));
+        DrawTextW(dc,tr(L"Resuming WSL Pulse…",L"Возобновление WSL Pulse…"),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        SelectObject(dc,font);EndPaint(h,&ps);return 0;
+    }
     if(msg==WM_SIZE||msg==WM_SHOWWINDOW){
         const bool quiet=msg==WM_SIZE?wp==SIZE_MINIMIZED||!IsWindowVisible(h):!wp||IsIconic(h);
+        if(!quiet)wakeDisplay();
         if(msg==WM_SIZE&&!quiet)bounds();
         if(controller&&(quiet!=backgrounded||msg==WM_SHOWWINDOW)){
             if(quiet&&!backgrounded)++guestGeneration;
@@ -1544,7 +1600,8 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
         }).Get(),&t)))return E_FAIL;
     ComPtr<ICoreWebView2Controller4> drops;
     if(SUCCEEDED(controller.As(&drops)))drops->put_AllowExternalDrop(!auxiliary);
-    bounds();c->put_IsVisible(TRUE);
+    bounds();backgrounded=IsIconic(h)!=FALSE;
+    c->put_IsVisible(!backgrounded);if(backgrounded)economize(true);
     auto module=GetModuleHandleW(nullptr);auto res=FindResourceW(module,MAKEINTRESOURCEW(auxiliary?auxiliary:101),RT_RCDATA);
     auto bytes=LockResource(LoadResource(module,res));if(!bytes)return E_FAIL;
     auto html=wide(string(static_cast<const char*>(bytes),SizeofResource(module,res)));
@@ -1565,10 +1622,11 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
 }
 bool Surface::show(int target){
     if(IsUserAnAdmin())return false;
-    targetPage=target;
+    targetPage=target<0&&(idle.parked||idle.restoring)?0:target;
     if(window){
         if(!IsWindowVisible(window))ShowWindow(window,SW_SHOW);
         if(IsIconic(window))ShowWindow(window,SW_RESTORE);
+        if(!IsIconic(window))wakeDisplay();
         SetForegroundWindow(window);if(target>=0)send({{"page",target},{"scope",utf(focus)},{"startupPage",target==3}});return true;
     }
     auto instance=GetModuleHandleW(nullptr);

@@ -1,5 +1,7 @@
-// Read only the dashboard's own WebView environment. App windows, unrelated
-// browsers and other WebView hosts do not belong to this budget.
+// Both dashboard and desktop inbox use the same WebView user-data folder.
+// Measure the environment once, including when the flyout is the only view.
+// No unrelated app windows or other WebView hosts belong to this budget.
+namespace fly {extern Surface pane;}
 namespace meter {
 PulseCosts costs;
 ULONGLONG nextWeb{};
@@ -7,7 +9,9 @@ ULONGLONG readAt{};
 std::chrono::steady_clock::time_point start;
 unsigned long long scans{};
 DWORD duration{};
-HWND host{};
+HWND host{},mailHost{};
+DWORD controllerGeneration{};
+bool usingMail{},hasDocument{};
 bool available=false;
 std::vector<DWORD> webProcesses(ICoreWebView2* viewPtr){
     std::vector<DWORD> ids;
@@ -37,12 +41,20 @@ PulseCosts* beginMeter(){
     meter::start=std::chrono::steady_clock::now();
     auto& cost=meter::costs;
     auto now=GetTickCount64();
-    if(meter::host!=primary.window){meter::host=primary.window;meter::nextWeb=0;}
-    if(!primary.ready||!primary.web){
+    const bool mailOnly=!primary.web&&fly::pane.web;
+    auto* owner=mailOnly?fly::pane.web.Get():primary.web.Get();
+    meter::hasDocument=owner!=nullptr;
+    if(meter::host!=primary.window||meter::mailHost!=fly::pane.window||
+        meter::controllerGeneration!=primary.incarnation||meter::usingMail!=mailOnly){
+        meter::host=primary.window;meter::mailHost=fly::pane.window;meter::nextWeb=0;
+        meter::controllerGeneration=primary.incarnation;meter::usingMail=mailOnly;
+        cadence.previous=-1;
+    }
+    if(!owner){
         cost.web.clear();meter::nextWeb=0;meter::available=false;
     }else if(now>=meter::nextWeb){
-        cost.web=meter::webProcesses(primary.web.Get());
-        meter::nextWeb=now+(primary.visible()&&view==9?4000:20000);
+        cost.web=meter::webProcesses(owner);
+        meter::nextWeb=now+((primary.visible()&&view==9)||fly::pane.window?4000:20000);
     }
     auto& service=admin::persistent::state;
     cost.begin(GetCurrentProcessId(),service.owned&&service.running?service.pid:0,now,GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
@@ -80,7 +92,7 @@ void capture(ULONGLONG now){
     double cpuSum{};
     bool cold=false,missing=!live||!cost.good||!cost.parts[PulseCosts::MonitorApp].count||
         (service.owned&&service.running&&!cost.parts[PulseCosts::Service].count)||
-        (primary.web&&(!meter::available||!cost.parts[PulseCosts::Web].count))||
+        (meter::hasDocument&&(!meter::available||!cost.parts[PulseCosts::Web].count))||
         size_t(cost.parts[PulseCosts::Web].count)!=cost.web.size();
     for(auto& part:cost.parts)if(part.count){
         privateSum+=part.privateBytes;workingSum+=part.working;
@@ -91,7 +103,7 @@ void capture(ULONGLONG now){
         item.pulse=int((privateSum+524288)/1048576);
         if(!cold)item.appCpu=int(std::round(std::min(100.,cpuSum)*100.));
     }
-    cadence.sampleCost(primary.visible(),primary.ready&&!primary.freeze&&!trial.active()&&
+    cadence.sampleCost(primary.visible(),(primary.ready||primary.idle.parked)&&!primary.freeze&&!trial.active()&&
         modes::selectedMode().at("refresh")==0,item.appCpu,item.pulse,int((workingSum+524288)/1048576));
     capturedAt=live?meter::readAt:0;
     capturedParts=cost.parts;
