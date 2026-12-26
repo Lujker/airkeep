@@ -1,0 +1,25 @@
+# Pulse inbox and Windows notifications
+
+The bell, Alt+N and the tray menu open the same local inbox. Open the sliders to choose the sources, delivery mode and quiet hours. A message can stay in the feed when its banner is muted. Workflow steps explicitly set to log only still go to the log. Pulse observes failures in existing samples and jobs. A service that fails and recovers between two observations can escape detection.
+
+Pulse groups repeated failures by source and target. The original time and repeat count appear on the count badge. A successful check marks the incident recovered. Click the chart to examine resource history at the last failure. Available detail depends on the history you enabled. The feed stores at most 160 local cards, including up to 20 pins, for 1, 7 or 30 days. Expiration also applies to pins. Pulse encrypts its own feed for the current Windows user. Clearing it leaves delivery settings, workflow history and Windows notifications unchanged.
+
+## Notifications from other apps
+
+The installed and portable editions ship **without** a Windows listener. There is no request for access to other apps, forwarding, background task or automatic change to Windows.
+
+| Environment | Current behavior | Verification |
+| --- | --- | --- |
+| Windows 10, unpackaged desktop process | Pulse events only | Local read-only probe found the listener API, no package identity and denied access. No messages queried. |
+| Windows 10 or 11, Inno Setup or portable | Pulse events only | Neither packaging recipe registers a listener capability. The exact installed/portable combinations still need separate OS tests. |
+| Windows 10 or 11, dedicated signed component | Proposed opt-in | UI simulation only. Requires package registration, capability validation, user consent and testing on each OS. |
+
+Microsoft documents a [package manifest capability and explicit consent](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener). The consent is broad. Filtering by application happens **after** Windows grants access. A signed [package with external location](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps) is one option to evaluate. Package identity by itself does not establish permission. A separate component would isolate this feature from the service, main feed and MCP.
+
+A lab implementation should check the access state before each read, reconcile a fresh snapshot after gaps and revoke all in-memory data on denial or lock. Match by application identity, notification ID and creation time. Allow a generic icon and empty text when the visual binding is missing. Keep text hidden by default. Local read markers are session-only. Do not remove the Windows original, pass messages to an agent or follow links supplied in notification text. The [listener interface](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.management.usernotificationlistener) does not offer a general way to reply to or activate an arbitrary app's original button. Windows has [separate settings for banners and the system notification center](https://support.microsoft.com/en-gb/windows/experience/notifications-and-do-not-disturb-in-windows). The user controls them.
+
+## Reproducing the lab
+
+From a Visual Studio developer shell, build `tests/notification-access.cpp` as a C++20 console program. Run it in the target packaging context. It checks API support and access status without a permission dialog. Run `node tests/windows-notices.js` in the UI test environment to create `build/labs/Windows-notifications.html` and exercise a synthetic snapshot offline. This test never contacts Windows or saves message text.
+
+Before offering the integration, test the packaged component with disposable notifications on Windows 10 and 11. Include first-run denial, revocation, dismissal, lock/unlock, missed events, duplicate IDs, missing text, disabled banners and restart. Compare CPU, private memory and wakeups with the component disabled. Synthetic reconciliation timings exclude the real listener, process startup and rendering. There is no listener process or recurring OS notification scan in this build.

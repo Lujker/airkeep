@@ -15,6 +15,7 @@
 !/src/studio.js
 !/src/inbox.js
 !/tests/inbox.js
+!/tests/windows-notices.js
 !/tests/studio.js
 !/tests/automation.js
 !/tests/efficiency.js
