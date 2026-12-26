@@ -2,7 +2,8 @@
 namespace center {
 namespace fs=std::filesystem;
 constexpr wchar_t feedsKey[]=L"CatalogFeeds.v1";
-J feeds=load(feedsKey,J::array()),items=J::array(),lastResult;
+J validFeeds(const J&);
+J feeds=validFeeds(load(feedsKey,J::array())),items=J::array(),lastResult;
 std::future<J> task;
 wstring active,target;
 void require(bool ok){if(!ok)throw std::runtime_error("invalid input");}
@@ -35,6 +36,7 @@ bool checksum(const wstring& s){return s.size()==64&&s.find_first_not_of(L"abcde
 // without asking WSL to register guests on the developer's desktop.
 struct Lab {
     std::function<Output(bool)> inventory;
+    std::function<Output(const wstring&)> catalog;
     std::function<J(const wstring&)> locate;
     std::function<bool(const wstring&)> command;
     std::function<string(const fs::path&,const wstring&,bool)> fetch;
@@ -80,7 +82,7 @@ J disk(const wstring& name){
 struct Progress {
     std::mutex guard;
     string stage;
-    int percent=-1;
+    int percent=-1,checkedFeeds{},totalFeeds{};
     ULONGLONG serial{},started{},received{},total{},lastByte{},lastSample{},sampleBytes{},rate{};
     bool open=false,requested=false;
     void begin(){
@@ -93,7 +95,13 @@ struct Progress {
         std::lock_guard lock(guard);
         if(next.empty()){started=0;open=requested=false;}
         if(next!=stage)lastByte=GetTickCount64();
-        stage=std::move(next);percent=value;
+        stage=std::move(next);percent=value;checkedFeeds=totalFeeds=0;
+    }
+    void catalog(int finishedSources,int count){
+        std::lock_guard lock(guard);
+        if(stage!="list"||count<=0||finishedSources<checkedFeeds)return;
+        totalFeeds=count;checkedFeeds=finishedSources;
+        percent=count>1?finishedSources*100/count:-1;
     }
     bool cancel(ULONGLONG id){
         std::lock_guard lock(guard);
@@ -119,6 +127,9 @@ struct Progress {
     J snapshot(){
         std::lock_guard lock(guard);
         J result={{"stage",stage},{"percent",percent}};
+        if(stage=="list"&&totalFeeds){
+            result["checkedFeeds"]=checkedFeeds;result["totalFeeds"]=totalFeeds;
+        }
         if(started){
             auto now=GetTickCount64();
             result["transfer"]=serial;result["cancelable"]=open&&!requested;result["cancelling"]=requested;
@@ -213,14 +224,14 @@ J suggested(){
 }
 J releaseImage(const ReleaseSource& src,const J& release){
     auto tag=release.at("tag_name").get<string>();
-    require(!tag.empty()&&tag.size()<64&&tag.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")==string::npos);
+    require(!tag.empty()&&tag.size()<64&&tag.find("..")==string::npos&&tag.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")==string::npos);
     require(!release.value("draft",false)&&!release.value("prerelease",false));
     const auto file=string(src.id)=="NixOS"?string("nixos.wsl"):"cachyos-"+tag+".wsl";
     const auto url=string("https://github.com/")+src.repo+"/releases/download/"+tag+"/"+file;
     for(auto& asset:release.at("assets")){
         if(asset.value("name","")!=file||asset.value("browser_download_url","")!=url)continue;
         auto digest=asset.at("digest").get<string>();
-        require(digest.starts_with("sha256:")&&checksum(wide(digest.substr(7)))&&asset.at("size")>0);
+        require(digest.starts_with("sha256:")&&checksum(wide(digest.substr(7)))&&asset.at("size").is_number_integer()&&asset.at("size")>0&&asset.at("size")<=17179869184LL);
         return {{"id",src.id},{"title",string(src.title)+" · "+tag},{"source",src.repo},
                 {"url",url},{"sha",digest.substr(7)},{"bytes",asset.at("size")}};
     }
@@ -268,53 +279,7 @@ J uniqueImages(const J& entries){
     }
     return result;
 }
-constexpr auto cacheKey=L"CatalogCache.v1";
-J cached(){
-    auto list=load(cacheKey,J::array());
-    if(list.size()>500)return J::array();
-    for(auto& row:list)for(auto k:{"id","title","source"})if(!row.contains(k)||!row.at(k).is_string())return J::array();
-    return list;
-}
-J listOnline(const J& urls){
-    J entries=J::array(),errors=J::array();
-    auto data=capture(systemFile(L"wsl.exe"),L"wsl.exe --list --online",true,false,35000);
-    if(data)for(auto& line:*data){
-        std::wistringstream in(line);wstring id,title;
-        if(!(in>>id)||id==L"NAME"||!bootName(id))continue;
-        std::getline(in>>std::ws,title);
-        if(title.empty()||line.find(L"  ")==wstring::npos)continue;
-        entries.push_back({{"id",utf(id)},{"title",utf(title)},{"source","WSL"}});
-    }
-    if(entries.empty())errors.push_back("WSL");
-    for(auto& entry:urls)try{
-        if(!entry.at("on").get<bool>())continue;
-        auto url=wide(entry.at("url"));require(https(url));
-        auto dataUrl=capture(systemFile(L"curl.exe"),L"curl.exe -q -fsSL --proto =https --proto-redir =https --max-time 15 --max-filesize 1048576 "+quotedArg(url),true,true,20000);
-        require(dataUrl.has_value());
-        string raw;for(auto& line:*dataUrl)raw+=utf(line);
-        auto document=J::parse(raw);
-        auto known=std::find_if(std::begin(suggestions),std::end(suggestions),[&](auto& src){return api(src)==utf(url);});
-        if(known!=std::end(suggestions)){entries.push_back(releaseImage(*known,document));continue;}
-        auto repo=repository(utf(url));
-        if(!repo.empty()){
-            auto more=communityImages(repo,document);
-            for(auto& row:more)if(entries.size()<500)entries.push_back(row);
-            continue;
-        }
-        auto& manifest=document.at("ModernDistributions");require(manifest.is_object());
-        auto before=entries.size();
-        for(auto& group:manifest)if(group.is_array())for(auto& row:group){
-            if(entries.size()>=500||!row.contains("Amd64Url")||!row["Amd64Url"].is_object())continue;
-            auto id=wide(row.at("Name"));auto link=wide(row["Amd64Url"].at("Url"));
-            auto sha=wide(row["Amd64Url"].at("Sha256"));if(sha.starts_with(L"0x"))sha.erase(0,2);
-            if(!bootName(id)||!https(link)||!checksum(sha))continue;
-            entries.push_back({{"id",utf(id)},{"title",row.value("FriendlyName",utf(id)).substr(0,140)},
-                {"source",entry.at("url")},{"url",utf(link)},{"sha",utf(sha)}});
-        }
-        require(before!=entries.size());
-    }catch(...){errors.push_back(entry.value("url","?"));}
-    return {{"ok",!entries.empty()},{"items",uniqueImages(entries)},{"errors",errors}};
-}
+#include "catalog.hpp"
 bool installOp(const string& op){return op=="install"||op=="download"||op=="import"||op=="clone";}
 bool legalName(const wstring& name){
     return bootName(name)&&iswalnum(name.front())&&!name.ends_with(L".");
@@ -598,7 +563,7 @@ J perform(const J& j){
     return ok(false);
 }
 J state(){
-    return {{"feeds",feeds},{"suggestions",suggested()},{"cache",items.empty()?cached():J::array()},{"items",items},{"active",utf(active)},{"target",utf(target)},{"index",catalogIndex},{"progress",progress.snapshot()},{"result",lastResult}};
+    return {{"feeds",feeds},{"suggestions",suggested()},{"sources",sourceStates},{"cache",items.empty()&&sourceStates.empty()?cached():cachedOffline},{"items",items},{"active",utf(active)},{"target",utf(target)},{"index",catalogIndex},{"progress",progress.snapshot()},{"result",lastResult}};
 }
 void finish(){
     pollProbe();
@@ -612,14 +577,7 @@ void finish(){
     lastResult["op"]=utf(active);lastResult["machine"]=utf(target);
     if(target.size()&&lastResult.value("ok",false)&&runtimes.contains(target)&&
         (active==L"upgrade"||active==L"clean"))runtimes.at(target).due=0;
-    if(active==L"list"){
-        items=lastResult.value("items",J::array());lastResult.erase("items");
-        if(!items.empty()){
-            J summaryList=J::array();
-            for(auto& x:items)summaryList.push_back({{"id",x.at("id")},{"title",x.at("title")},{"source",x.at("source")}});
-            auto text=dump(summaryList);if(text.size()<360000)storeText(cacheKey,text);
-        }
-    }
+    if(active==L"list")publishCatalog(lastResult);
     if(lastResult.contains("backup")){
         auto saved=load(L"Exports.v1",J::array());
         if(saved.is_array()){
@@ -644,9 +602,8 @@ void dispatch(J j){
     auto op=j.at("op").get<string>();auto m=wide(j.value("machine",""));
     if(op=="feeds"){
         auto list=j.at("feeds");require(list.is_array()&&list.size()<=8);
-        std::set<string> unique;
-        for(auto& row:list)require(row.size()==2&&https(wide(row.at("url")))&&row.at("on").is_boolean()&&unique.insert(row.at("url").get<string>()).second);
-        storeText(feedsKey,dump(list));require(load(feedsKey,J::array())==list);feeds=list;items=J::array();storeText(cacheKey,L"[]");
+        require(validFeeds(list)==list);
+        storeText(feedsKey,dump(list));require(load(feedsKey,J::array())==list);feeds=list;items=J::array();cachedOffline=sourceStates=J::array();storeText(cacheKey,L"[]");
         active=L"list";target.clear();progress.set("list");
         task=std::async(std::launch::async,listOnline,feeds);
         send({{"center",state()}});return;

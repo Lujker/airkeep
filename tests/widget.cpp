@@ -409,6 +409,7 @@ void adminRoundTrip(){
 #include "connection.cpp"
 #include "diagnostics.cpp"
 #include "lifecycle.cpp"
+#include "catalog.cpp"
 #include "rescue.cpp"
 int isolatedMigration(bool pipe=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
@@ -551,7 +552,7 @@ int isolatedMigration(bool pipe=false){
         }
         {
             namespace fs=std::filesystem;
-            archiveLifecycle();
+            catalogFixtures();archiveLifecycle();
             namespace ws=desk::workspace;
             assert(ws::containerId(wstring(64,L'a'))&&!ws::containerId(wstring(63,L'a')+L";")&&!ws::containerId(L"short"));
             auto folder=fs::temp_directory_path()/(L"pulse-host-test-"+suffix);

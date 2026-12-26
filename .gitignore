@@ -19,6 +19,7 @@
 !/tests/inbox.js
 !/tests/shell.js
 !/tests/navigation.js
+!/tests/catalog.js
 !/tests/desktop-windows.js
 !/tests/desktop-census.js
 !/tests/desktop-lookup.js

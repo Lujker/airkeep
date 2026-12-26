@@ -47,4 +47,6 @@ Stop the instance before exporting, cloning, compacting, moving or deleting it. 
 
 **Catalog → Sources** also accepts GitHub repository URLs for supported x64 WSL releases with a SHA-256 digest. Cached entries are for reference only. Refresh before installing.
 
+In 1.13.9-preview.2, expand **Sources ready** to see how many images were available, filtered as duplicates or skipped. Pulse checks up to two sources at once. A lock and a last-seen timestamp indicate a saved, view-only entry when a source fails. Other live sources remain usable. A successful refresh removes images that are no longer listed. Editing the sources clears saved results. Use public URLs without passwords or tokens. The configured addresses are stored in your profile.
+
 An open dashboard polls running distributions for process and service data. The WSL tab can read Linux network information, storage statistics and recent journal warnings. Monitors check the running list before invoking Linux commands. Avoid simultaneous external shutdowns during sampling. The full window can be tested locally with `build\widget.exe --dashboard-smoke` and the optional `node tests/dashboard.js` browser test with playwright-core and Edge.

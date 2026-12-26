@@ -1365,6 +1365,12 @@ html,body{background:#1e1e1f;height:100%;margin:0;overflow:hidden}
 #wpulse .nav .dropPage{outline:2px solid var(--accent);outline-offset:-2px}
 #wpulse [data-nav]:active{cursor:grabbing}
 #wpulse .dialog:has(#jumpInput){width:min(94%,570px);padding:16px}
+#wpulse .catalogHealth{padding:3px 12px 9px;border-bottom:1px solid var(--line);font-size:12px}
+#wpulse .catalogHealth summary{color:var(--sub);cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none;padding:6px 0}
+#wpulse .catalogHealth[open] summary svg{transform:rotate(180deg)}
+#wpulse .catalogHealth .h{padding:4px 14px;min-width:0;gap:10px}
+#wpulse .catalogHealth .h small{flex-shrink:0}
+#wpulse .catalogSaved{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--sub);line-height:1.35}
 #wpulse .jumpFind{margin:12px 0 8px;padding:6px 10px;border:1px solid var(--line);background:#202022;border-radius:7px}
 #wpulse .jumpFind:focus-within{border-color:var(--accent)}
 #wpulse #jumpInput{flex:1;height:24px;outline:0;box-shadow:none}
@@ -2497,6 +2503,7 @@ function powerStage(op){
 }
 function hubStage(){
  const stage=hub.progress?.stage
+ if(stage==='list'&&hub.progress?.totalFeeds>1)return T('Sources','Источники')+' · '+hub.progress.checkedFeeds+'/'+hub.progress.totalFeeds
  if(hub.progress?.cancelling)return T('Cancelling…','Отмена…')
  const name=({source:T('Checking image source','Проверка источника'),legacy:T('Installing via WSL','Установка через WSL'),prepare:T('Preparing','Подготовка'),setup:T('Download & install','Загрузка и установка'),download:T('Downloading','Загрузка'),install:T('Installing','Установка'),registration:T('Checking WSL','Проверка WSL'),verify:T('Verifying SHA-256','Проверка SHA-256'),list:T('Refreshing','Обновление'),export:T('Exporting TAR','Экспорт TAR'),import:T('Importing','Импорт')})[stage]||opLabels()[hub.active]||tr('Waiting')
  return name
@@ -2534,7 +2541,7 @@ function hButton(op,idx=''){
  if(hub.active===op&&local&&sameRow(hub))return transferView()
  const result=!hub.active&&idx!==''&&hub.result?.op===op&&sameRow(hub.result)?hub.result:null
  const note=result&&result.issue!=='cancelled'?'<span class="hubResult cut" style="color:var(--'+(result.ok?'good':'red')+')">'+esc(result.machine)+' · '+(result.ok?T('Done','Готово'):T('Failed','Ошибка'))+'</span>':''
- return note+btn('hub:'+op+':'+idx,['install','download'].includes(op)&&idx!==''&&hasInstall(hub.items?.[idx]?.id)?T('Install another','Ещё экземпляр'):opLabels()[op],op==='delete'?'action danger':'action',hub.active?'disabled':'')
+ return note+btn('hub:'+op+':'+idx,['install','download'].includes(op)&&idx!==''&&hasInstall(hub.items?.[idx]?.id)?T('Install another','Ещё экземпляр'):op==='download'&&idx!==''?opLabels().install:opLabels()[op],op==='delete'?'action danger':'action',hub.active?'disabled':'')
 }
 function updateHubProgress(value){
  if(hub.progress?.stage===value.stage&&hub.progress?.percent>=0&&value.percent<hub.progress.percent)return
@@ -2579,7 +2586,7 @@ function reportHub(){
  const x=hub.result
  if(hub.active&&hub.progress?.transfer&&!storePage&&machines.length)return hubLine(esc(hub.target),transferView())
  if(hub.active)return ''
- if(!x?.op)return ''
+ if(!x?.op||x.op==='list')return ''
  if(['audit','trim','clean','compact','move'].includes(x.op)){
     if(x.machine!==raw(s.d)||s.sub!==4)return ''
     if(x.ok&&x.op==='audit'){
@@ -2605,23 +2612,59 @@ function dSummary(i){
  return '<div class="readings">'+graphD(i,0,'CPU',pct(r?.cpu),T('Processes · avg','Процессы · среднее'),'var(--accent)')+graphD(i,1,T('Memory','Память'),mem(r?.mem),'Σ RSS','#c6a9ff')+graphD(i,2,T('Storage','На диске'),mem(x.vhdMB),'VHDX','#ffcb6b')+graphD(i,3,T('Network','Сеть'),num(net)?rate(net):'—',T('WSL · shared','WSL · общая'),'var(--good)')+'</div>'
 }
 let catalogKind=0
+function sourceKey(url){
+ return /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/releases\/latest$/i.test(url)?url.toLowerCase():
+    url.replace(/^https:\/\/[^/?]+/i,host=>host.toLowerCase())
+}
+const sourceName=url=>String(url||'').split(/[?#]/)[0].replace(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/releases\/latest$/i,'$1')
+function catalogHealth(){
+ if(hub.active==='list')return ''
+ const rows=hub.sources||[]
+ if(!rows.length)return ''
+ const failing=rows.filter(x=>['offline','invalid','incompatible'].includes(x.state)).length
+ const bad=rows.reduce((n,x)=>n+(x.skipped||0),0)
+ const repeats=rows.reduce((n,x)=>n+(x.state==='duplicate'?1:Math.max(0,x.matches-x.available)),0)
+ const use=rows.filter(x=>x.state==='ok').length
+ const n=rows.filter(x=>x.state!=='disabled'&&x.state!=='duplicate').length
+ const summary=T('Sources ready','Доступно источников')+' · '+use+' / '+n+
+    (failing?' · '+T('Unavailable','Недоступно')+' '+failing:'')+(bad?' · '+T('Skipped','Пропущено')+' '+bad:'')+
+    (repeats?' · '+T('Duplicates','Дубликаты')+' '+repeats:'')
+ const title={
+   ok:T('Ready','Доступен'),offline:T('Could not reach source','Источник недоступен'),
+   incompatible:T('No supported images','Нет подходящих образов'),invalid:T('Invalid data','Некорректные данные'),
+   disabled:T('Disabled','Отключён'),duplicate:T('Duplicate source','Повтор источника')
+ }
+ return '<details class="catalogHealth"><summary>'+dot(failing||bad?'var(--warn)':'var(--good)')+esc(summary)+I('down',14)+'</summary>'+
+    rows.map(x=>{
+       const label=x.slot<0?'Microsoft WSL':sourceName(hub.feeds?.[x.slot]?.url)||T('Source','Источник')+' '+(x.slot+1)
+       const note=(title[x.state]||'—')+(x.state==='ok'?' · '+x.available+' / '+x.matches:'')+
+          (x.skipped?' · '+T('Skipped','Пропущено')+' '+x.skipped:'')
+       return '<div class="h"><span class="cut" '+tip(label)+'>'+esc(label)+'</span><span class="push"></span><small>'+esc(note)+'</small></div>'
+    }).join('')+'</details>'
+}
 function shelf(){
- const cached=!hub.items.length&&hub.cache?.length
- const entries=cached?hub.cache:hub.items
- const rows=entries.map((x,j)=>({x,j,kind:x.source==='WSL'?1:x.source.startsWith('https://')?3:2})).filter(({x,kind})=>
-   (!catalogKind||catalogKind===kind)&&[x.title,x.id,x.source].join(' ').toLowerCase().includes(sourceTerm.toLowerCase()))
+ const cache=hub.cache||[],entries=hub.items.concat(cache),when=new Map()
+ const lastSeen=x=>{
+    if(!x.seen)return ''
+    if(!when.has(x.seen))when.set(x.seen,new Date(x.seen).toLocaleString(s.lang?'ru-RU':'en-US',{dateStyle:'short',timeStyle:'short'}))
+    return ' · '+when.get(x.seen)
+ }
+ const rows=entries.map((x,j)=>({x,j,kind:x.source==='WSL'?1:x.source.startsWith('https://')?3:2,cached:j>=hub.items.length})).filter(({x,kind})=>
+   (!catalogKind||catalogKind===kind)&&[x.title,x.id,sourceName(x.source)].join(' ').toLowerCase().includes(sourceTerm.toLowerCase()))
  const channels=[tr('All sources'),'Microsoft WSL',T('Community','Сообщество'),T('Manifests','Манифесты')]
- const out=rows.map(({x,j,kind})=>hubLine('<span class="h">'+logo(iconFor(x.id),20)+esc(x.title)+'</span>',
-   cached?I('lock'):hButton(kind===1?'install':'download',j),
-   esc((kind===1?'Microsoft WSL':x.source)+' · '+x.id+(kind>1?' · x64':'')+(x.sha?' · SHA-256':'')+(x.bytes?' · '+mem(x.bytes/1048576):''))+
+ const out=rows.map(({x,j,kind,cached})=>hubLine('<span class="h">'+logo(iconFor(x.id),20)+esc(x.title)+'</span>',
+   cached?'<span class="catalogSaved" '+tip(T('Refresh this source online before installing.','Перед установкой обновите этот источник по сети.'))+'>'+I('lock',13)+T('Saved','Сохранено')+esc(lastSeen(x))+'</span>':hButton(kind===1?'install':'download',j),
+   esc((kind===1?'Microsoft WSL':sourceName(x.source))+' · '+x.id+(kind>1?' · x64':'')+(x.sha?' · SHA-256':'')+(x.bytes?' · '+mem(x.bytes/1048576):''))+
    (hasInstall(x.id)?T(' · Installed',' · Установлен'):''))).join('')
  return '<div class="subnav">'+channels.map((t,i)=>btn('channel:'+i,esc(t),i===catalogKind?'current':'')).join('')+'</div>'+
- (cached?'<div class="tile-caption">'+T('Saved list. Refresh online before installing.','Сохранённый список. Обновите каталог перед установкой.')+'</div>':'')+
- (hub.active&&hub.progress?.transfer&&hub.index>=0&&!rows.some(x=>x.j===hub.index)?hubLine(esc(hub.target),transferView()):'')+
+ (rows.some(x=>x.cached)?'<div class="tile-caption">'+T('Entries with a lock are saved for reference. Refresh their sources to install.','Записи с замком доступны для просмотра. Для установки обновите их источники.')+'</div>':'')+
+ (hub.active&&hub.progress?.transfer&&hub.index>=0&&!rows.some(x=>!x.cached&&x.j===hub.index)?hubLine(esc(hub.target),transferView()):'')+
  (out||'<div class="empty">'+(hub.active?'…':entries.length?T('No matches','Нет совпадений'):T('Refresh the catalog','Обновите каталог'))+'</div>')
 }
 function hubCatalog(){
- return hubLine('<h3>'+opLabels().list+' · '+hub.items.length+'</h3>',(hub.active==='list'?hubMeter():ib('hub:list','refresh','Refresh'))+btn('feeds',T('Sources','Источники'),'action'))+
+ const count=hub.items.length+(hub.cache?.length||0)
+ return hubLine('<h3>'+opLabels().list+' · '+count+'</h3>',(hub.active==='list'?hubMeter():ib('hub:list','refresh','Refresh'))+btn('feeds',T('Sources','Источники'),'action',hub.active?'disabled':''))+
+ catalogHealth()+
  hubLine('<input class="field" id="catalogQuery" placeholder="'+tr('Filter')+'" value="'+esc(sourceTerm)+'">',hButton('import')+hButton('download'))+'<div id="shelf">'+shelf()+'</div>'
 }
 let components={}
@@ -2714,13 +2757,13 @@ function centerPage(){
 function sourceManager(){
  const options=hub.suggestions||[]
  const cards=options.map((p,i)=>{
-    const at=hub.feeds.findIndex(f=>f.url===p.url),active=hub.feeds[at]?.on
+    const at=hub.feeds.findIndex(f=>sourceKey(f.url)===sourceKey(p.url)),active=hub.feeds[at]?.on
     return hubLine('<span class="h">'+logo(iconFor(p.id),19)+'<b>'+esc(p.title)+'</b></span>',
         at<0?btn('suggest:'+i,I('plus',14)+T('Connect','Подключить'),'action'):ib('feedToggle:'+at,active?'tick':'pause',active?T('Disable','Отключить'):T('Enable','Включить'))+ib('feedDelete:'+at,'trash','Remove'),esc(p.repo)+' · '+(at<0?'GitHub':tr(active?'Enabled':'Disabled')))
  }).join('')
  dialog(T('Catalog sources','Источники каталогов'),hubLine('<span class="h">'+logo('win',17)+'Microsoft WSL</span>',I('lock'))+
  (cards?'<div class="line"><small>'+T('Community releases · x64 · SHA-256','Сборки сообщества · x64 · SHA-256')+'</small></div>'+cards:'')+
- hub.feeds.map((x,i)=>options.some(p=>p.url===x.url)?'':hubLine(esc(x.url),ib('feedToggle:'+i,x.on?'tick':'pause',x.on?'Disable':'Enable')+ib('feedDelete:'+i,'trash','Remove'),tr(x.on?'Enabled':'Disabled'))).join('')+
+ hub.feeds.map((x,i)=>options.some(p=>sourceKey(p.url)===sourceKey(x.url))?'':hubLine(esc(sourceName(x.url)),ib('feedToggle:'+i,x.on?'tick':'pause',x.on?'Disable':'Enable')+ib('feedDelete:'+i,'trash','Remove'),tr(x.on?'Enabled':'Disabled'))).join('')+
  '<div class="opform">'+hubInput('url','GitHub · x64 .wsl / HTTPS · ModernDistributions','','https://github.com/owner/repo')+'<small>'+T('Stable GitHub releases require x64, amd64 or x86_64 in the file name and a SHA-256 digest. Verify the publisher.','Для стабильного релиза GitHub нужны x64, amd64 или x86_64 в имени файла и SHA-256. Проверяйте автора сборки.')+'</small>'+'</div>',btn('feedAdd',tr('Add'),'action accent'))
 }
 // Keep the request local until the latest host check matches every editable field.
@@ -2824,7 +2867,7 @@ function installFields(index,item,previous){
  const name=previous?.name??(base?suggestedId(base):'')
  const existing=hasInstall(base)
  const title=op==='clone'?T('Clone distribution','Клонирование дистрибутива'):op==='import'?T('Import distribution','Импорт дистрибутива'):existing?T('Install another instance','Установить ещё один экземпляр'):T('Install distribution','Установка дистрибутива')
- const source=item?.source==='WSL'?'Microsoft WSL':item?.source||data.machine||T('Local image','Локальный образ')
+ const source=item?.source==='WSL'?'Microsoft WSL':sourceName(item?.source)||data.machine||T('Local image','Локальный образ')
  const header=item?'<div class="installSource">'+logo(iconFor(item.id),26)+'<div><b>'+esc(item.title||item.id)+'</b><small>'+esc(source)+'</small></div></div>':''
  const hint=existing?T('“'+base+'” already exists. The new instance will have separate files and settings.','«'+base+'» уже установлен. У нового экземпляра будут отдельные файлы и настройки.'):T('The name identifies this instance in WSL.','Под этим именем экземпляр появится в списке WSL.')
  let f=header
@@ -10276,7 +10319,7 @@ function handle(a,e){
      let url=$('#hfurl').value.trim()
      const repo=url.match(/^https:\/\/github\.com\/([a-z0-9._-]+\/[a-z0-9._-]+)\/?$/i)
      if(repo)url='https://api.github.com/repos/'+repo[1]+'/releases/latest'
-     if(!url.startsWith('https://')||list.some(f=>f.url===url)||list.length>=8)return toast(T('Enter a unique HTTPS source · max 8','Укажите уникальный HTTPS-источник · не более 8'))
+     if(!/^https:\/\/[a-z0-9][a-z0-9._~:%/?=&+-]*$/i.test(url)||!url.startsWith('https://')||url.length>=1800||list.some(f=>sourceKey(f.url)===sourceKey(url))||list.length>=8)return toast(T('Enter a unique HTTPS source · max 8','Укажите уникальный HTTPS-источник · не более 8'))
      list.push({url,on:true})
    }
    close();post('center',{op:'feeds',feeds:list});return
@@ -10293,7 +10336,7 @@ function handle(a,e){
 
  if(k==='suggest'){
    const p=hub.suggestions[i]
-   if(!p||hub.feeds.some(f=>f.url===p.url))return
+   if(!p||hub.feeds.some(f=>sourceKey(f.url)===sourceKey(p.url)))return
    if(hub.feeds.length>=8)return toast(T('Up to 8 extra sources','Можно подключить до 8 источников'))
    close();post('center',{op:'feeds',feeds:[...hub.feeds,{url:p.url,on:true}]});return
  }
