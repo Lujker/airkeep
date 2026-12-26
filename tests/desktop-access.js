@@ -72,6 +72,20 @@ async function fixture(b,lang){
     }))
    }
   }
+  const cdp=await p.context().newCDPSession(p)
+  for(const [w,h,scale] of [[1280,720,1.5],[1024,640,1.25],[683,384,2],[1366,768,1]]){
+   await cdp.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile:false,deviceScaleFactor:scale,screenWidth:w,screenHeight:h})
+   await p.waitForFunction(([w,h,scale])=>innerWidth===w&&innerHeight===h&&devicePixelRatio===scale,[w,h,scale])
+   await p.evaluate(()=>{cfg().theme=nightly()?'light':'dark';keepFocus(()=>drawUI())})
+   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+   assert.deepEqual(await p.evaluate(()=>[document.activeElement.id,el('reply').value,el('reply').selectionStart,el('reply').selectionEnd]),['reply','Selection and text',1,8])
+   assert.equal(await p.evaluate(()=>[el('floater'),el('window'),el('desktop')].every(el=>{
+    const r=el.getBoundingClientRect()
+    return r.x>=0&&r.right<=innerWidth&&r.y>=0&&r.bottom<=innerHeight
+   })),true)
+  }
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await cdp.detach()
   await key('Escape')
   const kact=()=>p.evaluate(()=>document.activeElement.dataset.act)
   assert.equal(await kact(),'pop:visits')
