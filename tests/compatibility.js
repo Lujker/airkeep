@@ -82,8 +82,10 @@ const cfg={known:true,lang:0,pulse:true,widget:true,login:'On',machines:[ubuntu,
    await p2.close()
    const idByName=n=>moved.layout.nodes.find(x=>x.title===n).id
    const uid=idByName('Ubuntu')
-   if(await r.locator('[data-fold="'+uid+'"]').getAttribute('aria-expanded')!=='true')await r.locator('[data-fold="'+uid+'"]').click({force:true})
-   if(await r.locator('[data-fold="'+manualId+'"]').getAttribute('aria-expanded')!=='true')await r.locator('[data-fold="'+manualId+'"]').click({force:true})
+   // Visiting a card focuses the camera. Use the same fit gesture as a user.
+   await act('fit')
+   if(await r.locator('[data-fold="'+uid+'"]').getAttribute('aria-expanded')!=='true')await r.locator('[data-fold="'+uid+'"]').click()
+   if(await r.locator('[data-fold="'+manualId+'"]').getAttribute('aria-expanded')!=='true')await r.locator('[data-fold="'+manualId+'"]').click()
    assert.equal(await r.locator('[data-node="1"].expanded').count(),1)
    assert.equal(await r.locator('[data-node="'+uid+'"].expanded').count(),1)
    const edge=idByName('Manual-1')+'-'+idByName('Manual-2')
