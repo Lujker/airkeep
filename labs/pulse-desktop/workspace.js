@@ -3,26 +3,29 @@ function processRows(){
  if(S.empty)return []
  if(cfg().crowd&&!S.extras)S.extras=Array.from({length:400},(_,i)=>({id:'extra'+i,app:['agent','chat','editor','terminal'][i%4],title:'Worker '+(i+1),pid:20000+i,born:80000+i,mem:6+i%70,cpu:(i%20)/10,desktop:0,monitor:0}))
  let data=[...S.windows]
- if(cfg().crowd)data=data.concat(S.extras.slice(0,400-data.length))
- const taken=new Set()
- return data.filter(w=>{
-  if(taken.has(w.pid))return false
-  taken.add(w.pid)
-  return true
- }).map(w=>({...w,name:appNames(w.app),os:w.app==='terminal'?'Ubuntu-24.04':'Windows'}))
+ data=Array.from(WindowIndex.windowsIndex(data).processes.values(),v=>v.first)
+ if(cfg().crowd)data=data.concat(S.extras.slice(0,Math.max(0,400-data.length)))
+ const titles=apps()
+ return data.map(w=>({...w,name:titles[w.app]?.[0]||w.app,os:w.app==='terminal'?'Ubuntu-24.04':'Windows'}))
 }
 function selectedProc(){
- const rows=processRows(),w=S.windows.find(x=>x.id===S.selected)
- return rows.find(x=>x.id===S.selected||x.pid===w?.pid)
+ if(S.empty||!S.selected)return
+ const w=S.windows.find(x=>x.id===S.selected)||S.extras?.find(x=>x.id===S.selected)
+ if(!w)return
+ const full=WindowIndex.processKey(w)
+ const x=(full?S.windows.find(x=>WindowIndex.processKey(x)===full):null)||w
+ return {...x,name:appNames(x.app),os:x.app==='terminal'?'Ubuntu-24.04':'Windows'}
 }
 function filterRows(){
  let data=processRows()
  const text=S.filter.trim().toLowerCase()
  if(text)data=data.filter(w=>(w.name+' '+w.pid+' '+w.os).toLowerCase().includes(text))
  if(S.systemFilter)data=data.filter(w=>S.systemFilter===w.os)
+ if(S.onlyFav)data=data.filter(w=>S.favorites?.includes(w.pid))
  const key=S.sort
  return data.sort((a,b)=>{
   const v=typeof a[key]==='number'?a[key]-b[key]:String(a[key]).localeCompare(String(b[key]))
+  if(S.bySystem&&a.os!==b.os)return a.os.localeCompare(b.os)
   return ((S.favorites?.includes(b.pid)?1:0)-(S.favorites?.includes(a.pid)?1:0))||v*(S.reverse?-1:1)||a.pid-b.pid
  })
 }
@@ -34,12 +37,34 @@ function drawProcessRows(){
  const begin=Math.max(0,Math.floor(table.scrollTop/height)-3),end=begin+Math.ceil((table.clientHeight||350)/height)+7
  const w=selectedProc(),selected=new Set(S.held.length?S.held:w?[w.id]:[])
  const before=begin*height,after=Math.max(0,rows.length-end)*height
- el('processCount').textContent=rows.length+' · '+L('selected ','выбрано ')+selected.size
- table.innerHTML=rows.length?'<div style="height:'+before+'px"></div>'+rows.slice(begin,end).map(x=>{
+ const count=el('processCount'),summary=rows.length+' · '+L('selected ','выбрано ')+selected.size
+ if(summary!==count.textContent)count.textContent=summary
+ const portion=rows.slice(begin,end)
+ // Keep pointer capture, visible keyboard focus and the selected element when
+ // CPU/RAM change. Rebuild only when the visible identities actually change.
+ const bounds=before+'-'+after+'-'+lang()
+ const stamp=x=>WindowIndex.identity(x)+'#'+x.app+'#'+(S.favorites?.includes(x.pid)?1:0)
+ const same=portion.length>0&&table.dataset.range===bounds&&table.children.length===portion.length+2&&
+  portion.every((x,i)=>table.children[i+1].dataset.instance===stamp(x))
+ if(same){
+  for(const [i,x] of portion.entries()){
+   const n=table.children[i+1],taken=selected.has(x.id)
+   if(n.classList.contains('on')!==taken){n.classList.toggle('on',taken);n.setAttribute('aria-pressed',String(taken))}
+   const load=x.cpu+'%'
+   if(n.children[2].textContent!==load)n.children[2].textContent=load
+   if(n.dataset.mem!==String(x.mem)){
+    n.dataset.mem=String(x.mem)
+    n.children[3].textContent=units(x.mem)
+   }
+  }
+  return
+ }
+ table.dataset.range=bounds
+ table.innerHTML=rows.length?'<div style="height:'+before+'px"></div>'+portion.map(x=>{
   const selectedStyle=selected.has(x.id)
   return cmd('proc:'+x.id,'<span class="h cell">'+pad(x.app,21)+'<span class="cut">'+esc(x.name)+'</span>'+(S.favorites?.includes(x.pid)?I('pin',13):'')+'</span>'+
   '<span>'+x.pid+'</span><span class="tint sky">'+x.cpu+'%</span><span class="tint violet">'+units(x.mem)+'</span><span class="cut">'+esc(x.os)+'</span>','tProc '+(selectedStyle?'on':''),
-  x.name+' · PID '+x.pid,'aria-pressed="'+selectedStyle+'" data-pid="'+x.pid+'" data-born="'+x.born+'"')
+  x.name+' · PID '+x.pid,'aria-pressed="'+selectedStyle+'" data-pid="'+x.pid+'" data-born="'+x.born+'" data-mem="'+x.mem+'" data-instance="'+esc(stamp(x))+'"')
  }).join('')+'<div style="height:'+after+'px"></div>':empty(L('No matching processes','Процессы не найдены'))
 }
 function processInfo(){
@@ -47,20 +72,21 @@ function processInfo(){
  if(!w)return empty(L('Select a process','Выберите процесс'))
  return titleBar(L('Properties','Свойства'),ib('favorite:'+w.id,'pin',L('Favorite','Избранное'),S.favorites?.includes(w.pid)?'on':''))+
  '<div class="h">'+pad(w.app,38)+label(w.name,'PID '+w.pid+' · '+w.os)+'</div><hr>'+
- '<div class="keyList">'+[[L('Path','Путь'),privacy()?masked():'…/'+w.app+'.exe'],['CPU',w.cpu+'%'],[L('Memory','Память'),units(w.mem)],[L('Windows','Окна'),S.windows.filter(x=>x.pid===w.pid).length],[L('Priority','Приоритет'),L('Normal','Обычный')]]
+ '<div class="keyList">'+[[L('Path','Путь'),privacy()?masked():'…/'+w.app+'.exe'],['CPU',w.cpu+'%'],[L('Memory','Память'),units(w.mem)],[L('Windows','Окна'),S.windows.filter(x=>x.pid===w.pid).length],[L('Priority','Приоритет'),w.priority||L('Normal','Обычный')]]
  .map(([k,v])=>'<div class="between"><small>'+k+'</small><span class="cut">'+esc(v)+'</span></div>').join('')+'</div><hr>'+
- '<div class="actions">'+btn('windows:'+w.app,L('Windows','Окна'),'stack')+btn('endAsk:'+w.id,L('End task…','Завершить…'),'stop','danger')+'</div>'
+ (WindowIndex.capability(w,'terminate')?note(winProblem(WindowIndex.capability(w,'terminate')),'shield'):'')+
+ '<div class="actions">'+btn('windows:'+w.app,L('Windows','Окна'),'stack')+(WindowIndex.capability(w,'terminate')?'':btn('endAsk:'+w.id,L('End task…','Завершить…'),'stop','danger'))+'</div>'
 }
 function resourcePage(){
  const metric=baseDials().find(d=>d[0]===S.metric)
  const props='<div class="card procInfo">'+processInfo()+'</div>'
- return head(pageName('resources'),btn('logToggle',L('Events','События'),'clock',S.extended?'on':'')+
+ return head(pageName('resources'),cmd('chartRange',['5 min','1 h','24 h'][S.overview]+I('down',12),'link')+flag('bySystem','stack',L('Group by system','Сгруппировать по ОС'),S.bySystem)+btn('logToggle',L('Events','События'),'clock',S.extended?'on':'')+
   flag('hold',S.stopped?'play':'pause',S.stopped?L('Resume','Продолжить'):pauseLabel(),S.stopped))+
  dials(S.metric)+
- (metric?'<div class="card">'+titleBar(metric[1]+' · '+metric[4],ib('noMetric','close',closeLabel()))+'<div class="plot '+metric[5]+'">'+(S.empty?empty(noData()):chart(baseDials().findIndex(d=>d[0]===S.metric)))+'</div></div>':'')+
+ (metric?'<div class="card">'+titleBar(metric[1]+' · '+metric[4],ib('noMetric','close',closeLabel()))+'<div class="plot '+metric[5]+'">'+(S.empty?empty(noData()):chart(baseDials().findIndex(d=>d[0]===S.metric)+S.overview*3))+'</div></div>':'')+
  '<div class="grid processGrid"><div class="card tableCard">'+
  '<div class="h filters">'+inputSearch('processQuery',L('Process, PID or system','Процесс, PID или ОС'),S.filter,'grow')+
- '<span id="processCount"></span>'+flag('mimic:data','record',L('Toggle missing data','Показать пропуски'),S.empty)+'</div>'+
+ '<span id="processCount"></span>'+flag('systemFilter','desk',S.systemFilter||L('Filter by OS','Фильтр по ОС'),S.systemFilter)+flag('onlyFav','pin',L('Favorites','Избранное'),S.onlyFav)+flag('mimic:data','record',L('Toggle missing data','Показать пропуски'),S.empty)+'</div>'+
  '<div class="tProc header">'+headings().map(([k,t])=>cmd('sort:'+k,t+(S.sort===k?I(S.reverse?'down':'up',12):''),'',L('Sort · ','Сортировка · ')+t)).join('')+'</div>'+
  '<div id="processTable" tabindex="0" aria-label="'+pageName('resources')+'"></div></div>'+
  (S.extended?'<div class="card v">'+titleBar(L('Process events','События процессов'),ib('logToggle','close',closeLabel()))+

@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'..'),from=path.join(root,'labs/pulse-desktop'
 fs.mkdirSync(out,{recursive:true})
 const read=file=>fs.readFileSync(path.join(from,file),'utf8')
 let source=read('page.html')
-for(const module of ['theme.css','model.js','view.js','surfaces.js','workspace.js','activities.js','customize.js','choices.js','events.js']){
+for(const module of ['theme.css','model.js','objects.js','window-model.js','view.js','surfaces.js','workspace.js','activities.js','customize.js','choices.js','events.js']){
  const content=read(module)
  if(/<\/(script|style)>/i.test(content))throw new Error('Unexpected raw closing tag')
  source=source.replace(module.endsWith('.css')?'/* INCLUDE '+module+' */':'// INCLUDE '+module,()=>content)

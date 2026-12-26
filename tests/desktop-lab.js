@@ -178,7 +178,7 @@ async function walkthrough({p,click,action,key,fits,shot,field,check}){
  await click('flip:crowd','#lab')
  await fits()
  await key('Alt+3')
- assert.equal(await p.evaluate(()=>filterRows().length),399)
+ assert.equal(await p.evaluate(()=>filterRows().length),400)
  assert.ok(await p.locator('.tProc').count()<32)
  await field('processTable').evaluate(n=>n.scrollTop=1800)
  await p.waitForFunction(()=>S.procScroll>0)

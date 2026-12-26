@@ -60,6 +60,8 @@ function menuFor(target,x,y){
  const act=b.closest('#middle')?'event:'+(itemById(S.floating)||currentEvent())?.id:b.dataset.act
  if(!/^(app|launch|proc|win|guest|service|auto|showEvent|focusEvent|event):/.test(act)&&!b.closest('#dock'))return false
  S.menuFor=act
+ const instance=/^(proc|win):/.test(act)?S.windows.find(x=>x.id===act.split(':')[1]):null
+ S.menuTarget=instance?{identity:WindowIndex.identity(instance),id:instance.id}:null
  const r=b.getBoundingClientRect()
  S.context={x:x??r.left,y:y??r.bottom}
  popup('context',b)
@@ -103,14 +105,15 @@ document.addEventListener('keydown',e=>{
  if(e.isComposing)return
  if(k==='Escape'){
   if(dragNode)finishNode(true)
-  else if(dragged)dragged=null
+  else if(dragged){dragged=null;clearHover()}
   else if(S.panel)dismiss(true)
   else if(S.workDraft)dispatchFrom('revertLayout')
   else if(S.attaching){S.attaching=null;drawWindow()}
   else if(S.deleting)dispatchFrom('deleteCancel')
   else if(!el('other').hidden)dispatch('desktop')
   else dispatchFrom('origin')
- }else if(k==='F2')incoming('service')
+  }else if(k==='F4'&&!e.altKey&&!e.ctrlKey&&!typing)nextSnapshot()
+ else if(k==='F2')incoming('service')
  else if(k==='F3')incoming('build')
  else if(k==='F1')popup('help',$('.badge'))
  else if(e.ctrlKey&&e.code==='KeyK')popup('launch',$('.startBtn')||$('.find'))

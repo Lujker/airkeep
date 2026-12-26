@@ -92,7 +92,7 @@ function goProcess(id){
  const prev=picture()
  S.selected=(S.windows.find(x=>x.pid===w.pid)||w).id;S.held=[S.selected];S.extended=false
  S.metric=null;S.empty=false
- if(!filterRows().some(x=>x.pid===w.pid))S.filter=''
+ if(!filterRows().some(x=>x.pid===w.pid)){S.filter='';S.systemFilter='';S.onlyFav=false}
  S.procScroll=Math.max(0,filterRows().findIndex(x=>x.pid===w.pid)*35-70)
  page('resources',prev)
 }
@@ -281,6 +281,7 @@ function dispatch(act,source=null,ev=null){
  const c=cfg()
  const wasMenu=S.panel==='context'
  if(wasMenu)dismiss()
+ else S.menuTarget=null
  if(k==='incoming')return incoming(v)
  if(k==='pop')return popup(v,source)
  if(k==='dismiss')return dismiss(true)
@@ -336,16 +337,22 @@ function dispatch(act,source=null,ev=null){
   return goProcess('project')
  }
  else if(k==='app'||k==='launch')return launch(v,source,k==='launch')
- else if(k==='win')return activate(v)
+ else if(k==='win')return changeWindow(v,'focus',source)
  else if(k==='windows'){S.group=v;return popup('windows',source)}
- else if(k==='closeWin')return closeWin(v)
- else if(k==='pinApp'){
-  if(S.apps.includes(v))S.apps=S.apps.filter(x=>x!==v)
-  else S.apps.push(v)
- }
+ else if(k==='closeWin')return changeWindow(v,'close',source)
+ else if(k==='topWin'||k==='moveWin'||k==='priorityWin')return changeWindow(v,k.slice(0,-3),source)
+ else if(k==='newWin')return tryNewWindow(v)
+ else if(k==='readOnly')return announce(winProblem(v))
+ else if(k==='pinApp')pinApplication(v)
  else if(k==='moveApp')S.apps=moved(S.apps,S.apps.indexOf(v),S.apps.indexOf(v)+(+w))
  else if(k==='metric'){S.metric=v;return page('resources')}
  else if(k==='noMetric')S.metric=null
+ else if(k==='chartRange')S.overview=(S.overview+1)%3
+ else if(k==='onlyFav'||k==='bySystem'){S[k]=!S[k];S.procScroll=0}
+ else if(k==='systemFilter'){
+  const values=['','Windows','Ubuntu-24.04']
+  S.systemFilter=values[(values.indexOf(S.systemFilter||'')+1)%values.length];S.procScroll=0
+ }
  else if(k==='sort'){S.reverse=S.sort===v?!S.reverse:['cpu','mem'].includes(v);S.sort=v;S.procScroll=0}
  else if(k==='logToggle')S.extended=!S.extended
  else if(k==='proc')return procPress(v,ev)
@@ -357,13 +364,17 @@ function dispatch(act,source=null,ev=null){
  }
  else if(k==='endAsk'){
   const rows=processRows().filter(x=>S.held.includes(v)?S.held.includes(x.id):x.id===v)
-  if(rows.some(x=>x.id==='pulse'||x.id.startsWith('extra')))return announce(L('This example is read-only','Этот пример только для чтения'))
-  S.ending=rows
+  const reason=rows.map(x=>WindowIndex.capability(x,'terminate')).find(Boolean)
+  if(reason)return announce(winProblem(reason))
+  if(!rows.length||rows.some(x=>x.id.startsWith('extra')))return announce(L('This example is read-only','Этот пример только для чтения'))
+  S.ending=rows.map(r=>({...r,ticket:WindowIndex.intent(r,'terminate')}))
   return popup('end',source)
  }
  else if(k==='finishEnd'){
   dismiss()
-  S.windows=S.windows.filter(x=>!S.ending.some(w=>w.pid===x.pid&&w.born===x.born))
+  const valid=S.ending.filter(w=>WindowIndex.check(S.windows,w.ticket).window)
+  if(valid.length!==S.ending.length)announce(winProblem('gone'))
+  S.windows=S.windows.filter(x=>!valid.some(w=>w.pid===x.pid&&w.born===x.born))
   S.held=[];S.selected=null;S.ending=null
  }
  else if(!detailCommand(k,v,w,a,c,source))return

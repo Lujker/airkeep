@@ -33,7 +33,8 @@ const windows=()=>[
  ['term','terminal','Ubuntu-24.04',4120,74,.3],['research','browser','Documentation',1400,1840,8.2],['docs','files','Documents',1080,152,.4],
  ['issues','chat','Team',1512,236,1.1],['notes','notes','Release notes',7102,21,.1],['calc','calc','32 × 3',6352,42,.1],['event','calendar','Today',8852,96,.1],
  ['audio','music','Player',9700,105,.3],['dev','lab','Pulse Lab',1212,302,1.8],['containers','docker','Containers',8840,212,.2]
-].map(([id,app,title,pid,mem,cpu])=>({id,app,title,pid,mem,cpu,born:pid*33+12,desktop:0,monitor:0,top:false}))
+].map(([id,app,title,pid,mem,cpu])=>({id,app,title,pid,mem,cpu,born:pid*33+12,desktop:0,monitor:0,top:false,
+ self:id==='pulse',packaged:app==='calc',blocked:app==='lab',preview:!['calc','lab'].includes(app),extraApp:!baseApps.includes(app)}))
 const serviceData=[
  ['nginx','Ubuntu-24.04','Web server','running','Enabled'],['docker','Ubuntu-24.04','Container engine','running','Manual'],
  ['ssh','Ubuntu-24.04','OpenSSH','stopped','Disabled'],['Network','Windows','Network Store Interface','running','Automatic'],

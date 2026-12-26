@@ -71,6 +71,7 @@ const head=(k,actions='',d='')=>'<div class="pageHead"><div><h1>'+esc(k)+'</h1>'
 function drawWindow(reset=false){
  const target=el('view'),key=S.screen,old=reset?0:target.scrollTop
  drawChrome()
+ if(key!=='resources'&&S.extras){S.extras=null}
  const pages={home:overview,wsl:guestPage,resources:resourcePage,services:servicePage,startup:startupPage,board:boardPage,opt:diagnosis,settings:preferences,about:aboutPage,feed:feedPage}
  el('window').setAttribute('aria-label','WSL Pulse · '+pageName(key))
  target.innerHTML='<div class="page screen-'+key+'">'+pages[key]()+'</div>'
@@ -97,8 +98,8 @@ function drawUI(reset=false){
 function dials(select=''){
  return '<div class="dials">'+baseDials().map(([id,t,n,unit,desc,shade],i)=>
  cmd('metric:'+id,'<div class="h">'+I(id,16)+'<b>'+t+'</b><small class="push">'+(i===1?'16 GB':i===0||i===4?'100%':'10 MB/s')+'</small></div>'+
- '<strong>'+(S.empty?'—':Number(n).toLocaleString(lang()))+'<small>'+(S.empty?'':esc(unit))+'</small></strong><small class="cut">'+esc(S.empty?noData():desc)+'</small>'+(S.empty?'':chart(i)),
- 'card dial '+shade+(id===select?' focused':''),t+' · '+L('Last 5 min','Последние 5 мин'))).join('')+'</div>'
+ '<strong>'+(S.empty?'—':Number(n).toLocaleString(lang()))+'<small>'+(S.empty?'':esc(unit))+'</small></strong><small class="cut">'+esc(S.empty?noData():desc)+'</small>'+(S.empty?'':chart(i+S.overview*3)),
+ 'card dial '+shade+(id===select?' focused':''),t+' · '+['5 min','1 h','24 h'][S.overview])).join('')+'</div>'
 }
 function equipment(){
  const list=[['cpu','sky','Intel Core i7','4 / 8 · 2.8 GHz'],['ram','violet','16 GB DDR4','3200 MT/s'],['disk','amber','NVMe SSD','512 GB · C'],
@@ -125,7 +126,7 @@ const homePieces=['graphs','equipment','work','summary']
 const homeLabels=()=>[L('Charts','Графики'),L('Hardware','Оборудование'),L('WSL and events','WSL и события'),L('Insights','Сводка')]
 function overview(){
  const edit=S.organize,groups=S.order||homePieces
- return head(pageName('home'),cmd('mimic:data',S.empty?noData():L('Last 5 min','За 5 минут'),'link')+btn('organize',edit?L('Done','Готово'):L('Widgets','Виджеты'),edit?'ok':'sliders',edit?'primary':''))+
+ return head(pageName('home'),cmd('chartRange',S.empty?noData():[L('Last 5 min','За 5 минут'),L('Last hour','За час'),L('Last day','За сутки')][S.overview]+I('down',12),'link')+btn('organize',edit?L('Done','Готово'):L('Widgets','Виджеты'),edit?'ok':'sliders',edit?'primary':''))+
  groups.map((group,i)=>{
   const at=homePieces.indexOf(group),move=edit?'<div class="h orderRow" draggable="true" data-order="home:'+i+'">'+I('point',15)+'<b>'+homeLabels()[at]+'</b>'+
  '<span class="push"></span>'+ib('widget:'+i+':-1','up',L('Move up','Выше'))+ib('widget:'+i+':1','down',L('Move down','Ниже'))+'</div>':''
@@ -153,19 +154,23 @@ function drawDock(){
  const c=cfg(),small=innerWidth<1180||c.layout==='Minimal',tiny=innerWidth<880
  const show=m=>c.modules.includes(m)
  const current=S.windows.find(w=>w.id===S.active)?.app
- const opened=w=>S.windows.filter(x=>x.app===w&&x.desktop===0)
- const source=[...new Set(S.apps.concat(c.crowd?S.windows.map(w=>w.app):[]))]
+ const groups=WindowIndex.windowsIndex(activeWindows(),0).groups
+ const opened=w=>groups.get(w)||[]
+ const source=visibleApps()
  const count=show('apps')?Math.max(1,Math.floor(((Math.min(1640,innerWidth-24)-Math.min(270,Math.max(196,innerWidth*.18)))/2-(tiny?146:small?219:286))/40)):0
  const overflow=source.length>count
  const visible=source.slice(0,Math.max(count,1))
- const priority=S.min?'pulse':current
+ const priority=S.min&&S.apps.includes('pulse')?'pulse':current
  if(show('apps')&&source.includes(priority)&&!visible.includes(priority))visible[visible.length-1]=priority
  const start='<div class="island">'+cmd('pop:launch',I('start',22),'ib startBtn '+chosen(S.panel,'launch'),starts()+' · Ctrl+K')+
  (!tiny&&c.layout!=='Minimal'?ib('pop:launch','search',L('Search','Поиск')):'')+'</div>'
  const group=show('apps')?'<div class="island appGroup">'+visible.map(k=>{
    const n=opened(k).length
-   return cmd('app:'+k,pad(k,23)+(n>1?'<span class="appCount">'+n+'</span>':''),
-     'app '+(n?'shown ':'')+(current===k?'chosen':''),apps()[k][0]+(n?' · '+n:''),
+   const hot=!privacy()&&k==='editor'&&itemById('build')?.progress<100
+   const progressBar=hot?'<i class="appProgress" style="--pct:'+itemById('build').progress+'%"></i>':''
+   const attention=!privacy()&&k==='pulse'&&itemById('ask')&&!itemById('ask').answer?'<i class="askDot"></i>':''
+   return cmd('app:'+k,pad(k,23)+progressBar+attention+(n>1?'<span class="appCount">'+n+'</span>':''),
+     'app '+(n?'shown ':'')+(current===k?'chosen':''),apps()[k][0]+(n?' · '+n:'')+(hot?' · '+itemById('build').progress+'%':'')+(attention?' · '+L('Question','Вопрос'):''),
      'data-app="'+k+'" draggable="true" aria-haspopup="dialog"')
  }).join('')+(overflow?ib('pop:more','more',L('More windows','Ещё окна')):'')+'</div>':''
  const wsl=show('wsl')&&!tiny?'<div class="island">'+cmd('pop:guests',I('terminal',17)+(!small?'<b>WSL</b>':'')+dot()+'<strong>'+nowRunning()+'</strong>','guestStat','WSL')+'</div>':''

@@ -556,3 +556,26 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
  .screen-home .section{min-height:29px;margin-bottom:3px}
  .screen-home .devices button{height:40px}
 }
+
+.appProgress{position:absolute;height:2px;bottom:2px;left:8px;right:8px;border-radius:4px;background:linear-gradient(to right,var(--green) var(--pct),var(--strong) var(--pct))}
+.app:has(.appProgress):after{display:none}
+.askDot{position:absolute;right:4px;top:3px;width:7px;height:7px;border-radius:10px;background:var(--amber);box-shadow:0 0 0 1px var(--base)}
+.winItem .h{gap:4px}
+.winItem .ib{width:22px;height:25px;flex-shrink:0}
+.winItem .winMeta{min-height:0;flex-wrap:wrap}
+.winItem small{font-size:11px}
+.winItem .between{gap:3px}
+.winItem .thumb.substitute{display:grid;place-items:center}
+.winItem .thumb.substitute .pad{position:static}
+.winItem .link{gap:4px;padding-inline:3px}
+.winItem .between .btn{font-size:11.5px}
+.filters{gap:3px}
+.filters>.ib{width:26px}
+.filters #processCount{padding-inline:3px;white-space:nowrap}
+.screen-resources .procInfo .notice{margin:8px 0}
+@media(max-width:525px){.winGrid{grid-template-columns:1fr}}
+
+.guestGrid>span{width:100%;max-width:100%}
+.guestGrid>span>.cut{flex:1}
+.pageHead h1{overflow-wrap:anywhere}
+#floater h3,.boardWrap h2{overflow-wrap:anywhere}

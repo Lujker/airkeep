@@ -68,10 +68,8 @@ function moreWindows(group=''){
  const values=S.windows.filter(x=>!group||x.app===group)
  if(!group)return popHeading(L('All windows','Все окна'))+values.map(x=>row('win:'+x.id,pad(x.app),privacy()?masked():x.title,appNames(x.app),x.id===S.active?dot():I('right',14))).join('')
  return popHeading(appNames(group),btn('pinApp:'+group,S.apps.includes(group)?L('Unpin','Открепить'):L('Pin','Закрепить'),'pin','link'))+
- '<div class="winGrid">'+values.map(x=>'<div class="winItem"><div class="h">'+pad(x.app,19)+'<b class="cut grow">'+esc(privacy()?masked():x.title)+'</b>'+
- ib('closeWin:'+x.id,'close',closeLabel(),'smallIb',14)+'</div>'+
- cmd('win:'+x.id,(privacy()?'':'<i></i><i></i><i></i><i></i><i></i><i></i>')+pad(x.app,39),'thumb',privacy()?masked():x.title)+
- btn('process:'+x.id,pageName('resources'),'resources','link')+'</div>').join('')+'</div>'+
+ '<div class="winGrid">'+values.map(windowCard).join('')+'</div>'+
+ btn('newWin:'+group,L('New window','Новое окно'),'plus','link')+
  (!values.length?row('launch:'+group,pad(group),openLabel(),appNames(group)):'')
 }
 function settingsTray(){
@@ -105,10 +103,12 @@ function contextMenu(){
  const entries=target==='app'||target==='launch'?[
   ['launch:'+k,'play',openLabel()],['windows:'+k,'stack',L('Show windows','Показать окна')],['pinApp:'+k,'pin',pin?L('Unpin','Открепить'):L('Pin','Закрепить')],
   ['moveApp:'+k+':-1','left',L('Move left','Сдвинуть влево')],['moveApp:'+k+':1','right',L('Move right','Сдвинуть вправо')],
-  ['processApp:'+k,'resources',pageName('resources')]]:
+  ['processApp:'+k,'resources',pageName('resources')],['newWin:'+k,'plus',L('New window','Новое окно')],
+  ['page:startup','startup',pageName('startup')],['page:feed','bell',activityTitle()],['page:board','board',pageName('board')]]:
  target==='proc'||target==='win'?[
    ['process:'+k,'about',L('Properties','Свойства')],['win:'+k,'desk',L('Switch to window','Перейти к окну')],
-   ['favorite:'+k,'pin',L('Toggle favorite','В избранное или обратно')],['closeWin:'+k,'close',L('Close window','Закрыть окно')],['endAsk:'+k,'stop',L('End process…','Завершить процесс…')]]:
+   ['topWin:'+k,'pin',L('On top','Поверх окон')],['moveWin:'+k,'desk',L('Move to other display','На другой экран')],
+   ['priorityWin:'+k,'sliders',L('Priority','Приоритет')],['favorite:'+k,'pin',L('Toggle favorite','В избранное или обратно')],['closeWin:'+k,'close',L('Close window','Закрыть окно')],['endAsk:'+k,'stop',L('End process…','Завершить процесс…')]]:
  target==='guest'&&g?[['guest:'+k,'wsl',g.name],['guestRun:'+k,g.on?'stop':'play',g.on?L('Stop','Остановить'):L('Start','Запустить')],['guestFiles:'+k,'folder',L('Files','Файлы')],['inspectGuest:'+k,'sliders',L('Manage','Управление')]]:
  target==='service'||target==='auto'?[['service:'+k,'services',pageName('services')],['toggleSvc:'+k,'play',L('Start or stop','Запустить или остановить')],['auto:'+k,'startup',pageName('startup')]]:
  target==='showEvent'||target==='focusEvent'||target==='event'?[
