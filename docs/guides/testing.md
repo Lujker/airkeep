@@ -52,6 +52,12 @@ For an optional local benchmark, `build\widget.exe --bench-guest <distribution>`
 
 Use [Build and test](build.md) to create the installer and portable ZIP. The hosted runner's install and uninstall test belongs on a disposable Windows machine. Keep it separate from a user's installed copy.
 
+### Windows message and output handling
+
+In a normal session after the QA build run `build\pipes.exe --measure` for transfer timings at 8 KiB, 256 KiB and 1 MiB. It starts only the disposable test program. The standard QA run checks cancellation, an unavailable guest, split Unicode, timeouts, byte limits and isolation of inherited handles. It does not register a WSL distribution.
+
+`build\widget.exe --frame-test` replays process snapshots to a hidden test WebView. It compares constructing the message on the UI thread and preparing it on the existing worker. Each BRIDGE line reports times in milliseconds for serialization on the worker, submission on the UI thread and a subsequent browser acknowledgement. Compare these costs separately. Moving work off the UI thread does not guarantee a shorter end-to-end delay.
+
 ### Rendering costs and retained state
 
 `node tests/dashboard-frames.js` runs five process-list workloads in a local browser on synthetic data. Optionally point `PULSE_FRAME_BASE` at a trusted source snapshot containing dashboard.html and studio.js. The harness then alternates old and new pages in each language over three rounds. See build/frames-measured.json for per-frame JavaScript and layout costs. `--profile --quick` instruments the rendering stages separately. Those measurements include the cost of the probes.

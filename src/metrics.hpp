@@ -8,6 +8,7 @@
 #include <psapi.h>
 #pragma comment(lib,"psapi.lib")
 #include <array>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <utility>
@@ -50,51 +51,73 @@ inline Output capture(const std::wstring& exe, std::wstring cmd, bool bounded, b
     Handle nullDevice(CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr));
     if (nullDevice.value == INVALID_HANDLE_VALUE) return {};
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
+    STARTUPINFOEXW launch{};
+    auto& si=launch.StartupInfo;
+    si.cb=sizeof(launch);
+    si.dwFlags=STARTF_USESTDHANDLES;
     si.hStdError=si.hStdInput=nullDevice.value;
     Handle signalRead,signalWrite;
     if(progress){
         if(!CreatePipe(&signalRead.value,&signalWrite.value,&sa,0)||!SetHandleInformation(signalWrite.value,HANDLE_FLAG_INHERIT,0))return {};
         si.hStdInput=signalRead.value;
     }
-    si.hStdOutput = writer.value;
+    si.hStdOutput=writer.value;
+    // Sampling, catalog and terminal commands may overlap. Only pass this
+    // command's standard streams. The default inheritance set is process-wide.
+    HANDLE streams[]={writer.value,nullDevice.value,signalRead.value};
+    SIZE_T size{};
+    InitializeProcThreadAttributeList(nullptr,1,0,&size);
+    if(!size)return {};
+    std::vector<unsigned char> attributes(size);
+    launch.lpAttributeList=reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
+    if(!InitializeProcThreadAttributeList(launch.lpAttributeList,1,0,&size))return {};
+    struct Cleanup {
+        LPPROC_THREAD_ATTRIBUTE_LIST list;
+        ~Cleanup(){DeleteProcThreadAttributeList(list);}
+    } cleanup{launch.lpAttributeList};
+    if(!UpdateProcThreadAttribute(launch.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+        streams,(progress?3:2)*sizeof(HANDLE),nullptr,nullptr))return {};
     PROCESS_INFORMATION process{};
     if(allowGuest && cmd.starts_with(L"wsl.exe -d ")){
         auto end=cmd.find(L' ',11);
         if(!allowGuest(cmd.substr(11,end-11)))return {};
     }
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                        nullptr, nullptr, &si, &process)) return {};
+    if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,
+        CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,nullptr,&si,&process))return {};
     Handle child(process.hProcess), thread(process.hThread);
     writer.reset();signalRead.reset();
     std::wstring output;
     std::string raw;
     auto stopAt = GetTickCount64() + timeout;
+    // Do not wait for an exit while the producer is waiting for us to
+    // drain its pipe. Keep the low idle polling rate for silent commands.
+    std::array<char,16384> buf;
+    const size_t limit=utf8?2097152u:65536u*sizeof(wchar_t);
     for (;;) {
         if(progress&&signalWrite.value&&progress->cancel.load()){
             DWORD sent{};WriteFile(signalWrite.value,"cancel\n",7,&sent,nullptr);
             signalWrite.reset();stopAt=GetTickCount64()+10000;
         }
-        bool done = WaitForSingleObject(child.value, 25) == WAIT_OBJECT_0;
-        DWORD bytes = 0;
-        if (PeekNamedPipe(reader.value, nullptr, 0, nullptr, &bytes, nullptr) && bytes) {
-            std::array<wchar_t,2048> buf{};
-            DWORD n = 0;
-            if (!ReadFile(reader.value, buf.data(), std::min(bytes, DWORD(sizeof(buf))), &n, nullptr)
-                || (!utf8 && n % 2) || output.size() > 65536 || raw.size()>2097152) return {};
-            if(utf8){
-                raw.append(reinterpret_cast<const char*>(buf.data()),n);
-                if(progress)while(raw.starts_with("~")){
-                    auto newline=raw.find('\n');if(newline==std::string::npos)break;
-                    std::lock_guard lock(progress->guard);
-                    progress->latest=raw.substr(1,newline-1);
-                    raw.erase(0,newline+1);
-                }
+        DWORD bytes{};
+        if(!PeekNamedPipe(reader.value,nullptr,0,nullptr,&bytes,nullptr)||!bytes){
+            auto wait=WaitForSingleObject(child.value,25);
+            if(wait==WAIT_FAILED)return {};
+            // The producer can finish and close the handle during the wait.
+            if(!PeekNamedPipe(reader.value,nullptr,0,nullptr,&bytes,nullptr))bytes=0;
+            if(wait==WAIT_OBJECT_0&&!bytes)break;
+        }
+        if(bytes){
+            DWORD n{};
+            if(!ReadFile(reader.value,buf.data(),std::min(bytes,DWORD(buf.size())),&n,nullptr)||
+               !n||raw.size()+n>limit)return {};
+            raw.append(buf.data(),n);
+            if(utf8&&progress)while(raw.starts_with("~")){
+                auto newline=raw.find('\n');if(newline==std::string::npos)break;
+                std::lock_guard lock(progress->guard);
+                progress->latest=raw.substr(1,newline-1);
+                raw.erase(0,newline+1);
             }
-            else output.append(buf.data(), n/2);
-        } else if (done) break;
+        }
         if ((bounded||(progress&&!signalWrite.value)) && GetTickCount64() > stopAt) {
             // Stop waiting for the client. A submitted systemd job can still complete.
             TerminateProcess(child.value, 1);
@@ -103,7 +126,11 @@ inline Output capture(const std::wstring& exe, std::wstring cmd, bool bounded, b
     }
     DWORD code{};
     if (!GetExitCodeProcess(child.value, &code) || code) return {};
-    if(utf8 && !raw.empty()) {
+    if(!utf8){
+        if(raw.size()%sizeof(wchar_t))return {};
+        output.resize(raw.size()/sizeof(wchar_t));
+        if(!raw.empty())std::memcpy(output.data(),raw.data(),raw.size());
+    }else if(!raw.empty()) {
         auto n=MultiByteToWideChar(CP_UTF8,0,raw.data(),int(raw.size()),nullptr,0);
         if(n<=0) return {};
         output.resize(n);

@@ -16,11 +16,11 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         assert(size&&data);
         return std::string(static_cast<const char*>(data),size);
     };
-    for(int id=101;id<=113;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    for(int id=101;id<=114;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
     // NavigateToString also needs room for the base64 data URI. Reserve
     // headroom and fail in CI before hitting the runtime limit.
     size_t entryBytes=512;
-    for(int id:{101,108,111,112})entryBytes+=resource(module,id).size();
+    for(int id:{101,108,111,112,114})entryBytes+=resource(module,id).size();
     std::cout<<"Dashboard entry budget "<<entryBytes<<" / 1450000 bytes"<<std::endl;
     assert(entryBytes<=1450000);
     FreeLibrary(module);
@@ -117,6 +117,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
 #include "pace.cpp"
     }
     assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
+#include "frames.cpp"
     surface.loadTerminal();
     assert(pump([&]{return !surface.loadingTerminal;}));
     assert(surface.loadedTerminal&&evaluate(LR"(typeof Terminal==='function'&&typeof FitAddon.FitAddon==='function')")==true);
@@ -242,7 +243,8 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     std::cout<<"Dashboard recovery, responsive probe, no stale replay, bounded retries and manual retry passed."<<std::endl;
     // Hidden test parent. Stale generations must not install a dictionary.
     surface.invalidateFrames();
-    surface.deliver(J{{"generation",0},{"iconKeys",J::array({4})}});
+    assert(!surface.deliver(desk::DashboardFrame::encode(J{{"iconKeys",J::array({4})}},1,0)));
+    assert(!surface.deliver(desk::DashboardFrame::encode(J::object(),(surface.view==0?1:0),surface.frameGeneration)));
     assert(surface.knownIcons.empty());
     surface.controller->Close();surface.web.Reset();surface.controller.Reset();
     DestroyWindow(surface.window);surface.window=nullptr;

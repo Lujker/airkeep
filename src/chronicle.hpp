@@ -136,13 +136,8 @@ void observeServices(const string& host,const J& list){
     }
     previous.swap(newStates);
 }
-void observeProcesses(const J& list,long long now){
-    if(!book.enabled||!list.is_array())return;
-    std::set<string> next;
-    for(auto& row:list){
-        auto id=row.value("id","");
-        if(!id.empty()&&!id.ends_with("-0"))next.insert(std::move(id));
-    }
+void observeProcesses(DashboardFrame::Ids&& next,long long now){
+    if(!book.enabled)return;
     if(processAt&&now>=processAt&&now-processAt<=20000&&!next.empty()&&!applications.empty()){
         int starts=0,stops=0;
         for(auto& id:next)if(!applications.contains(id))++starts;

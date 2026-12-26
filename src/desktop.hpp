@@ -3,6 +3,7 @@
 namespace desk {
 using namespace dashboard;
 using Microsoft::WRL::Callback;
+#include "dashboard_frame.hpp"
 struct Surface {
     HWND window{};
     ComPtr<ICoreWebView2Controller> controller;
@@ -24,13 +25,12 @@ struct Surface {
         postFrame(j);
     }
     void invalidateFrames(){++frameGeneration;++guestGeneration;knownIcons.clear();}
-    void deliver(J&& data){
-        if(data.value("generation",uint64_t{})!=frameGeneration)return;
-        data.erase("generation");
-        auto keys=data.value("iconKeys",Sampler::IconKeys{});
-        data.erase("iconKeys");
-        J packet;packet["metrics"]=std::move(data);
-        if(postFrame(packet))knownIcons=std::move(keys);else invalidateFrames();
+    bool deliver(DashboardFrame&& data){
+        if(data.generation!=frameGeneration||data.page!=view||data.message.empty())return false;
+        if(web&&ready&&SUCCEEDED(web->PostWebMessageAsJson(data.message.c_str()))){
+            knownIcons=std::move(data.icons);return true;
+        }
+        invalidateFrames();return false;
     }
     static constexpr int retryId=4108,probeTimer=408;
     HWND retryButton{};
@@ -141,7 +141,8 @@ J readGuest(const wstring& name,GuestQuery type,int tab,int guestPanel,bool info
     }
 }
 ULONGLONG nextMetrics{},nextLinux{},nextInfo{},nextRule{};
-std::future<J> snapshot,linuxScan,serviceScan;
+std::future<DashboardFrame> snapshot;
+std::future<J> linuxScan,serviceScan;
 uint64_t guestRequest{};
 void deliverGuests(J&& batch,uint64_t request){
     if(request!=primary.guestGeneration.load()||primary.freeze||!primary.visible())return;
@@ -807,9 +808,9 @@ void poll(){
             nextMetrics=now+seconds*1000;sync(true,forced);
             if(mainActive&&view<=1){
                 if(!sampler)sampler=std::make_shared<Sampler>();
-                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,id=primary.frameGeneration]{
+                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,id=primary.frameGeneration,record=chronicle::book.enabled]{
                     auto data=s->read(pageId==1,pageId==0?widgets:0,keys);
-                    data["view"]=pageId;data["generation"]=id;return data;
+                    return DashboardFrame::encode(std::move(data),pageId,id,record);
                 });
             }
         }

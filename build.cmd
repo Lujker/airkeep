@@ -38,6 +38,7 @@ cl %FLAGS% tests\live.cpp /Fo:build\live.obj /Fe:build\live.exe /link iphlpapi.l
 build\live.exe || exit /b 1
 exit /b 0
 :qa
+cl %FLAGS% tests\pipes.cpp /Fo:build\pipes.obj /Fe:build\pipes.exe /link iphlpapi.lib ntdll.lib || exit /b 1
 rem Dedicated test translation units supply foreground and sign-in fixtures.
 rem Never link those hooks into the monitor or package the fixture binaries.
 cl %FLAGS% tests\interactive.cpp /Fo:build\view-test.obj /Fe:build\view-test.exe /link /SUBSYSTEM:CONSOLE build\transport.obj user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib dwmapi.lib || exit /b 1

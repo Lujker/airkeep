@@ -33,9 +33,27 @@ void chronicleTests(){
     assert(book.rows.size()==2&&book.rows.front().state==Failed&&book.rows.back().state==Recovered);
     assert(book.payload().dump().find("secret")==std::string::npos);
     J input=J::array({{{"id","p90-1200"},{"path","Secret"}}});
-    observeProcesses(input,now);input[0]["id"]="p90-1202";observeProcesses(input,now+2000);
+    {
+        const J metricFrame={{"total",16},{"cpu",33},{"memory",7},{"gpu",2},{"rows",input}};
+        auto off=desk::DashboardFrame::encode(metricFrame);
+        assert(off.page==-1&&off.message.empty()&&!off.ids&&off.icons.empty()&&off.point.valid(graphs::now()));
+        auto noHistory=desk::DashboardFrame::encode(metricFrame,1,7,false);
+        assert(!noHistory.ids&&noHistory.generation==7);
+        auto failed=metricFrame;failed["processScanFailed"]=true;
+        assert(!desk::DashboardFrame::encode(std::move(failed),1,7,true).ids);
+        auto sampleRows=metricFrame;sampleRows.at("rows").push_back({{"id","p18-0"}});
+        auto packet=desk::DashboardFrame::encode(std::move(sampleRows),1,8,true);
+        assert(packet.ids&&*packet.ids==desk::DashboardFrame::Ids{"p90-1200"});
+        assert(packet.message.find(L"p18-0")!=std::wstring::npos);
+    }
+    auto track=[&](long long at){
+        auto packet=desk::DashboardFrame::encode(J{{"rows",input}},1,0,true);
+        assert(packet.ids&&packet.ids->size()==1);
+        observeProcesses(std::move(*packet.ids),at);
+    };
+    track(now);input[0]["id"]="p90-1202";track(now+2000);
     assert(book.rows.size()==4&&book.rows.back().state==Stopped);
-    input[0]["id"]="p90-1204";observeProcesses(input,now+700000);
+    input[0]["id"]="p90-1204";track(now+700000);
     assert(book.rows.size()==4&&book.payload().dump().find("Secret")==std::string::npos);
     configure(false);book.clear();book.dirty=false;
     emit(Service,Started,"new");assert(book.rows.empty()&&!book.dirty);

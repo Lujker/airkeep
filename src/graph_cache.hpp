@@ -162,22 +162,20 @@ void tick(ULONGLONG clock,bool visible){
     bool activeView=visible&&view<=1;
     if(visible&&boot!=prior&&!loading.valid())publish();
     if(done(snapshot)){
-        auto j=snapshot.get();
-        if(enabled&&!boot){
-            auto time=graphs::now();auto p=graphs::capture(j,time);
-            if(p.valid(time)&&local->rows[graphs::slot(time)].time/graphs::spacing!=time/graphs::spacing)save(p);
-        }
-        if(activeView&&ready&&j.value("view",-1)==view){
-            if(view==1&&j.contains("rows")&&j.value("generation",uint64_t{})==primary.frameGeneration)
-                chronicle::observeProcesses(j.at("rows"),graphs::now());
-            primary.deliver(std::move(j));
+        auto result=snapshot.get();
+        const auto& p=result.point;
+        if(enabled&&!boot&&p.valid(graphs::now())&&
+           local->rows[graphs::slot(p.time)].time/graphs::spacing!=p.time/graphs::spacing)save(p);
+        if(activeView&&ready&&result.page==view&&result.generation==primary.frameGeneration){
+            if(result.ids)chronicle::observeProcesses(std::move(*result.ids),p.time);
+            primary.deliver(std::move(result));
         }
     }
     if(!snapshot.valid()&&sampler&&(!activeView||view!=1))sampler->releaseDetails(clock);
     if(!activeView&&enabled&&!boot&&clock>=nextIdle&&!snapshot.valid()){
         if(!sampler)sampler=std::make_shared<Sampler>();
         nextIdle=clock+5000;
-        snapshot=std::async(std::launch::async,[s=sampler]{return s->read(false);});
+        snapshot=std::async(std::launch::async,[s=sampler]{return DashboardFrame::encode(s->read(false));});
     }
 }
 }

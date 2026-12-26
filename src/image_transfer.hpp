@@ -4,8 +4,8 @@ struct Scratch {
     fs::path dir;
     Scratch(){
         wchar_t temp[MAX_PATH]{};auto len=GetTempPathW(MAX_PATH,temp);require(len&&len<MAX_PATH);
-        GUID id{};require(SUCCEEDED(CoCreateGuid(&id)));wchar_t key[64]{};StringFromGUID2(id,key,64);
-        dir=fs::path(temp)/key;require(fs::create_directory(dir));
+        GUID id{};require(SUCCEEDED(CoCreateGuid(&id)));wchar_t leaf[64]{};StringFromGUID2(id,leaf,64);
+        dir=fs::path(temp)/leaf;require(fs::create_directory(dir));
     }
     Scratch(const Scratch&)=delete;
     ~Scratch(){
