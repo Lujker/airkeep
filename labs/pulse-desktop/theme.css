@@ -731,3 +731,10 @@ button.tProc.on{background:var(--fill);box-shadow:inset 3px 0 var(--accent);colo
  #floater .section:first-child{margin-bottom:3px}
  #floater.visits{padding-block:7px}
 }
+
+/* Keep the glass on the small, stationary islands. Filtering the whole
+   desktop again for every moving flyout is expensive on slower adapters. */
+.window.glass,#floater.glass{backdrop-filter:none}
+#floater.glass{background:var(--panel)}
+#floater.showing{animation-duration:110ms}
+@media(prefers-reduced-motion:reduce){#floater.showing{animation:none}}

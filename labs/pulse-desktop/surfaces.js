@@ -101,6 +101,7 @@ function helpPanel(){
  titleBar(L('Walkthroughs','Маршруты'))+routes.map(([a,k,t,d])=>row(a,glyph(k),t,d)).join('')+
  titleBar(L('Keyboard','Клавиатура'))+
  '<div class="cheats">'+[['F2',L('WSL failure','Сбой WSL')],['F3',L('Next build stage','Этап сборки')],['Ctrl K',L('Search','Поиск')],['Alt N',activityTitle()],['Alt 1–9',L('Pages','Разделы')],['Alt ←',backLabel()],['Esc',L('Dismiss or return to Windows','Закрыть или вернуться к Windows')],['Shift F10',L('Context menu','Контекстное меню')]].map(([k,t])=>'<div class="h"><kbd>'+k+'</kbd><span>'+t+'</span></div>').join('')+'</div><hr>'+
+ row('pop:recovery',I('shield'),fallbackTitle(),L('Crash, display loss, Windows shell','Сбой, потеря экрана, оболочка Windows'))+
  '<div class="actions">'+btn('reset',L('Start over','Начать заново'),'back')+btn('page:settings',L('Customize panel','Настроить панель'),'sliders','primary')+'</div>'
 }
 
@@ -170,14 +171,14 @@ function resolveAnchor(){
 }
 function fillPopup(reveal=false){
  const n=el('floater'),k=S.panel
- const panels={widgets:extraWidgets,launch:launchPanel,settings:quickPanel,guests:popGuests,visits:popupFeed,help:helpPanel,context:contextMenu,windows:()=>moreWindows(S.group),more:()=>moreWindows(),tray:settingsTray,profiles:profilePanel}
+ const panels={recovery:recoveryPanel,widgets:extraWidgets,launch:launchPanel,settings:quickPanel,guests:popGuests,visits:popupFeed,help:helpPanel,context:contextMenu,windows:()=>moreWindows(S.group),more:()=>moreWindows(),tray:settingsTray,profiles:profilePanel}
  const pos=reveal?0:n.scrollTop
  n.hidden=false
  el('desktop').classList.remove('autohide')
  n.className='glass '+k+(reveal?' showing':'')
  adjustBar(n)
  n.setAttribute('role',k==='context'?'group':'dialog')
- const titles={launch:starts(),settings:quickLabel(),guests:'WSL',visits:activityTitle(),help:'Pulse Desktop',context:L('Actions','Действия'),windows:appNames(S.group),more:L('Windows','Окна'),tray:L('Tray','Трей'),profiles:layoutLabel()}
+ const titles={recovery:fallbackTitle(),launch:starts(),settings:quickLabel(),guests:'WSL',visits:activityTitle(),help:'Pulse Desktop',context:L('Actions','Действия'),windows:appNames(S.group),more:L('Windows','Окна'),tray:L('Tray','Трей'),profiles:layoutLabel()}
  n.setAttribute('aria-label',titles[k]||'Pulse Desktop')
  n.innerHTML=(panels[k]||simplePopup)()
  n.scrollTop=pos

@@ -335,7 +335,8 @@ async function crossCheck(p){
  },cases)
  assert.deepEqual(preview,truth.map(r=>[r.episodes,r.eligible,r.gaps,r.longest]))
 }
-;(async()=>{
+module.exports={setup,verifyLayout}
+if(require.main===module)(async()=>{
  const b=await chromium.launch({channel:process.env.PULSE_BROWSER||'msedge'})
  try{
    for(const language of [1,0])await scenarioDraft(b,language)

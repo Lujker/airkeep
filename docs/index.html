@@ -7,8 +7,8 @@
   <meta name="description" content="See your WSL distributions, VM memory and Windows load in the taskbar. A native monitor for Windows 10 and 11.">
   <meta name="theme-color" content="#0b1626">
   <link rel="icon" href="pulse.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=123">
-  <script defer src="site.js?v=123"></script>
+  <link rel="stylesheet" href="site.css?v=139">
+  <script defer src="site.js?v=139"></script>
 </head>
 <body>
 <header class="wrap">
@@ -66,6 +66,35 @@
   <a hidden id="explorer" href="explorer.png"><img src="explorer.png" width="1150" height="940" loading="lazy" alt="Ubuntu file tree with an interactive shell below"></a>
   <a hidden id="profiles" href="profiles.png"><img src="profiles.png" width="1100" height="800" loading="lazy" alt="Gaming profile with a required WSL timer and optional startup entries"></a>
   <a id="performance" href="performance.png" hidden><img src="performance.png" width="1100" height="830" loading="lazy" alt="Five minutes of sample disk activity, reads and writes"></a>
+ </div>
+</section>
+<section class="wrap studies" id="testing" aria-labelledby="test-heading">
+ <div class="eyebrow" data-ru="В РАЗРАБОТКЕ">IN DEVELOPMENT</div>
+ <h2 id="test-heading" data-ru="Что мы проверяем">What we're testing</h2>
+ <p data-ru="Два эксперимента на демонстрационных данных. Ссылки для загрузки на этой странице ведут к стабильной версии 1.12.4.">Two experiments with sample data. The download links on this page still point to stable version 1.12.4.</p>
+ <div class="studies-grid">
+  <article>
+   <a class="still" id="diagnostics-shot" href="diagnostics-preview.png">
+    <img src="diagnostics-preview.png" width="1360" height="850" loading="lazy" alt="Memory growth and possible causes in the 1.13 preview" data-alt-ru="Рост расхода памяти и возможные причины в предварительной версии 1.13">
+   </a>
+   <div class="study-text">
+    <span class="study-tag" data-ru="1.13 · Предварительная версия">1.13 · Preview</span>
+    <h3 data-ru="Что замедлило компьютер?">What caused the slowdown?</h3>
+    <p data-ru="Найдите пик, проверьте расходы ПК, WSL и самого Pulse. Попробуйте временное изменение и сравните результат.">Locate a spike, then inspect Windows, WSL and Pulse itself. Try a temporary change and compare the results.</p>
+    <a class="guide-link" data-guide="preview" href="https://github.com/Lujker/wsl-pulse/blob/main/docs/guides/preview.md" data-ru="Знакомство с 1.13 ↗">Preview guide ↗</a>
+   </div>
+  </article>
+  <article>
+   <a class="still" id="desktop-shot" href="desktop-lab.png">
+    <img src="desktop-lab.png" width="1280" height="800" loading="lazy" alt="Answering a sample question from the floating Pulse Desktop panel" data-alt-ru="Ответ на тестовый вопрос из плавающей панели Pulse Desktop">
+   </a>
+   <div class="study-text">
+    <span class="study-tag" data-ru="Pulse Desktop · Макет">Pulse Desktop · Offline demo</span>
+    <h3 data-ru="Ответить прямо с панели">Reply from the taskbar</h3>
+    <p data-ru="Попробуйте три раскладки, проверьте вопрос агента и откройте историю события. Всё происходит в макете, Windows остаётся без изменений.">Explore three layouts, answer a sample agent question and inspect its history. The demo runs in the browser and leaves Windows unchanged.</p>
+    <a class="guide-link" data-guide="desktop-lab" href="https://github.com/Lujker/wsl-pulse/blob/main/docs/guides/desktop-lab.md" data-ru="Как открыть макет ↗">Try the offline demo ↗</a>
+   </div>
+  </article>
  </div>
 </section>
 <div class="light" id="install">

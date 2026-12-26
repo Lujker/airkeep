@@ -22,6 +22,8 @@ Windows 10/11 x64 · Microsoft Edge WebView2 Runtime · Английский и 
 
 ## Руководства
 
+- [Версия 1.13 и откат](docs/guides/preview.ru.md) · [Уведомления](docs/guides/windows-notifications.ru.md) · [MCP для агентов](docs/guides/agent-notifications.ru.md)
+- [Pulse Desktop · интерактивный макет](docs/guides/desktop-lab.ru.md)
 - [Установка и обновление](docs/guides/install.ru.md)
 - [WSL, файлы и терминал](docs/guides/wsl.ru.md)
 - [Виджеты, процессы и панель задач](docs/guides/monitor.ru.md)

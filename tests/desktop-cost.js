@@ -7,6 +7,8 @@ const fs=require('node:fs')
 const {execFileSync}=require('node:child_process')
 const root=path.join(__dirname,'..'),dir=path.join(root,'build/desktop-lab')
 execFileSync(process.execPath,[path.join(root,'tools/desktop-lab.js')])
+const soak=process.argv.includes('--soak'),long=soak||process.argv.includes('--long')
+const batches=soak?250:long?50:5,period=soak?25:5
 function quantile(a,p){return +a.slice().sort((x,y)=>x-y)[Math.ceil(a.length*p)-1].toFixed(3)}
 async function sample(b,layout,round){
  const p=await b.newPage({offline:true,viewport:{width:1440,height:900}})
@@ -36,7 +38,8 @@ async function sample(b,layout,round){
    return elapsed
   })
   result.times=[]
-  for(let batch=0;batch<6;batch++){
+  result.series=[]
+  for(let batch=0;batch<=batches;batch++){
    const tick=await p.evaluate(async count=>{
     S.group='editor'
     const times=[]
@@ -54,6 +57,12 @@ async function sample(b,layout,round){
    },openCount)
    if(batch===0)result.warm=await heap()
    else result.times.push(...tick)
+   if(long&&batch&&batch%period===0){
+    result.series.push(await heap())
+    const dom=await p.evaluate(()=>document.querySelectorAll('*').length)
+    if(!result.nodes)result.nodes=dom
+    else assert.equal(dom,result.nodes,'closed popups must not accumulate visible nodes')
+   }
   }
   result.after=await heap()
   result.idle=await p.evaluate(async()=>{
@@ -75,14 +84,14 @@ async function sample(b,layout,round){
  const out=[],summary={}
  const types=['Islands','Classic','Minimal']
  try{
-  for(let i=0;i<5;i++)for(let j=0;j<3;j++)out.push(await sample(b,types[(i+j)%3],i))
+  for(let i=0;i<(soak?1:long?2:5);i++)for(let j=0;j<3;j++)out.push(await sample(b,types[(i+j)%3],i))
   for(const name of types){
    const rows=out.filter(r=>r.layout===name)
    const median=k=>quantile(rows.map(r=>r[k]),.5)
    const times=rows.flatMap(r=>r.times)
    summary[name]={runs:rows.length,popups:times.length,domReadyMs:median('setup'),firstPopupMs:median('first'),p50Ms:quantile(times,.5),p95Ms:quantile(times,.95),warmKiB:median('warm'),afterKiB:median('after')}
   }
-  fs.writeFileSync(path.join(dir,'Desktop-benchmark.json'),JSON.stringify({environment:'Offline Edge, 1440 × 900. JavaScript and layout only. No shell process or native probes.',summary,out},null,2))
+  fs.writeFileSync(path.join(dir,soak?'Desktop-soak.json':long?'Desktop-long.json':'Desktop-benchmark.json'),JSON.stringify({environment:'Offline Edge, 1440 × 900. JavaScript and layout only. No shell process or native probes.',summary,out},null,2))
   console.table(summary)
  }finally{await b.close()}
 })().catch(err=>{console.error(err);process.exitCode=1})

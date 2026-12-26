@@ -1,3 +1,5 @@
+[WSL Pulse](../../README.md) / [1.13 preview](preview.md) / [Русский](agent-notifications.ru.md)
+
 # Agent notifications
 
 In **Settings → MCP → Notifications**, add a client and select its permissions. A local confirmation is required. Save the one-time key in that client's private environment as `WSL_PULSE_MAIL_KEY`. Launch the same executable with the arguments `--mcp`, `--inbox`. The app shows a ready-to-copy configuration without the key. Use a separate key per environment. Rotate a lost key and revoke unused profiles.

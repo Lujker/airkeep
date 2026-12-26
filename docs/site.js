@@ -7,12 +7,18 @@ function setLanguage(ru) {
   lang.textContent = ru ? 'EN' : 'RU';
   lang.setAttribute('aria-label', ru ? 'Switch to English' : 'Переключить на русский');
   for (const link of document.querySelectorAll('[data-guide]')) {
-    link.href = `https://github.com/Lujker/wsl-pulse/blob/main/docs/guides/${link.dataset.guide}${ru ? '.ru' : ''}.md`;
+    const dir = location.protocol === 'file:' ? 'guides/' : 'https://github.com/Lujker/wsl-pulse/blob/main/docs/guides/';
+    link.href = dir + link.dataset.guide + (ru ? '.ru.md' : '.md');
   }
-  for (const [id, file] of Object.entries({overview: 'overview', events: 'events', workflow: 'board', explorer: 'explorer'})) {
+  for (const [id, file] of Object.entries({overview: 'overview', events: 'events', workflow: 'board', explorer: 'explorer', 'diagnostics-shot':'diagnostics-preview', 'desktop-shot':'desktop-lab'})) {
     const link = document.getElementById(id);
     link.href = file + (ru ? '-ru.png' : '.png');
-    link.querySelector('img').src = link.href;
+    const img = link.querySelector('img');
+    img.src = link.href;
+    if (img.dataset.altRu) {
+      img.dataset.altEn ||= img.alt;
+      img.alt = ru ? img.dataset.altRu : img.dataset.altEn;
+    }
   }
   for (const item of translations) item.node.textContent = ru ? item.ru : item.en;
 }

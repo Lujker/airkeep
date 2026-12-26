@@ -314,11 +314,12 @@ function dispatch(act,source=null,ev=null){
   dismiss();clearTimeout(contextTimer);clearInterval(simulationTimer);clearInterval(installTimer);clearTimeout(toastId)
   el('toast').className='';S=blank();prepareRedraw();return drawUI(true)
  }
- if(k==='origin'){dismiss();S.original=!S.original;S.active='pulse'}
+ if(k==='origin'){dismiss();simulateFallback(S.original?'show':'manual')}
+ else if(k==='simFault')simulateFallback(v)
  else if(k==='theme')layoutChange().theme=nightly()?'light':'dark'
  else if(k==='tone')c.theme=['dark','light','auto'][a]
  else if(k==='wall')layoutChange().wall=(c.wall+1)%3
- else if(k==='layout'){layoutChange().layout=layouts[a];S.original=false}
+ else if(k==='layout'){layoutChange().layout=layouts[a]}
  else if(k==='quick'&&deviceKeys.includes(v))setDeviceValue(v,!cfg()[v])
  else if(k==='flip'||k==='quick')toggleForm(v)
  else if(k==='deviceMode'){S.deviceMode=a;S.deviceMessage=a===1?deviceMessage(a):''}
@@ -362,7 +363,7 @@ function dispatch(act,source=null,ev=null){
  else if(k==='widget')S.order=moved(S.order||homePieces,a,a+(+w))
  else if(k==='mimic')S.empty=!S.empty
  else if(k==='route'){
-  dismiss();S.original=false
+  dismiss()
   if(v==='agent'){S.pin='ask';S.floating='ask';if(itemById('ask'))return popup('visits',$('#middle button'));return page('agents')}
   if(v==='memory'){S.pin='ram';S.floating='ram';return popup('visits',$('#middle button'))}
   if(v==='search'){popup('launch',$('.startBtn'));S.query='@ Debian';el('query').value=S.query;el('hits').innerHTML=results();positionPopup();return}

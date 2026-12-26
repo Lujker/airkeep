@@ -51,3 +51,20 @@ For a paired UI benchmark, run `python tests/pace.py build/ref.exe build/widget.
 For an optional local benchmark, `build\widget.exe --bench-guest <distribution>` reads aggregate timings and payload sizes in five pairs. Use a disposable running guest with no manual hold. It never requests a start or release of a hold. The default suite uses synthetic Linux readings.
 
 Use [Build and test](build.md) to create the installer and portable ZIP. The hosted runner's install and uninstall test belongs on a disposable Windows machine. Keep it separate from a user's installed copy.
+
+## Desktop lab
+
+Run `node tools/desktop-lab.js` to build both [offline demos](desktop-lab.md). In a regular PowerShell terminal with the UI prerequisites, use `.\tools\qa-desktop.ps1 -Measure`. It includes the isolated MCP exchange with `build/widget.exe`. To test the page without a Windows build, add `-BrowserOnly`. Screenshots use fixtures only. The tests use no Windows shell replacement, AppBar, startup entry, elevated helper or real desktop automation.
+
+The matrix records **simulated** viewports and scale factors. An interactive check also exercises a live change of devicePixelRatio in Edge while entering a reply. Geometry, hot unplug, loss of a simulated shell, a deliberately delayed response and a disposable worker exit test the fallback model. They do not verify a real Explorer restart or an installed companion.
+
+For an extended offline run, use `node tests/desktop-cost.js --long` (two runs of 1,000 openings per layout) or `--soak` (one run of 5,000 per layout). Each records ten post-collection samples of JavaScript memory and backing storage, checks the closed DOM count and measures the time through layout. This timing excludes GPU presentation. The default `tools/qa.ps1` also runs `tests/site.js` to validate the local site at six widths in both languages.
+
+For separate Windows process measurements, open a Visual Studio x64 developer prompt at the repo root.
+
+```bat
+cl /nologo /std:c++20 /O2 /EHsc /DNOMINMAX tests\lab-meter.cpp /Fo:build\lab-meter.obj /Fe:build\lab-meter.exe
+node tests\desktop-pairs.js
+```
+
+The optional `--paired` argument compares five alternating launches each of the current demo and an earlier local copy of its self-contained Russian page saved as `build/bench145/baseline.html`. Use a trusted, locally generated baseline. The report in `build/desktop-lab/Edge-pairs.json` includes the startup interval, idle, repeated openings, search, a second independent browser page and return to one page. It covers the test Edge process group. It cannot establish the cost of a native taskbar companion. The meter omits unavailable GPU data and incomplete memory counts. CPU intervals with a changed process set are excluded. Compare runs on the same host under similar load.

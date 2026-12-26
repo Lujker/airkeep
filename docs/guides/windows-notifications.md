@@ -1,3 +1,5 @@
+[WSL Pulse](../../README.md) / [1.13 preview](preview.md) / [Русский](windows-notifications.ru.md)
+
 # Pulse inbox and Windows notifications
 
 The bell, Alt+N and the tray menu open the same local inbox. Open the sliders to choose the sources, delivery mode and quiet hours. A message can stay in the feed when its banner is muted. Workflow steps explicitly set to log only still go to the log. Pulse observes failures in existing samples and jobs. A service that fails and recovers between two observations can escape detection.

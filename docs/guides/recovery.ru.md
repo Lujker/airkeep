@@ -1,4 +1,4 @@
-[WSL Pulse](../../README.md) / [English](recovery.md)
+[WSL Pulse](../../README.ru.md) / [English](recovery.md)
 
 # Перенос и восстановление настроек
 

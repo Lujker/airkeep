@@ -2,7 +2,7 @@
 
 # Diagnostics and temporary settings
 
-Available in the 1.13.1 preview. Open **Optimizer → Diagnostics**. Each tile changes the graph and the breakdown below it. Pick 1, 5 or 15 minutes. Move the pointer across the chart or focus it and use the arrow keys, Home and End.
+Available in the 1.13 preview. Open **Optimizer → Diagnostics**. Each tile changes the graph and the breakdown below it. Pick 1, 5 or 15 minutes. Move the pointer across the chart or focus it and use the arrow keys, Home and End.
 
 | View | What to look for |
 | --- | --- |
@@ -32,6 +32,10 @@ A slower refresh reduces Overview and Resources updates. The base monitor, autom
 Open **Memory pressure rule**. Select a preset or edit the RAM threshold (50–99%), duration (10–600 seconds) and minimum time between alerts (60–3600 seconds). The preview counts sustained episodes and how many could alert after the cooldown. A new episode requires memory to fall five percentage points below the threshold or an interruption in measurements.
 
 The preview runs locally as you edit. Select **Save** and confirm to change the notification or temporary Eco policy. If the threshold is met at the start of the displayed window, earlier activity is unknown. A trial or snooze can suppress a real alert.
+
+## Linked plots and events
+
+Open History and move across the plots to compare times. Events reuse the existing samples of processes, distributions, services and operations. A marker indicates an observation and does not establish a cause. Events may be grouped, skipped between samples or unavailable with history off. Keep up to 300, 1,000 or 2,200 events for 1, 7 or 30 days respectively. These limits apply to the event list. The [inbox](windows-notifications.md) is a separate store.
 
 ## History and agents
 

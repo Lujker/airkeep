@@ -22,6 +22,8 @@ Already using Pulse? Open **About → WSL Pulse updates**. If you use the option
 
 ## Guides
 
+- [1.13 preview and rollback](docs/guides/preview.md) · [Notifications](docs/guides/windows-notifications.md) · [MCP for agents](docs/guides/agent-notifications.md)
+- [Pulse Desktop · offline design demo](docs/guides/desktop-lab.md)
 - [Install and update](docs/guides/install.md)
 - [WSL, files and terminal](docs/guides/wsl.md)
 - [Widgets, processes and taskbar](docs/guides/monitor.md)

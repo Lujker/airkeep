@@ -28,6 +28,10 @@
 !/tests/desktop-screens.js
 !/tests/desktop-geometry.js
 !/tests/desktop-access.js
+!/tests/desktop-pairs.js
+!/tests/desktop-lifetime.js
+!/tests/desktop-recovery.js
+!/tests/site.js
 !/tests/desktop-lab.js
 !/tests/desktop-cost.js
 !/labs/
@@ -41,6 +45,7 @@
 !/labs/pulse-desktop/window-model.js
 !/labs/pulse-desktop/lookup.js
 !/labs/pulse-desktop/display-plan.js
+!/labs/pulse-desktop/session.js
 !/labs/pulse-desktop/view.js
 !/labs/pulse-desktop/events.js
 !/labs/pulse-desktop/devices.js
@@ -55,6 +60,7 @@
 !/labs/pulse-desktop/context.js
 !/labs/pulse-desktop/builder.js
 !/labs/pulse-desktop/customize.js
+!/labs/pulse-desktop/recovery.js
 !/labs/pulse-desktop/choices.js
 !/tools/desktop-lab.js
 !/tests/letterbox.js
@@ -95,6 +101,11 @@
 !/tools/icon.ps1
 !/tools/package.ps1
 !/tools/qa.ps1
+!/tools/qa-desktop.ps1
+!/docs/desktop-lab.png
+!/docs/desktop-lab-ru.png
+!/docs/diagnostics-preview.png
+!/docs/diagnostics-preview-ru.png
 !/tests/installer.ps1
 !/packaging/
 !/packaging/pulse.iss
