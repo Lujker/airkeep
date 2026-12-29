@@ -74,7 +74,7 @@ Response call(const Endpoint& e,const std::wstring& method,const std::wstring& h
               const std::string& data,unsigned timeout,const std::function<bool()>& alive){
     Response res;
     if(!alive()||data.size()>16384||headers.size()>8192)return res;
-    Internet session{WinHttpOpen(L"WSL-Pulse/1",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,WINHTTP_FLAG_ASYNC)};
+    Internet session{WinHttpOpen(L"WSL-Airkeep/1",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,WINHTTP_FLAG_ASYNC)};
     const int wait=int(std::clamp(timeout,100u,6000u));
     if(!session.handle||!WinHttpSetTimeouts(session.handle,wait,wait,wait,wait))return res;
     Internet server{WinHttpConnect(session.handle,e.host.c_str(),e.port,0)};

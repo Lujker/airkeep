@@ -13,11 +13,16 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "WSL Pulse contributors"
-            VALUE "FileDescription", "Windows and WSL resource monitor"
+            VALUE "CompanyName", "Airkeep contributors"
             VALUE "FileVersion", PULSE_VERSION
+#ifdef AIRKEEP_SERVICE
+            VALUE "FileDescription", "Airkeep Service"
+            VALUE "OriginalFilename", "WslPulseService.exe"
+#else
+            VALUE "FileDescription", "Airkeep system monitor and automation"
             VALUE "OriginalFilename", "WslPulse.exe"
-            VALUE "ProductName", "WSL Pulse"
+#endif
+            VALUE "ProductName", "Airkeep"
             VALUE "ProductVersion", PULSE_VERSION
         END
     END
@@ -27,8 +32,10 @@ BEGIN
     END
 END
 
+#ifndef AIRKEEP_SERVICE
 101 RCDATA "src\\dashboard.html"
 111 RCDATA "src\\studio.js"
+115 RCDATA "build\\editor.bin"
 112 RCDATA "src\\inbox.js"
 113 RCDATA "src\\peek.html"
 114 RCDATA "src\\lookup.js"
@@ -41,3 +48,4 @@ END
 109 RCDATA "build\\xterm\\package\\LICENSE"
 110 RCDATA "build\\addon-fit\\package\\LICENSE"
 103 RCDATA "build\\WslPulseService.exe"
+#endif

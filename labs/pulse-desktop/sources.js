@@ -15,7 +15,7 @@ const statusOf=x=>S.serviceStatus?.[x[0]]||x[3]
 const serviceActive=x=>S.startup?.[x[0]]??['Enabled','Automatic','Delayed'].includes(preset(x))
 function serviceLock(x){
  if(!x)return L('No current service data','Нет актуальных данных службы')
- if(x[0]==='Pulse')return L('This protected monitor is managed in Permissions.','Защищённый монитор настраивается в разделе разрешений.')
+ if(x[0]==='Airkeep')return L('This protected monitor is managed in Permissions.','Защищённый монитор настраивается в разделе разрешений.')
  if(x[1]!=='Windows'&&!S.guests.some(g=>g.name===x[1]&&g.on))return L('Read-only. Distribution stopped.','Только чтение. Дистрибутив остановлен.')
  if(S.deviceMode===2)return deviceMessage(2)
  return ''
@@ -123,7 +123,7 @@ function servicePane(x,aut){
  btn((aut?'service:':'auto:')+k,aut?L('Source','Источник'):openLabel(),'right','link')+'</div>'+
  (S.serviceNotice?note(S.serviceNotice,'alert'):'')+
  (lock?note(lock,'shield'):kindBar(x)+(aut?'':'<div class="actions">'+btn('toggleSvc:'+k,state==='running'?L('Stop','Остановить'):L('Start','Запустить'),state==='running'?'stop':'play')+'</div>'))+
- '<hr>'+note(aut?L('Edits this source only. The Pulse queue stays unchanged.','Меняется только выбранный источник. Очередь Pulse не затрагивается.'):
+ '<hr>'+note(aut?L('Edits this source only. The Airkeep queue stays unchanged.','Меняется только выбранный источник. Очередь Airkeep не затрагивается.'):
  L('Right-click a service or press Shift+F10 to see its actions.','ПКМ по службе или Shift+F10 открывает меню действий.'))
 }
 function serviceArea(aut=false){

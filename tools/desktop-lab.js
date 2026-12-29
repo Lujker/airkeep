@@ -10,7 +10,7 @@ for(const module of ['theme.css','panel-plan.js','activity-model.js','model.js',
  source=source.replace(module.endsWith('.css')?'/* INCLUDE '+module+' */':'// INCLUDE '+module,()=>content)
 }
 for(const lang of ['en','ru']){
- const name='Pulse-Desktop'+(lang==='en'?'':'-RU')+'.html'
+ const name='Airkeep-Desktop'+(lang==='en'?'':'-RU')+'.html'
  const html=source.replace('lang="en" data-lang="en"','lang="'+lang+'" data-lang="'+lang+'"')
  if(html.includes('INCLUDE ')||/https?:\/\//i.test(html))throw new Error('Bundle should be local')
  fs.writeFileSync(path.join(out,name),html)

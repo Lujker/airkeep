@@ -18,7 +18,9 @@ inline bool registered() noexcept {
         PWSTR folder{};
         if(FAILED(SHGetKnownFolderPath(FOLDERID_Programs,0,nullptr,&folder)))return false;
         std::wstring path(folder);CoTaskMemFree(folder);
-        path+=L"\\WSL Pulse.lnk";
+        const auto old=path+L"\\WSL Pulse.lnk";
+        path+=L"\\Airkeep.lnk";
+        if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES&&GetLastError()==ERROR_FILE_NOT_FOUND)path=old;
         auto link=winrt::create_instance<IShellLinkW>(CLSID_ShellLink);
         auto file=link.as<IPersistFile>();
         wchar_t self[MAX_PATH]{},target[MAX_PATH]{};

@@ -22,7 +22,7 @@ async function sample(b,lang){
   return Math.round((h.usedSize+h.backingStorageSize)/1024)
  }
  try{
-  await p.goto(pathToFileURL(path.join(dir,'Pulse-Desktop'+(lang==='ru'?'-RU':'')+'.html')).href)
+  await p.goto(pathToFileURL(path.join(dir,'Airkeep-Desktop'+(lang==='ru'?'-RU':'')+'.html')).href)
   if(lang==='en')await p.evaluate(()=>{S.cfg.theme='light';drawUI()})
   const click=act=>p.locator('[data-act="'+act+'"]').first().click()
   const key=k=>p.keyboard.press(k)

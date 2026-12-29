@@ -129,7 +129,7 @@ J check(const J& args){
     Comparison compare;
     if(value.before.t){
         compare.begin(value.before);
-        for(auto& p:value.after)if(p.t>=value.before.t)compare.observe(p);
+        for(auto& p:value.after)if(p.t>=value.before.t)compare.observe(p,&local);
     }
     auto now=GetTickCount64();
     auto result=local.report(rule);

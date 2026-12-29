@@ -60,6 +60,7 @@
             ++sent;
             auto deadline=Clock::now();
             waitForLayout(sent);
+            if(i<2)assert(evaluate(L"window.measuredAsText")==prepared);
             if(i>=2)trace.at(prepared?"prepared":"inline").push_back({{"submit",submit},{"encode",encodeMs},{"ack",elapsed(deadline)}});
         }
         assert(evaluate(L"!!document.querySelector('[data-row]')&&qaErrors.length===0")==true);

@@ -20,7 +20,8 @@ set "ACTIONS=build\desktop-actions.obj build\interactive.obj build\transport.obj
 if /i "%~1"=="reference" goto reference
 cl %FLAGS% /Ibuild\upgrade\stable tests\upgrade.cpp /Fo:build\upgrade\stable.obj /Fe:build\upgrade\stable.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
 cl %FLAGS% /Ibuild\upgrade\first tests\upgrade.cpp /Fo:build\upgrade\first.obj /Fe:build\upgrade\first.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
-cl %FLAGS% /Isrc tests\upgrade.cpp /Fo:build\upgrade\next.obj /Fe:build\upgrade\next.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
+cl %FLAGS% /DAIR_RECENT /Ibuild\upgrade\preview tests\upgrade.cpp /Fo:build\upgrade\preview.obj /Fe:build\upgrade\preview.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
+cl %FLAGS% /DAIR_RECENT /DAIR_SETUP_COPY /Isrc tests\upgrade.cpp /Fo:build\upgrade\next.obj /Fe:build\upgrade\next.exe /link /SUBSYSTEM:CONSOLE %ACTIONS% %LIBS% || exit /b 1
 node tests\upgrade.js || exit /b 1
 exit /b 0
 :reference

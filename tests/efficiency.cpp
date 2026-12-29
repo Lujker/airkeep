@@ -6,6 +6,29 @@
 int efficiencyTests(){
     chronicleTests();inboxTests();findingTests();sceneTests();
     {
+        desk::CloseReview review;using Act=desk::CloseReview::Action;
+        assert(review.reply(0,0,"clean")==Act::Stay);
+        auto id=review.ask(200);
+        assert(review.reply(300,id,"discard")==Act::Stay);
+        assert(review.reply(301,id,"clean")==Act::Stay);
+        id=review.ask(500);
+        assert(review.reply(600,id,"review")==Act::Stay&&!review.timeOut(5000));
+        assert(review.reply(5500,id,"discard")==Act::Release);
+        assert(review.reply(5501,id,"discard")==Act::Stay);
+        id=review.ask(5700);
+        assert(review.reply(5800,id,"review")==Act::Stay);
+        auto next=review.ask(5900);
+        assert(review.reply(5950,id,"discard")==Act::Stay);
+        assert(review.reply(5970,next,"clean")==Act::Release);
+        id=review.ask(6100);
+        assert(review.reply(9100,id,"clean")==Act::Minimize);
+        id=review.ask(10000);review.reset();
+        assert(review.reply(10001,id,"clean")==Act::Stay);
+        id=review.ask(12000);
+        assert(!review.timeOut(14999)&&review.timeOut(15000));
+        assert(review.reply(15001,id,"clean")==Act::Stay);
+    }
+    {
         desk::IdleView v;
         assert(!v.ask(0,true)&&!v.ask(350000,true));
         v.allowed=true;
@@ -23,7 +46,15 @@ int efficiencyTests(){
         assert(!v.ask(490000,true)&&!v.ask(780000,false)&&!v.ask(790000,true));
         n=v.ask(1090000,true);assert(n&&v.accept(1090001,n,true,true));
         assert(!v.accept(1090002,n,true,true));
-        v.parked=true;assert(!v.ask(1890000,true));
+        v.configure(true,1);
+        assert(!v.ask(1100000,true)&&!v.ask(1159999,true));
+        const auto vote=v.ask(1160000,true);assert(vote);
+        v.configure(true,15);assert(!v.accept(1160001,vote,true,true));
+        assert(!v.ask(1160001,true)&&!v.ask(2060000,true));
+        assert(v.ask(2060001,true));
+        v.configure(false,1);assert(!v.ask(2065000,true));
+        v.configure(true,-1);assert(v.delay==300000);
+        v.parked=true;assert(!v.ask(3065000,true));
     }
     {
         desk::DashboardCadence policy;
@@ -32,6 +63,11 @@ int efficiencyTests(){
         assert(policy.period(10,30099)==2&&policy.period(10,30100)==5);
         assert(policy.passive(5000,30100)==10000&&policy.passive(0,30100)==0);
         policy.engage(30200);assert(policy.period(10,30200)==2);
+        policy.battery=true;
+        assert(policy.period(10,40199)==2&&policy.period(10,40200)==5);
+        assert(policy.passive(5000,40200)==10000);
+        policy.select(0,42000);assert(policy.period(1,92000)==1&&policy.passive(5000,92000)==5000);
+        policy.battery=false;
         policy.select(1,31000);assert(policy.period(1,31000)==5&&policy.period(1,65000)==10);
         assert(policy.passive(5000,31000)==10000&&policy.passive(5000,65000)==15000);
         policy.select(3,66000);assert(policy.period(5,120000)==1);

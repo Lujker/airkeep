@@ -156,7 +156,7 @@ void handle(const J& j){
     }
     auto prompt=tr(L"Open setup",L"Открыть мастер")+wstring(L"\n")+step.file+L"\n"+step.args;
     if(op=="updateDocker")prompt+=tr(L"\nThis may restart Docker Desktop and interrupt containers. Save your work first.",L"\nВозможно прерывание работы контейнеров и перезапуск Docker Desktop. Сначала сохраните работу.");
-    if(op=="platform")prompt+=tr(L"\nWindows may need a restart. Pulse will not reboot the PC.",L"\nМожет потребоваться перезагрузка Windows. Pulse не перезагрузит ПК.");
+    if(op=="platform")prompt+=tr(L"\nWindows may need a restart. Airkeep will not reboot the PC.",L"\nМожет потребоваться перезагрузка Windows. Airkeep не перезагрузит ПК.");
     if(op=="distribution")prompt+=tr(L"\nCreate the Linux user in the terminal. Close it when finished.",L"\nСоздайте пользователя Linux в терминале и закройте его по завершении.");
     if(!approve(prompt))return;
     SHELLEXECUTEINFOW start{sizeof(start)};

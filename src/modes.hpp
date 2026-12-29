@@ -79,6 +79,7 @@ bool valid(const J& cfg){
         return true;
     }catch(...){return false;}
 }
+#include "legacy_bindings.hpp"
 wstring rawState=stored(storage);
 J initialState(){
     if(!rawState.empty()){
@@ -170,15 +171,14 @@ J targets(){
     return choicesList;
 }
 void publish(){
-    if(view==4||view==8||view==9)send({{"modes",data},{"targets",targets()},{"unavailable",unavailable}});
+    if(view==3||view==4||view==8||view==9)send({{"modes",data},{"importedLimits",importedIds(data)},{"targets",targets()},{"unavailable",unavailable}});
 }
 diagnosis::Signal signal(){
     return {data.at("threshold"),data.at("duration"),data.value("cooldown",900)};
 }
-J leaders(bool cpu){
+J leaders(const std::vector<App>& list,bool cpu){
     J top=J::array();
-    for(auto& row:processes.ranked(true,cpu)){
-        if(row.name.empty()||!_wcsicmp(row.name.c_str(),L"vmmemWSL")||!_wcsicmp(row.name.c_str(),L"vmmem"))continue;
+    for(const auto& row:list){
         if(cpu?row.cpu<=0:!row.ram)continue;
         top.push_back({{"name",utf(row.name)},{"ram",row.ram/1048576},{"cpu",row.cpu<0?J(nullptr):J(std::round(row.cpu*10)/10)},{"count",row.count}});
         if(top.size()==4)break;
@@ -196,8 +196,9 @@ void status(){
         {"interval",interval},{"regular",regularRate(interval)},{"effective",refresh(interval)}};
     if(view==9&&primary.diagnosticScope!=3){
         if(!primary.diagnosticScope){
-            s["top"]=leaders(false);
-            s["cpuTop"]=leaders(true);
+            auto ranked=processes.leaders(4,true);
+            s["top"]=leaders(ranked[0],false);
+            s["cpuTop"]=leaders(ranked[1],true);
         }
         s["details"]=diagnosis::detailReport(now);
         s["analysis"]=diagnosis::trace.report(signal());
@@ -236,11 +237,11 @@ void change(int n,bool automatic=false,bool transient=false,bool inFlow=false){
     if(!automatic){muted=true;alarm=false;snooze=GetTickCount64()+1000ull*signal().cooldown;}
     blockedSince=0;
     if(!(finishingTrial&&automatic))diagnosis::measure(GetTickCount64());
-    recordEvent(L"Pulse",tr(L"Profile · ",L"Профиль · ")+title(active()));
+    recordEvent(L"Airkeep",tr(L"Profile · ",L"Профиль · ")+title(active()));
     publish();status();sync();
 }
 // Temporary cadence never goes into Desktop.v1. A temporary profile uses
-// the existing transient slot so closing Pulse also restores the saved choice.
+// the existing transient slot so closing Airkeep also restores the saved choice.
 bool canStartTrial(const J& j,bool inFlow=false){
     using diagnosis::trial;
     try{
@@ -270,12 +271,17 @@ wstring describeTrial(const J& j){
     return text+L"\n"+tr(L"Running tasks stay active. No preferences will be saved.",
         L"Запущенные задачи продолжат работу. Настройки не изменятся.");
 }
+J initialRefresh;
+J refreshValues(const J& saved){
+    return J::array({saved.value("pace",0),saved.value("interval",2)});
+}
 void startTrial(const J& j,bool confirmed=false,bool inFlow=false){
     using diagnosis::trial;
     require(canStartTrial(j,inFlow));
     if(!confirmed)require(approve(describeTrial(j)));
     int n=j.at("index");
     auto now=GetTickCount64();
+    if(n<0)initialRefresh=refreshValues(load(L"Desktop.v1",J::object()));
     require(trial.begin(now,j.at("minutes"),j.at("pace"),n));
     nextMetrics=nextLinux=0;
     if(n>=0){
@@ -283,7 +289,7 @@ void startTrial(const J& j,bool confirmed=false,bool inFlow=false){
         try{change(n,false,true,inFlow);}catch(...){trial.clear();throw;}
     }else{
         diagnosis::measure(now);
-        recordEvent(L"Pulse",tr(L"Temporary refresh · ",L"Временный интервал · ")+std::to_wstring(trial.seconds)+tr(L" s",L" с"));
+        recordEvent(L"Airkeep",tr(L"Temporary refresh · ",L"Временный интервал · ")+std::to_wstring(trial.seconds)+tr(L" s",L" с"));
         status();
     }
 }
@@ -299,7 +305,7 @@ void endTrial(bool automatic){
     }
     trial.clear();
     nextMetrics=nextLinux=0;
-    recordEvent(L"Pulse",automatic?tr(L"Temporary settings ended",L"Временные настройки сняты"):
+    recordEvent(L"Airkeep",automatic?tr(L"Temporary settings ended",L"Временные настройки сняты"):
         tr(L"Temporary settings canceled",L"Временные настройки отменены"));
     status();
 }
@@ -320,15 +326,16 @@ void handle(const J& j){
             change(pendingTrial.index);
         }else{
             int rate=pendingTrial.seconds;
-            require((rate==5||rate==10)&&selectedMode().at("refresh")==0&&approve(tr(L"Use this fixed refresh interval after restarting Pulse?",L"Сохранить этот фиксированный интервал после перезапуска Pulse?")));
+            require((rate==5||rate==10)&&selectedMode().at("refresh")==0&&approve(tr(L"Use this fixed refresh interval after restarting Airkeep?",L"Сохранить этот фиксированный интервал после перезапуска Airkeep?")));
             auto saved=load(L"Desktop.v1",J::object());
+            require(refreshValues(saved)==initialRefresh);
             saved["pace"]=0;saved["interval"]=rate;
             auto prefsText=dump(saved);require(prefsText.size()<24000);
             storeText(L"Desktop.v1",prefsText);require(stored(L"Desktop.v1")==prefsText);
             pendingTrial.clear();cadence.select(0,GetTickCount64());interval=rate;
             send({{"fixedPace",rate}});
         }
-        recordEvent(L"Pulse",tr(L"Trial setting kept",L"Настройка сохранена после проверки"));
+        recordEvent(L"Airkeep",tr(L"Trial setting kept",L"Настройка сохранена после проверки"));
         status();return;
     }
     if(op=="undoTrial"){
@@ -336,28 +343,37 @@ void handle(const J& j){
         endTrial(false);return;
     }
     require(j.at("rev")==data.at("rev")&&j.at("active")==active()&&!blocked());
-    if(op=="trial"){startTrial(j);return;}
-    if(op=="apply"){change(j.at("index"));return;}
-    if(op=="manual"){
-        require(temporary<0&&integer(j.at("minutes"),0,240));
-        holdManual(GetTickCount64(),j.at("minutes"));status();return;
+    if(op=="trial"){require(j.at("index")==-1);startTrial(j);return;}
+    if(op=="finishTemporary"){
+        require(temporary>=0&&!diagnosis::trial.active()&&returnTo>=0&&approve(tr(L"Restore previous startup settings?",L"Вернуть прежние параметры запуска?")));
+        change(returnTo,true);return;
     }
-    require(op=="save"&&temporary<0);
-    auto next=j.at("data");
-    require(valid(next));
-    for(auto field:{"active","previous"}){
-        int from=data.at(field),to=next.at(field);
-        if(next.at("profiles").size()==data.at("profiles").size())require(from==to);
-        else require(next.at("profiles").at(to).at("name")==profileAt(from).at("name"));
+    require(temporary<0);
+    if(op=="binding"){
+        require(!diagnosis::trial.active());
+        string field=j.at("field");int index=j.at("index");
+        bool resume=j.at("resume");
+        auto next=bindingChange(data,field,index,resume);
+        wstring label=field=="hotkeys"?tr(L"Keyboard shortcuts",L"Сочетания клавиш"):
+                       field=="autoEco"?tr(L"Previous memory rule",L"Ранее заданное правило памяти"):title(index);
+        if(field=="trigger")label+=L" · "+wide((resume?next:data).at("profiles").at(index).at("value"));
+        wstring text=resume?tr(L"Restore this setting?",L"Вернуть эту настройку?"):tr(L"Disable this setting?",L"Отключить эту настройку?");
+        if(!approve(text+L"\n"+label+L"\n"+tr(L"Running processes stay open. Missed launches will not be replayed.",L"Запущенные процессы продолжат работу. Пропущенные запуски не повторятся.")))return;
+        persist(next);
+        if(field=="hotkeys")registerModes();
+        recordEvent(L"Airkeep",resume?tr(L"Previous binding restored",L"Прежняя привязка восстановлена"):tr(L"Previous binding disabled",L"Прежняя привязка отключена"));
+        publish();status();sync();return;
     }
-    auto& profiles=next.at("profiles");
-    for(int i=0;i<6;++i)require(profiles.at(i).at("name")==defaults()["profiles"][i]["name"]);
-    require(approve(tr(L"Save profile preferences? Existing services and processes will stay running.",
-        L"Сохранить параметры профилей? Запущенные службы и приложения продолжат работать.")));
-    bool hot=next["hotkeys"]!=data["hotkeys"];
-    persist(next);if(hot||data["hotkeys"]==true)registerModes();
+    require(op=="save");
+    auto next=data;
+    for(auto field:{"warn","threshold","duration","cooldown"}){
+        if(j.at("data").contains(field))next[field]=j.at("data").at(field);
+    }
+    require(next==j.at("data")&&valid(next));
+    require(approve(tr(L"Save memory notification settings?",L"Сохранить параметры уведомлений об ОЗУ?")));
+    persist(next);
     alarm=false;muted=false;snooze=0;
-    recordEvent(L"Pulse",tr(L"Profiles saved",L"Профили сохранены"));
+    recordEvent(L"Airkeep",tr(L"Memory alert saved",L"Уведомление о памяти сохранено"));
     publish();status();sync();
 }
 using PressureWindow=diagnosis::PressureWindow;
@@ -399,7 +415,7 @@ void pollModes(ULONGLONG now){
     if(!high){alarm=false;muted=false;}
     if(active()==4)alarm=false;
     bool notify=high&&!latched&&data["warn"]==true&&!muted&&now>=snooze&&active()!=4;
-    if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;if(mail::allowBanner(chronicle::Pressure))balloon(tr(L"Memory pressure · Open Optimizer in Pulse",L"Мало памяти · Откройте оптимизатор Pulse"));}
+    if(notify&&!alarm){alarm=true;snooze=now+1000ull*policy.cooldown;if(mail::allowBanner(chronicle::Pressure))balloon(tr(L"Memory pressure · Open Optimizer in Airkeep",L"Мало памяти · Откройте оптимизатор Airkeep"));}
     diagnosis::share(now);
     if(primary.visible()&&!primary.freeze&&view==9&&primary.diagnosticScope!=3)status();
     if(manualUntil&&view==8&&primary.visible())status();
@@ -448,20 +464,11 @@ void registerModes(){
     }
 }
 void modeMenu(HMENU root){
-    auto list=CreatePopupMenu();
-    for(int i=0;i<int(modes::data["profiles"].size());++i){
-        auto name=modes::title(i);
-        for(size_t p=0;(p=name.find(L'&',p))!=wstring::npos;p+=2)name.insert(p,1,L'&');
-        if(modes::data["hotkeys"]==true&&i<10&&!modes::unavailable.contains(i))name+=L"\tCtrl+Alt+"+to_wstring(i);
-        AppendMenuW(list,MF_STRING|(i==modes::active()?MF_CHECKED:0),5000+i,name.c_str());
-    }
-    AppendMenuW(list,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(list,MF_STRING,5030,tr(L"Edit profiles",L"Настроить профили"));
-    AppendMenuW(list,MF_STRING,5031,tr(L"Optimizer",L"Оптимизация"));
-    AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(list),tr(L"Profiles",L"Профили"));
+    AppendMenuW(root,MF_STRING,5031,tr(L"Optimizer",L"Оптимизация"));
 }
 void chooseMode(int i){
     if(i==30||i==31){show(i==30?8:9);return;}
+    if(modes::data["hotkeys"]!=true||i<0||i>9)return;
     try{modes::change(i);balloon(modes::title(i));}
     catch(...){balloon(tr(L"Profile unavailable. Check active jobs.",L"Профиль недоступен. Проверьте активные задачи."));}
 }

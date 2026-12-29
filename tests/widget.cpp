@@ -192,6 +192,24 @@ void modeTests(){
     auto saved=env::data;
     auto cfg=env::defaults();assert(env::valid(cfg));
     assert(env::matchingApps(cfg["profiles"]).empty());
+    assert(env::importedIds(cfg).empty());
+    auto legacy=cfg;
+    legacy["profiles"][1]["trigger"]="clock";legacy["profiles"][1]["value"]="16:42";
+    legacy["profiles"][2]["trigger"]="app";legacy["profiles"][2]["value"]="client.exe";
+    legacy["hotkeys"]=true;legacy["autoEco"]=true;legacy["active"]=1;
+    auto off=legacy;
+    for(int j:{1,2})off=env::bindingChange(off,"trigger",j,false);
+    for(auto field:{"hotkeys","autoEco"})off=env::bindingChange(off,field,0,false);
+    off=env::bindingChange(off,"active",1,false);
+    assert(off["active"]==0&&off["profiles"][1]["trigger"]==""&&off["profiles"][2]["value"]=="");
+    assert(env::importedIds(off)==J::array({1,2,4}));
+    off=J::parse(off.dump());
+    for(int j:{1,2})off=env::bindingChange(off,"trigger",j,true);
+    for(auto field:{"hotkeys","autoEco"})off=env::bindingChange(off,field,0,true);
+    assert(env::bindingChange(off,"active",1,true)==legacy);
+    bool rejected=false;
+    try{env::bindingChange(cfg,"hotkeys",0,true);}catch(...){rejected=true;}
+    assert(rejected);
     auto triggers=cfg.at("profiles");triggers[1]["trigger"]="app";triggers[1]["value"]="widget.exe";
     triggers[2]["trigger"]="app";triggers[2]["value"]="wIdGeT.Exe";
     assert(env::matchingApps(triggers).size()==2);
@@ -297,6 +315,35 @@ void centerTests(){
         assert(command("removeVolume","data").empty()&&command("removeVolume","data","other").empty());
         assert(command("removeNetwork","bridge").empty()&&command("removeImage","--all").empty());
         for(auto id:{"--help","file name",";","../data","bad&cmd"})assert(command("removeVolume",id,id).empty());
+        {
+            using namespace workspace::usage;
+            using dashboard::J;
+            auto id=std::wstring(64,L'a');
+            auto data=workspace::usage::report(std::vector<wstring>{L"Images|2|1|836MB|100MB",L"bad metadata"},
+                std::vector<wstring>{L"I|sha256:"+id+L"|610MB|90MB|1",L"V|one|2|4096B",
+                    L"B|someid|regular|72MB|3|true",L"unexpected"});
+            assert(data.at("groups").size()==1&&data.at("layers").at(0).at("shared")=="610MB");
+            assert(data.at("data").size()==1&&data.at("build").size()==1&&data.at("incomplete")==true);
+            bool used=true,protectedNetwork=true;int version=1;
+            auto query=[&](const wstring& arg)->pulse::Output{
+                assert(arg.find(L" rm ")==wstring::npos&&arg.find(L"prune")==wstring::npos);
+                if(arg.starts_with(L"container ls --all"))return used?std::vector<wstring>{id}:std::vector<wstring>{};
+                if(arg.starts_with(L"volume inspect"))return std::vector<wstring>{L"data|local|local|2025-01-0"+std::to_wstring(version)};
+                if(arg.starts_with(L"network inspect"))return std::vector<wstring>{protectedNetwork?L"bridge|local|0":L"custom|local|0"};
+                return {};
+            };
+            J volume={{"action","removeVolume"},{"resource","data"},{"confirm","data"}};
+            J repo={{"action","removeImage"},{"resource","sha256:"+hash}};
+            J network={{"action","removeNetwork"},{"resource",hash}};
+            for(auto& subject:{volume,repo,network})assert(check(subject,query).at("reason")=="used");
+            used=false;
+            assert(check(network,query).at("reason")=="protected");protectedNetwork=false;
+            assert(check(network,query).at("allowed")==true&&check(repo,query).at("allowed")==true);
+            auto proof=check(volume,query).at("proof");version=2;
+            assert(check(volume,query).at("proof")!=proof);
+            auto lost=[](const wstring&)->pulse::Output{return {};};
+            assert(check(volume,lost).at("allowed")==false);
+        }
         assert(command("cleanVolumes").empty()&&command("cleanImages")==L"image prune --force");
         assert(command("cleanNetworks")==L"network prune --force"&&command("cleanCache")==L"builder prune --force");
         assert(step("docker",true).file.empty()&&step("openDocker",true).file==t.docker);
@@ -412,7 +459,80 @@ void adminRoundTrip(){
 #include "catalog.cpp"
 #include "recovery-drill.cpp"
 #include "rescue.cpp"
-int isolatedMigration(bool pipe=false){
+void linkUpgradeTests(HKEY isolated){
+    using namespace pulse;
+    namespace fs=std::filesystem;
+    Apartment apartment;
+    assert(SUCCEEDED(apartment.status));
+    const auto temp=fs::absolute(fs::path("build")/(L"links-"+dashboard::wide(desk::connections::newId())));
+    assert(fs::create_directory(temp));
+    auto now=temp/L"Airkeep.lnk",old=temp/L"WSL Pulse.lnk";
+    auto program=fs::absolute(fs::path("build")/"widget.exe").wstring();
+    auto load=[&](){return LoginLink(temp.wstring(),program);};
+    HKEY approvals{};
+    assert(!RegCreateKeyExW(isolated,desk::flow::approvalPath(true).c_str(),0,nullptr,
+        REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&approvals,nullptr));
+    auto status=[&](const fs::path& path,BYTE value){
+        std::array<BYTE,12> data{};data[0]=value;
+        assert(!RegSetValueExW(approvals,path.filename().c_str(),0,REG_BINARY,data.data(),DWORD(data.size())));
+    };
+    auto reason=[&](){return desk::flow::loginIssue(load(),isolated);};
+    auto fresh=load();assert(fresh.state==LinkState::Absent&&reason().empty()&&fresh.toggle());
+    assert(fs::exists(now)&&!fs::exists(old)&&load().state==LinkState::Owned);
+    assert(reason().empty());
+    status(now,3);assert(reason()=="disabled");
+    status(now,7);assert(reason()=="disabled");
+    status(now,9);assert(reason()=="unknown");
+    status(now,2);assert(reason().empty());
+    fs::rename(now,old);
+    status(old,3);assert(reason()=="disabled"); // approval follows the existing name
+    status(old,6);assert(reason().empty());
+    RegCloseKey(approvals);
+    auto installed=load();assert(installed.path==old&&installed.state==LinkState::Owned);
+    LoginLink foreign(temp.wstring(),program+L".other");
+    assert(foreign.state==LinkState::Conflict&&!foreign.toggle()&&fs::exists(old));
+    fs::copy_file(old,now);assert(reason()=="conflict");
+    assert(!installed.toggle()&&load().state==LinkState::Conflict&&fs::exists(now)&&fs::exists(old));
+    assert(fs::remove(now)&&installed.toggle()&&!fs::exists(old));
+    assert(installed.toggle()&&fs::exists(old)&&!fs::exists(now)); // same-attempt rollback
+    assert(installed.toggle()&&load().state==LinkState::Absent);
+    auto clean=load();
+    assert(installed.toggle()&&!clean.toggle()&&!fs::exists(now)); // a concurrent legacy entry wins
+    assert(installed.toggle()&&fs::is_empty(temp)&&fs::remove(temp));
+}
+// Deliberately distinctive values. None may surface on the stdio connection.
+void seedInteractions(bool keyed=false){
+    using dashboard::J;
+    namespace net=desk::connections;
+    auto id=[](int n){return std::format("c{:032x}",n);};
+    J webFixture={{"kind","browser"},{"label","Private page"},{"enabled",true},{"agent",true},{"alias","orders"},
+            {"url","https://private.invalid/vault"},{"write",true},{"controls",J::array({
+            J{{"id",id(11)},{"op","fill"},{"tag","filter"},{"selector","#customer"},{"input","private input"},{"label","Private search"}},
+            J{{"id",id(12)},{"op","rows"},{"tag","count"},{"selector","#orders"},{"label","Private table"}},
+            J{{"id",id(13)},{"op","assist"},{"label","Manual"}},
+            J{{"id",id(14)},{"op","file"},{"selector","#file"},{"label","File"}},
+            J{{"id",id(15)},{"op","snapshot"},{"label","Screenshot"}},
+            J{{"id",id(16)},{"op","click"},{"selector","#submit"},{"label","Send charge"},{"agentHidden",true}},
+            J{{"id",id(17)},{"op","select"},{"selector","#option"},{"input","private selection"},{"label","Private box"}}
+        })}};
+    J win={{"kind","desktop"},{"label","Private window"},{"enabled",true},{"agent",true},{"alias","office"},
+           {"path","C:\\Private\\InternalEditor.exe"},{"windowClass","PrivateFrame"},{"write",false},{"controls",J::array({
+            J{{"id",id(21)},{"op","checked"},{"tag","active"},{"selector","PrivateToggle"},{"type",50002},{"label","Private checkbox"}},
+            J{{"id",id(22)},{"op","wait"},{"selector","PrivateStatus"},{"type",50020},{"label","Private waiting"}}
+        })}};
+    J sheet={{id(1),webFixture},{id(2),win}};
+    webFixture["alias"]="not_shared";webFixture["agent"]=false;sheet[id(3)]=webFixture;
+    webFixture["alias"]="not_enabled";webFixture["enabled"]=false;webFixture["agent"]=true;sheet[id(4)]=webFixture;
+    for(int n=5;n<13;++n){
+        win["alias"]="tool_"+std::to_string(n);win["controls"][0]["id"]=id(n*10+1);win["controls"][1]["id"]=id(n*10+2);
+        sheet[id(n)]=win;
+    }
+    for(auto& c:sheet)assert(net::validRecord(c));
+    assert(desk::vault::put(net::dbKey,sheet));
+    assert(net::catalog(true).size()==(keyed?0u:10u));
+}
+#include "action_clients.cpp"
+int isolatedMigration(bool pipe=false,bool watchTemplate=false,bool interactionFixture=false,bool personalFixture=false){
     // Override HKCU only inside this process. No real Run entry or startup link is changed.
     HKEY testRoot{};
     // Process IDs can be reused while a previous aborted test's volatile key
@@ -422,6 +542,7 @@ int isolatedMigration(bool pipe=false){
     DWORD created{};
     assert(!RegCreateKeyExW(HKEY_CURRENT_USER,branch.c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&testRoot,&created));
     assert(created==REG_CREATED_NEW_KEY);
+    if(!pipe)linkUpgradeTests(testRoot);
     assert(!RegOverridePredefKey(HKEY_CURRENT_USER,testRoot));
     HKEY prefsKey{};
     assert(!RegCreateKeyExW(testRoot,pulse::key,0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&prefsKey,nullptr));
@@ -457,7 +578,32 @@ int isolatedMigration(bool pipe=false){
             auto empty=J::array();
             J request={{"layout",{{"v",6},{"nodes",empty},{"links",empty}}},{"token",0},{"base",empty},{"rules",empty},
                        {"old",empty},{"steps",empty},{"plans",empty}};
+            {
+                auto& buffer=desk::studio::working;
+                J keep={{"token",0},{"op","keep"},{"data",request.at("layout")}};
+                keep["data"]["sel"]=1;
+                J preview={{"op","offer"},{"token",0}};
+                assert(buffer.update(keep).is_null()&&buffer.ready());
+                assert(desk::studio::state().at("boardRecovery")==true);
+                assert(buffer.update(preview).at("data")==keep.at("data"));
+                assert(desk::studio::layout().empty()&&desk::rules.empty()&&desk::flow::steps.empty());
+                auto staleCopy=keep;staleCopy["token"]=1;
+                auto invalid=[&](J req){try{buffer.update(req);return false;}catch(...){return true;}};
+                assert(invalid(staleCopy));
+                auto proposal=keep;proposal["data"]["proposal"]="pending";
+                assert(invalid(proposal));
+                auto huge=keep;huge["data"]["pad"]=std::string(500000,'B');
+                assert(invalid(huge)&&buffer.update(preview).at("data")==keep.at("data"));
+                desk::rules.push_back(J::object());
+                assert(!buffer.ready()&&invalid(preview));
+                desk::rules.clear();
+                assert(buffer.update(keep).is_null());
+                buffer.update({{"op","forget"},{"token",0}});
+                assert(!buffer.ready()&&invalid(preview));
+                buffer.update(keep);
+            }
             desk::studio::apply(request);
+            assert(!desk::studio::working.ready());
             assert(desk::studio::layout().at("token")==1&&stored(dashboard::ruleKey).empty()&&stored(desk::flow::seqKey).empty());
             bool conflict=false;
             try{desk::studio::apply(request);}catch(const std::runtime_error&){conflict=true;}
@@ -466,6 +612,7 @@ int isolatedMigration(bool pipe=false){
             request["steps"]=J::array({desk::flow::migration("note","Hello","","")});
             desk::busy=true;
             try{desk::studio::apply(request);assert(false);}catch(const desk::Prompt& prompt){desk::accepted=prompt.text;}
+            assert(!desk::studio::working.ready());
             assert(desk::studio::layout().at("token")==1&&stored(desk::flow::seqKey).empty());
             desk::studio::apply(request);
             assert(desk::studio::layout().at("token")==2&&desk::flow::steps==request["steps"]);
@@ -994,7 +1141,19 @@ int isolatedMigration(bool pipe=false){
     }
     if(pipe){
         remember(desk::agent::accessKey,2);
-        int result=desk::diagnosis::fixturePublisher?readOptimizationFixture():desk::agent::run();
+        int result=0;
+        if(interactionFixture)seedInteractions();
+        if(personalFixture)result=actionClientTests();
+        else if(watchTemplate){
+            try{
+                std::string line;
+                if(!std::getline(std::cin,line)||line.size()>360)throw 1;
+                auto input=dashboard::J::parse(line);
+                input["revision"]=desk::agent::stamp();
+                input["requestId"]="airkeep-stage";
+                std::cout<<desk::agent::watchPreview(input,true).dump()<<std::endl;
+            }catch(...){result=3;}
+        }else result=desk::diagnosis::fixturePublisher?readOptimizationFixture():desk::agent::run();
         assert(!RegOverridePredefKey(HKEY_CURRENT_USER,nullptr));RegCloseKey(testRoot);
         assert(!RegDeleteTreeW(HKEY_CURRENT_USER,branch.c_str()));
         return result;
@@ -1009,10 +1168,24 @@ int isolatedMigration(bool pipe=false){
         J msg={{"jsonrpc","2.0"},{"method","notifications/initialized"}};
         assert(client.respond(msg).is_null());
         msg["id"]=2;msg["method"]="tools/list";assert(client.respond(msg)["result"]["tools"].size()==2);
-        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==10);
+        J listActions={{"id",3},{"jsonrpc","2.0"},{"method","tools/call"},{"params",{{"name","pulse_interaction_catalog"}}}};
+        assert(client.respond(listActions).at("result").at("isError")==true);
+        remember(api::accessKey,2);assert(client.respond(msg)["result"]["tools"].size()==12);
+        assert(client.respond(listActions).at("result").at("structuredContent").at("connections").empty());
         auto token=api::stamp();
         J args={{"name","Demo"},{"requestId","test-1"},{"revision",token},{"budgetMiB",512}};
         msg["method"]="tools/call";msg["params"]={{"name","pulse_propose_profile"},{"arguments",args}};
+        assert(client.respond(msg)["result"]["isError"]==true);
+        assert(stored(api::boxKey).empty());
+        args={{"requestId","test-1"},{"revision",token},{"time","10:30"},{"minimumGiB",12},{"language","ru"}};
+        msg["params"]={{"name","pulse_storage_watch"},{"arguments",args}};
+        assert(!client.respond(msg)["result"].contains("isError")&&stored(api::boxKey).empty());
+        auto watchExample=api::watchPreview(args,true);
+        assert(watchExample.at("draft").at("on")==false&&watchExample.at("draft").at("graph").size()==5);
+        assert(watchExample.at("low").at("trace")!=watchExample.at("enough").at("trace"));
+        assert(watchExample.at("low").at("executed")==false&&watchExample.at("enough").at("executed")==false);
+        assert(!api::watchPreview(args).contains("draft"));
+        msg["params"]["arguments"]["queue"]=true;
         assert(!client.respond(msg)["result"].contains("isError"));
         assert(client.respond(msg)["result"]["isError"]==true);
         assert(stored(desk::modes::storage).empty());
@@ -1292,7 +1465,7 @@ void updateTests(){
     using dashboard::J;
     namespace app=desk::updates;
     J asset={{"name",app::fileName},{"size",1700000},{"state","uploaded"},
-        {"browser_download_url","https://github.com/Lujker/wsl-pulse/releases/download/v1.12.4/WSL-Pulse-Setup-x64.exe"},
+        {"browser_download_url","https://github.com/Lujker/wsl-pulse/releases/download/v1.12.4/Airkeep-Setup-x64.exe"},
         {"digest","sha256:"+std::string(64,'a')}};
     J r={{"draft",false},{"prerelease",false},{"tag_name","v1.12.4"},{"assets",J::array({asset})}};
     assert(app::inspectRelease(r,"1.9.9")["phase"]=="available");
@@ -1303,6 +1476,37 @@ void updateTests(){
     for(auto k:{"draft","prerelease"}){auto x=r;x[k]=true;assert(rejected(x));}
     for(auto k:{"browser_download_url","state","name","digest","size"}){auto x=r;x["assets"][0][k]="bad";assert(rejected(x));}
     auto x=r;x["assets"].push_back(asset);assert(rejected(x));
+    auto previous=asset;
+    previous["name"]=app::previousName;
+    previous["browser_download_url"]="https://github.com/Lujker/wsl-pulse/releases/download/v1.12.4/WSL-Pulse-Setup-x64.exe";
+    x["assets"]=previous;assert(rejected(x));
+    x["assets"]=J::array({previous});
+    assert(app::inspectRelease(x,"1.9.0").at("url")==previous.at("browser_download_url"));
+    for(bool reverse:{false,true}){
+        x["assets"]=reverse?J::array({previous,asset}):J::array({asset,previous});
+        assert(app::inspectRelease(x,"1.9.0").at("url")==asset.at("browser_download_url"));
+        auto bad=x;bad["assets"][0]["size"]=1;assert(rejected(bad));
+        bad=x;bad["assets"][1]["digest"]="sha256:"+std::string(64,'b');assert(rejected(bad));
+        bad=x;bad["assets"].push_back(previous);assert(rejected(bad));
+        bad=x;bad["assets"][1]["browser_download_url"]="https://example.invalid/Airkeep-Setup-x64.exe";assert(rejected(bad));
+    }
+    // Stable Airkeep must be offered by both update paths, including the
+    // last preview, even if a separate skill archive is on the feed.
+    {
+        auto release=r;
+        release["tag_name"]="v1.14.0";
+        auto packages=J::array({previous,asset});
+        for(auto& file:packages)file["browser_download_url"]=std::string("https://github.com/Lujker/wsl-pulse/releases/download/v1.14.0/")+file.at("name").get<std::string>();
+        packages.push_back({{"name","Airkeep-MCP-skill.zip"}});
+        release["assets"]=packages;
+        for(auto v:{"1.12.4","1.13.9-preview.2","1.14.0-preview.1","1.14.0-preview.11"}){
+            auto info=app::inspectRelease(release,v);
+            assert(info.at("phase")=="available"&&info.at("url")==packages[1].at("browser_download_url"));
+        }
+        assert(app::inspectRelease(release,"1.14.0").at("phase")=="current");
+        release["assets"].erase(1);
+        assert(app::inspectRelease(release,"1.12.4").at("url")==packages[0].at("browser_download_url"));
+    }
     auto path=std::filesystem::path("build")/"widget.exe";
     J expected={{"bytes",std::filesystem::file_size(path)},{"sha",dashboard::utf(desk::center::hashFile(path))}};
     assert(app::verified(path,expected));expected["sha"]=std::string(64,'0');assert(!app::verified(path,expected));
@@ -1451,14 +1655,29 @@ int stopTests(const wstring& distro){
     assert(!RegDeleteTreeW(HKEY_CURRENT_USER,branch.c_str()));
     std::cout<<"Stop controls passed"<<std::endl;return 0;
 }
+#ifdef AIR_COST
+#include <pdhmsg.h>
+extern "C" uint64_t rank_samples(const uint32_t* samples,uint64_t* result,uint32_t count);
+#endif
 #include "packaged.cpp"
 #include "flyout.cpp"
 #include "efficiency.cpp"
 #include "letterbox.cpp"
+#include "air-islands.cpp"
 int main(int argc,char** argv) {
+    if(argc==2&&std::string(argv[1])=="--test-bar-art")return testBarGallery();
+    if(argc==2&&std::string(argv[1])=="--test-bar")return testIslands();
+    if(argc==2&&std::string(argv[1])=="--test-bar-life")return barLifecycle();
     if(argc==5&&std::string(argv[1])=="--recovery-child")return recoveryChild(argv[2],argv[3],argv[4]);
+    if(argc==3&&std::string(argv[1])=="--test-study-hub")return mailFixture(argv[2],true,true);
+    if(argc==3&&std::string(argv[1])=="--test-study-client")return mailFixture(argv[2],false,true);
     if(argc==3&&std::string(argv[1])=="--test-mail-hub")return mailFixture(argv[2],true);
     if(argc==3&&std::string(argv[1])=="--test-mail-client")return mailFixture(argv[2],false);
+    if(argc==9&&std::string(argv[1])=="--air-priority-return"){
+        std::wstring options;
+        for(int i=2;i<argc;++i){if(i>2)options+=L" ";options+=std::wstring(argv[i],argv[i]+std::strlen(argv[i]));}
+        return airtrial::watch(options.c_str());
+    }
     if(argc==3&&std::string(argv[1])=="--test-optimization-reader"){
         desk::diagnosis::fixturePublisher=std::strtoul(argv[2],nullptr,10);
         return desk::diagnosis::fixturePublisher?isolatedMigration(true):1;
@@ -1466,8 +1685,25 @@ int main(int argc,char** argv) {
     if(argc==2&&std::string(argv[1])=="--test-optimization")return checkOptimizationCases();
     if(argc==2&&std::string(argv[1])=="--efficiency-test")return efficiencyTests();
     if(argc==3&&std::string(argv[1])=="--bench-guest")return guestReadingCheck(dashboard::wide(argv[2]));
+#ifdef AIR_COST
+    if(argc==4||argc==5){
+        const auto mode=std::string(argv[1]);
+        if(mode=="--interval-test"||mode=="--pace-test"){
+            bool normal=std::string_view(argv[3])=="--default-window";
+            bool native=std::string_view(argv[argc-1])=="--native-meter";
+            if(argc!=3+int(normal)+int(native))return 2;
+            return packagedDashboard(std::stoi(argv[2]),false,mode=="--interval-test",normal,native);
+        }
+    }
+    if(argc==3&&std::string(argv[1])=="--interval-test")return packagedDashboard(std::stoi(argv[2]),false,true);
+#endif
     if(argc==3&&std::string(argv[1])=="--pace-test")return packagedDashboard(std::stoi(argv[2]));
+#ifdef AIR_GUIDE_TEST
+    if(argc==2&&std::string(argv[1])=="--action-guide-test")return packagedDashboard(-7);
+#endif
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
+    if(argc==2&&std::string(argv[1])=="--air-soak-test")return packagedDashboard(-6);
+    if(argc==2&&std::string(argv[1])=="--air-cycle-test")return packagedDashboard(-5);
     if(argc==2&&std::string(argv[1])=="--idle-test")return packagedDashboard(-4);
     if(argc==2&&std::string(argv[1])=="--frame-test")return packagedDashboard(-3);
     if(argc==2&&std::string(argv[1])=="--recovery-test")return packagedDashboard(-2);
@@ -1527,11 +1763,11 @@ int main(int argc,char** argv) {
             return 0;
         }catch(...){return 4;}
     }
-    if(argc==2&&std::string(argv[1])=="--test-forecast"){
+    if(argc==2&&(std::string(argv[1])=="--test-forecast"||std::string(argv[1])=="--test-forecast-local")){
         std::string line;if(!std::getline(std::cin,line)||line.size()>48000)return 2;
         try{
             auto req=dashboard::J::parse(line);
-            std::cout<<desk::agent::Forecast{}.simulate(req.at("rule"),req.at("options")).dump()<<std::endl;
+            std::cout<<desk::agent::Forecast{}.simulate(req.at("rule"),req.at("options"),std::string(argv[1])=="--test-forecast-local").dump()<<std::endl;
             return 0;
         }catch(...){return 3;}
     }
@@ -1678,6 +1914,9 @@ int main(int argc,char** argv) {
     }
     centerTests();
     if(argc==2&&std::string(argv[1])=="--test-stdio")return isolatedMigration(true);
+    if(argc==2&&std::string(argv[1])=="--test-personal")return isolatedMigration(true,false,true,true);
+    if(argc==2&&std::string(argv[1])=="--test-actions")return isolatedMigration(true,false,true);
+    if(argc==2&&std::string(argv[1])=="--test-watch")return isolatedMigration(true,true);
     if(argc==2&&std::string(argv[1])=="--migration-test")return isolatedMigration();
     if(argc==2&&std::string(argv[1])=="--read-center")return readCenter();
     if(argc==2&&std::string(argv[1])=="--read-feeds"){

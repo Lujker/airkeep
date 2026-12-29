@@ -1,8 +1,9 @@
+#include "startup_change.hpp"
 // Compiled into both the ordinary client and the service. Only inspect registered
 // objects. Never resolve a shortcut, run a task or edit a command in the broker.
 inline bool guarded(const wstring& text){
     auto lower=text;CharLowerBuffW(lower.data(),DWORD(lower.size()));
-    for(auto marker:{L"wsl pulse",L"wslpulse",L"securityhealth",L"antivirus",L"defender",L"smart screen",L"smartscreen"})
+    for(auto marker:{L"wsl pulse",L"wslpulse",L"airkeep",L"securityhealth",L"antivirus",L"defender",L"smart screen",L"smartscreen"})
         if(lower.find(marker)!=wstring::npos)return true;
     return false;
 }

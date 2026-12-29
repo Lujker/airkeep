@@ -75,6 +75,6 @@ function quickPanel(){
  '<div class="toggles">'+controls.map(([k,i,d])=>quickTile(k,i,d)).join('')+'</div>'+
  volumeSlider('volume',c.sound?'volume':'mute',L('Volume','Громкость'))+
  volumeSlider('bright','sun',L('Brightness','Яркость'))+deviceIssue()+
- '<div class="actionGrid">'+[['page:settings','sliders',L('Panel','Панель')],['pop:profiles','point',L('Profile','Профиль')],['theme','sun',L('Theme','Тема')],['pop:tray','up',L('Tray','Трей')]].map(([a,k,t])=>cmd(a,I(k,19)+t)).join('')+'</div>'+
+ '<div class="actionGrid">'+[['page:settings','sliders',L('Panel','Панель')],['pop:profiles','point',L('Layout','Раскладка')],['theme','sun',L('Theme','Тема')],['pop:tray','up',L('Tray','Трей')]].map(([a,k,t])=>cmd(a,I(k,19)+t)).join('')+'</div>'+
  titleBar(L('Demo devices','Устройства в макете'))+split('deviceMode',deviceStates(),S.deviceMode||0)
 }

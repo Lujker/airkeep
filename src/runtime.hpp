@@ -164,7 +164,7 @@ inline bool profileHttp(DWORD port) {
     if(!port || port>65535) return false;
     auto close=[](HINTERNET h){if(h) WinHttpCloseHandle(h);};
     using Http=std::unique_ptr<void,decltype(close)>;
-    Http session(WinHttpOpen(L"WSL Pulse",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0),close);
+    Http session(WinHttpOpen(L"Airkeep",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0),close);
     if(!session || !WinHttpSetTimeouts(session.get(),1500,1500,1800,1800)) return false;
     Http connection(WinHttpConnect(session.get(),L"127.0.0.1",INTERNET_PORT(port),0),close);
     if(!connection) return false;

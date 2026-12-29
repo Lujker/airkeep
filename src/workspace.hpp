@@ -45,6 +45,7 @@ bool maintenance(const string& a){
     return a=="removeImage"||a=="removeVolume"||a=="removeNetwork"||
            a=="cleanImages"||a=="cleanNetworks"||a=="cleanCache";
 }
+#include "docker_usage.hpp"
 J docker(const J& request){
     auto cli=dockerClient();require(!cli.empty());
     auto call=[&](const wstring& args,DWORD ms=9000){
@@ -52,9 +53,25 @@ J docker(const J& request){
     };
     string action=request.value("action","");
     J result;
+    if(guestBlocked(L"docker-desktop"))return {{"error","held"}};
+    if(request.contains("checkVolume")){
+        const auto& id=request.at("checkVolume");
+        auto info=usage::check(J{{"action","removeVolume"},{"resource",id},{"confirm",id}},call);
+        return {{"checkedVolume",id},{"check",info}};
+    }
+    if(request.value("usage",false)&&action.empty()){
+        auto mainRows=call(usage::summary,20000);
+        auto verbose=mainRows?call(usage::details,20000):Output{};
+        result["usage"]=usage::report(mainRows,verbose);
+    }
     if(maintenance(action)){
         auto change=dockerChange(request);
-        // --force on prune only skips Docker's console prompt after Pulse has asked.
+        auto check=usage::check(request,call);
+        if(!check.at("allowed").get<bool>())return {{"operation",action},{"changed",false},{"blocked",check.at("reason")}};
+        if(action=="removeVolume"&&request.value("proof","")!=check.at("proof").get<string>())
+            return {{"operation",action},{"changed",false},{"blocked","changed"}};
+        if(guestBlocked(L"docker-desktop"))return {{"error","held"}};
+        // --force on prune only skips Docker's console prompt after Airkeep has asked.
         // Never interrupt a destructive operation or force-remove an individual object.
         auto reply=capture(cli,L"docker.exe --host npipe:////./pipe/dockerDesktopLinuxEngine "+change.args,false,true);
         result["changed"]=reply.has_value();
@@ -216,7 +233,7 @@ void tick(){
         bool partial=false;
         if(operationName=="cache"&&result.contains("items"))
             for(const auto& row:result["items"])if(row.value("failed",false))partial=true;
-        record(machine.empty()?L"Windows":machine,wide(operationName)+(result.contains("error")?L" · Failed":partial?L" · Partial":L" · OK"));
+        record(machine.empty()?L"Windows":machine,wide(operationName)+(result.contains("error")||(result.contains("changed")&&result.at("changed")==false)?L" · Failed":partial?L" · Partial":L" · OK"));
     }
     changing=false;publish(result);
 }
@@ -254,6 +271,13 @@ void handle(J j,const wstring& distro){
     const std::set<string> allowed={"fileop","detail","location","preview","homeCopy","browse","erase","cache","folder","files","hosts","health","io","net","journal","allLogs","disk","packages","config","host","docker","copies"};
     require(allowed.contains(op));
     bool external=op=="docker"||op=="host";
+    if(op=="docker"){
+        require(!_wcsicmp(distro.c_str(),L"docker-desktop"));
+        if(!isUp(distro)||guestBlocked(distro)){
+            send({{"workspace",{{"op",op},{"machine",utf(distro)},{"data",{{"error","held"}}}}}});return;
+        }
+        if(j.contains("checkVolume")||j.contains("usage"))require(!j.contains("action")&&!j.contains("container"));
+    }
     if(!external)require(available(distro)&&bootName(distro));
     if(work.valid()||center::task.valid()||operation.valid()||busyRuntime()||firstRun::child.value){
         send({{"workspace",{{"op",op},{"machine",utf(distro)},{"data",{{"error","busy"}}}}}});return;
@@ -343,7 +367,7 @@ void handle(J j,const wstring& distro){
                 auto prior=priorConfig(op,distro,j.at("revision"));
                 require(!prior.is_null()&&prior.at("before")==j.at("value"));
                 details=(op=="host"?wstring(L".wslconfig · WSL 2"):distro+L" · /etc/wsl.conf · root")+
-                    (v==L"new"?tr(L"\nRemove the configuration file created by Pulse?",L"\nУдалить созданный Pulse файл настроек?"):
+                    (v==L"new"?tr(L"\nRemove the configuration file created by Airkeep?",L"\nУдалить созданный Airkeep файл настроек?"):
                     tr(L"\nRestore the verified backup of the file?",L"\nВосстановить проверенную копию файла?"))+
                     tr(L"\nApplies after a separate restart. Cleared caches cannot be restored.",L"\nВступит в силу после отдельного перезапуска. Возврат настройки не восстановит очищенный кэш.");
             }else{

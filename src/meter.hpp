@@ -110,7 +110,7 @@ void capture(ULONGLONG now){
     capturedWeb=meter::available;capturedLegacy=cost.legacy;
     capturedService=service.owned&&service.running;capturedInstalled=service.installed;capturedTrusted=service.usable();
     trace.append(item);
-    comparison.observe(item);
+    comparison.observe(item,&trace);
 }
 J detailReport(ULONGLONG now){
     const bool live=capturedAt&&now>=capturedAt&&now-capturedAt<=gap&&!trace.rows.empty();

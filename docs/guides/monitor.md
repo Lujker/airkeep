@@ -1,10 +1,12 @@
-[WSL Pulse](../../README.md)  /  [Русский](monitor.ru.md)
+[Airkeep](../../README.md)  /  [Русский](monitor.ru.md)
 
 # Widgets, processes and taskbar
 
-<p align="center"><a href="../overview.png"><img src="../overview.png" width="100%" alt="Hardware and distributions in Overview with simulated readings"></a></p>
+<p align="center"><a href="../airkeep-overview-light.png"><img src="../airkeep-overview-light.png" width="100%" alt="Hardware and distributions in Overview with simulated readings"></a></p>
 
 ## Arrange Overview
+
+New installations open **Overview**. Change this in **Settings → General → Start page**. Airkeep remembers your choice when upgrading. WSL and Docker are optional.
 
 Select **Widgets**. Drag headers to reorder cards or focus one and use Alt + arrow keys. Hide a card with × and add it back from the list at the top. The split rectangle switches small cards between single and double width. Choose **Apply** to keep the layout, **Cancel** to discard edits, or **Reset** and then **Apply** for the defaults.
 
@@ -12,29 +14,31 @@ Six widgets are visible initially. Add disk space, network activity, WSL service
 
 **Graphics.** Overview shows one card per model and removes duplicate reports of the same adapter. If Windows reports multiple adapters of one model, hover over the card or right-click it and select **Details**. The number of Windows entries can differ from the physical GPU count. Dedicated memory below 1 GiB is shown in MiB.
 
+**Unsaved changes.** When you close the window with unfinished edits, choose **Keep editing**, **Minimize** or **Discard and close**. Minimizing preserves the board, widget layout and other drafts for this session. The same prompt protects a cleanup selection. A pending confirmation can make the window minimize instead. Edited WSL settings, unfinished connections and recorded actions also count. Their values stay out of the close request. Save work before exiting the monitor from the tray. Drafts are not a recovery copy.
+
 ## Track a process
 
 In **Resources**, switch between grouped and flat lists. Use the column filters or search by name or PID. Hovering pauses the sort while rows continue to update. Green marks a new process. The lightning button toggles the resource heatmap.
 
 Use Ctrl + click to select individual rows, Shift + click for a range or Ctrl + A for the filtered list, including rows outside the viewport. Right-click for actions or press Delete to request force end. Review the targets before confirming. Ending a process or tree may lose unsaved work. Protected processes, stale identities and insufficient permissions can prevent an action.
 
-Open **Event list** with the clock in the upper toolbar. Filter by Windows or a distribution and by starts, exits, Pulse actions or failures. Ctrl + F searches by name, executable or PID. **Pause** freezes the displayed list while new events accumulate. **Resume** shows the newest events with the same filters. Pausing all sampling in the status bar also stops observation.
+Open **Event list** with the clock in the upper toolbar. Filter by Windows or a distribution and by starts, exits, Airkeep actions or failures. Ctrl + F searches by name, executable or PID. **Pause** freezes the displayed list while new events accumulate. **Resume** shows the newest events with the same filters. Pausing all sampling in the status bar also stops observation.
 
-![Live process events with sample data](../events.png)
+![Live process events with sample data](../airkeep-events-light.png)
 
-The last 1,000 observations stay in memory for the dashboard session. This is a sampled view, not a complete OS audit. The first snapshot establishes a baseline. Brief processes between samples can be missed. Times show detection. A close request and an observed exit are separate events. If no cause is known, Pulse says so.
+The last 1,000 observations stay in memory for the dashboard session. This is a sampled view, not a complete OS audit. The first snapshot establishes a baseline. Brief processes between samples can be missed. Times show detection. A close request and an observed exit are separate events. If no cause is known, Airkeep says so.
 
 ## Service navigation
 
-In the 1.13.1 preview, search and sort apply to the entire Windows or Linux service list. Focus an actions button and use the arrow keys, Page Up, Page Down, Home or End to navigate. Pulse draws the visible range plus a few extra rows. Collapsed groups in Startup apps keep their counts and remain searchable.
+In the 1.14 preview, search and sort apply to the entire Windows or Linux service list. Focus an actions button and use the arrow keys, Page Up, Page Down, Home or End to navigate. Airkeep draws the visible range plus a few extra rows. Collapsed groups in Startup apps keep their counts and remain searchable.
 
 ## Inspect performance
 
 **Overview** shows a horizontal hardware summary under the graphs. Select the CPU, RAM, a disk, a network adapter or a GPU for the corresponding system-wide graph. Hardware details are read locally in the background. Disk and network charts combine the devices.
 
-Select a chart in **Overview** or **Resources** for 1, 5 or 15 minutes, 1 hour or 24 hours. Pulse preloads recent samples when the dashboard opens. Older readings load on demand. Gaps mean no sample was available. Process I/O includes traffic other than physical disk activity.
+Select a chart in **Overview** or **Resources** for 1, 5 or 15 minutes, 1 hour or 24 hours. Airkeep preloads recent samples when the dashboard opens. Older readings load on demand. Gaps mean no sample was available. Process I/O includes traffic other than physical disk activity.
 
-The optional service starts recording aggregate readings when Windows starts it, including before sign-in. Update the service under **Settings → Permissions** after upgrading Pulse. Without this service, recording starts when Pulse launches, including in the tray. Enable launch at sign-in to start automatically.
+The optional service starts recording aggregate readings when Windows starts it, including before sign-in. Update the service under **Settings → Permissions** after upgrading Airkeep. Without this service, recording starts when Airkeep launches, including in the tray. Enable launch at sign-in to start automatically.
 
 **Settings → Resources → Background chart history** controls a local rolling cache of up to 24 hours with five-second sampling. It defaults to on. Clearing or turning it off discards the local cached readings. The service keeps a separate rolling buffer in memory while it runs. The dashboard ignores samples from before the last reset. This cache is separate from Optimizer history, which remains optional.
 
@@ -45,11 +49,23 @@ The optional service starts recording aggregate readings when Windows starts it,
 - **WSL.** Read the running count over the installed count. Running entries come first. Use the wheel to scroll and F5 to refresh.
 - **VM.** The resident working set of VmmemWSL, falling back to Vmmem, is already included in Windows RAM. It can include Docker or other virtual machines. Compressed and paged memory may be missing. It is a shared estimate and can stay visible briefly after shutdown.
 
+## Airkeep bar
+
+Open **Settings → Taskbar → Airkeep bar**. This optional row of three groups starts off. Review the native sample, pick a display, choose top or bottom and adjust size. Drag groups to reorder them or use **Alt+←** and **Alt+→**.
+
+Switch to an open app on the left. The center shows activity and questions, with access to WSL. Select a question to answer. The resource group opens the process list. Use **Ctrl+Alt+B** if available, or open the bar from the tray. Escape dismisses the popover. Disable the bar in Settings or from the tray. Windows keeps its normal taskbar and work area.
+
+The desktop replacement [research demo](desktop-lab.md) is separate. Physical multi-monitor and mixed-DPI checks are pending.
+
+Try the preview before enabling the bar. The logo opens Overview, the center opens your inbox, WSL opens Environments, and the readings open Resources. Close the inbox with **Esc** to return to its button. The window icons in the preview are examples. They never activate another app.
+
+![Quick bar settings and preview](../airkeep-quickbar-light.png)
+
 ## Taskbar and shortcuts
 
 Hover over a capsule for a live summary. Move the pointer into the preview to use its quick actions. Click a capsule to open the full dashboard. Escape or × hides it. English is the default. Use the gear → **Language** to switch to Russian.
 
-**Settings → Taskbar layout** lets you toggle the widget and preview, choose from six metrics and drag the dotted handles to reorder them. Keep at least one metric selected. Click a metric name or the gear in its preview to edit it.
+**Settings → Taskbar** lets you toggle the widget and preview, choose from six metrics and drag the dotted handles to reorder them. Keep at least one metric selected. Click a metric name or the gear in its preview to edit it.
 
 - **Groups.** Choose Separate or one of three groups. Members share a capsule at the first member’s position. Each number keeps its own hover target.
 - **Previews.** Compact mode shows the first section and one optional action. Use the preview gear to enable a detailed layout for a single metric. Choose two different sections from distributions, pinned services, memory and VM, CPU and RAM graphs, network peaks, top CPU apps or top memory apps. Disable previews individually or for the whole bar.
@@ -59,11 +75,13 @@ Hover over a capsule for a live summary. Move the pointer into the preview to us
 
 Windows CPU needs two samples. Linux CPU is the process lifetime average from `ps`. RSS may count shared pages more than once. The VM's Windows working set already includes guest memory. I/O includes non-disk activity. Per-process network data uses available IPv4 TCP counters. A dash means unavailable.
 
-<p align="center"><img src="../taskbar.png" alt="Example of the expanded taskbar widget" width="400"></p>
-
 ## Desktop
 
-Pulse uses one window with the installed Microsoft Edge WebView2 Runtime. Pin it beside the minimize button to keep it on top. Closing the dashboard keeps the tray monitor running. Active terminal sessions stay open until you end them or exit Pulse.
+Airkeep uses one window with the installed Microsoft Edge WebView2 Runtime. Pin it beside the minimize button to keep it on top. Closing the dashboard keeps the tray monitor running. Active terminal sessions stay open until you end them or exit Airkeep.
+
+**Settings → Resources → Release minimized Overview.** When enabled, Airkeep releases window memory after 1, 5 or 15 minutes with Overview minimized. The previous five-minute delay is kept by default. Opening the window takes longer. Drafts, terminals, searches, confirmations and unfinished work can postpone release. The monitor and automations continue running. Other views keep their state.
+
+![Window release options](../airkeep-monitor-light.png)
 
 **Resources** uses adaptive throughput units. GPU shows the highest available reading across Windows GPU engine nodes and, on supported NVIDIA systems, driver utilization from the installed NVML library. The smaller peak is the maximum over the displayed samples. Click the graph to compare sources. Different polling times can produce different readings. The build downloads checksum-pinned SDK and JSON headers on first use.
 
@@ -73,16 +91,16 @@ The optional overlay follows the primary horizontal taskbar, beside the notifica
 
 In **Settings → Sleep and display**, choose a mode for each switch and turn it on. Keep the computer awake or the screen on indefinitely, for 1 minute to 365 days, or until the next occurrence of a local time. Use **Restart timer** to change an active duration. Keeping the display on also prevents idle sleep. Locking Windows releases the display request until you unlock it. Manual sleep and Windows power policies still apply.
 
-Both switches default to off. Closing the dashboard leaves requests active in the tray. Exiting Pulse releases them without editing the power plan. Restarting Pulse restores indefinite requests and any remaining time. An expired timer stays off.
+Both switches default to off. Closing the dashboard leaves requests active in the tray. Exiting Airkeep releases them without editing the power plan. Restarting Airkeep restores indefinite requests and any remaining time. An expired timer stays off.
 
 Right-click the tray icon for **Keep awake** or **Keep display on**. Each menu shows the time remaining. Choose Off, Indefinitely, 15 or 30 minutes, 1, 2 or 4 hours. Custom timer opens the settings above.
 
 ## Measure changes
 
-In the 1.13.1 preview, open **Optimizer → Diagnostics**. Select the PC, WSL or Pulse. Inspect the readings and try a temporary change to compare results at 30 and 120 seconds. [Read the counters and restore settings](diagnostics.md).
+In the 1.14 preview, open **Optimizer → Diagnostics**. Select the PC, WSL or Airkeep. Inspect the readings and try a temporary change to compare results at 30 and 120 seconds. [Read the counters and restore settings](diagnostics.md).
 
 **Automations → Activity log** supports text search, sources and result filters. Categories are inferred from the local event text. Requests that were merely accepted do not count as completed.
 
 ## Review memory pressure
 
-**Optimizer** can notify you after sustained high memory use or temporarily switch to Eco. The 30-second change in available memory includes other workloads. Optional **History** keeps minute samples for two hours, then one high-memory sample per half hour for up to 30 days. It stores profile and executable names locally. Disable recording and clear history separately.
+**Optimizer** can notify you after sustained high memory use. The 30-second change in available memory includes other workloads. Optional **History** keeps minute samples for two hours, then one high-memory sample per half hour for up to 30 days. It stores profile and executable names locally. Disable recording and clear history separately.

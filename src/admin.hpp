@@ -5,7 +5,7 @@ using center::require;
 #include "admin_actions.hpp"
 bool confirm(const Request& r,const wstring& detail,HANDLE parent){
     auto msg=caption(r.action,r.ru)+L"?\n\n"+r.name+L"\n"+detail;
-    return MessageBoxW(r.owner,msg.c_str(),r.ru?L"WSL Pulse · Администратор":L"WSL Pulse · Administrator",
+    return MessageBoxW(r.owner,msg.c_str(),r.ru?L"Airkeep · Администратор":L"Airkeep · Administrator",
         MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)==IDYES&&WaitForSingleObject(parent,0)==WAIT_TIMEOUT;
 }
 wstring imageOf(HANDLE process){
@@ -162,7 +162,8 @@ void manual(const J& j){
         }
     }else if(j.at("op")=="service"){
         int mode=j.at("mode");require(mode>=2&&mode<=4);
-        for(auto& row:nativeServices)if(row["id"]==j.at("name")&&row["mode"]==j.at("old"))
+        for(auto& row:nativeServices)if(row["id"]==j.at("name")&&row["mode"]==j.at("old")&&
+            (j.at("old")!=2||row.value("delayed",false)==j.value("oldDelayed",false)))
             return service(row,mode==4?Action::Disable:mode==3?Action::Manual:j.value("delayed",false)?Action::Delayed:Action::Auto);
     }else if(j.at("op")=="task"){
         auto name=wide(j.at("name"));require(flow::simpleName(name));

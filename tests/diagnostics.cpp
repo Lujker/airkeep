@@ -59,6 +59,39 @@ void checkOptimization(){
     for(int k=0;k<501;k++)add(80000+3000ull*k,75);
     assert(log.rows.size()==301&&log.plot().front()[0]==900000);
     add(100,50);assert(log.rows.size()==1&&!log.report(rule)["memory"]["sufficient"].get<bool>());
+    {
+        opt::Trace baseline;
+        for(int i=0;i<51;++i){
+            opt::Point p{};
+            p.t=100000+3000ull*i;p.pulse=205;p.cpu=22;
+            p.appCpu=i==3?4000:i<11?120:50;
+            baseline.append(p);
+        }
+        auto before=opt::CostWindow::read(baseline,130000),after=opt::CostWindow::read(baseline,250000);
+        assert(before.count==11&&before.self==120&&before.spread==0);
+        assert(opt::compareCost(before,after)["status"]=="lower");
+        assert(opt::compareCost(after,before)["status"]=="higher");
+        after.self=112;
+        assert(opt::compareCost(before,after)["status"]=="similar");
+        after.cpu=55;
+        assert(opt::compareCost(before,after)["status"]=="mixed");
+        baseline.rows[46].appCpu=-1;
+        assert(opt::compareCost(before,opt::CostWindow::read(baseline,250000))["status"]=="missing");
+        opt::Comparison timedTest;
+        timedTest.begin({130000,70,20,1200});
+        timedTest.observe({250000,70,20,1300},&baseline);
+        assert(timedTest.state(250000).at("impact").at("status")=="missing");
+    }
+    {
+        J first={{"serial",99},{"boot",24000},{"wait",5400},{"post",8700},{"updated",0}};
+        J next=first;
+        assert(opt::timing(next,first).at("state")=="waiting");
+        next["serial"]=100;next["post"]=4200;
+        assert(opt::timing(next,first).at("delta").at("post")==-4500);
+        next["updated"]=1;assert(opt::timing(next,first).at("state")=="unavailable");
+        next["updated"]=0;next["serial"]=12;assert(opt::timing(next,first).at("state")=="reset");
+        next["post"]=-1;assert(!opt::timing(next,J(nullptr)).at("available").get<bool>());
+    }
     opt::Comparison c;
     c.begin({100,70,20,1234});c.observe({29999,80,40,400});
     assert(c.state(30000)["checks"][0]["point"].is_null());
@@ -96,7 +129,13 @@ void checkOptimization(){
     J retain={{"op","keepTrial"},{"serial",opt::trial.serial}};
     try{env::handle(retain);assert(false);}catch(const desk::Prompt& q){desk::accepted=q.text;}
     assert(stored(L"Desktop.v1")==savedPrefs&&opt::trial.active());
-    env::handle(retain);
+    auto edited=dashboard::load(L"Desktop.v1",J::object());
+    edited["interval"]=7;
+    storeText(L"Desktop.v1",dashboard::dump(edited));
+    assert(bad([&]{env::handle(retain);})&&opt::trial.active());
+    assert(dashboard::load(L"Desktop.v1",J::object())["interval"]==7);
+    storeText(L"Desktop.v1",savedPrefs);
+    try{env::handle(retain);}catch(const desk::Prompt& q){desk::accepted=q.text;env::handle(retain);}
     assert(!opt::trial.active()&&desk::interval==5);
     assert(dashboard::load(L"Desktop.v1",J::object()).at("interval")==5);
     assert(bad([&]{env::handle(retain);}));

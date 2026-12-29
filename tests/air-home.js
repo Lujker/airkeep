@@ -1,0 +1,100 @@
+const {open,load}=require('./air-fixture')
+const assert=require('node:assert/strict')
+async function launch(browser){
+ // Run with an empty install, a prior choice, and an explicit destination.
+ for(const [home,page,expected] of [[undefined,-1,0],[1,-1,1],[3,-1,3],[2,-1,2],[0,1,1],[99,-1,0]]){
+   const {p,errors}=await load(browser,{prefs:{home},page})
+   assert.equal(await p.locator('[data-nav][aria-current]').getAttribute('data-nav'),String(expected))
+   assert.deepEqual(errors,[])
+   await p.close()
+ }
+ console.log('PASS first launch and upgrade home selection')
+}
+async function run(browser,lang,width,theme){
+ const {p,click,emit,errors}=await load(browser,{theme,width,lang})
+ const shot=async label=>{await p.waitForTimeout(100);await p.screenshot({path:'build/airkeep/home-'+theme+'-'+width+'-'+label+'.png'})}
+ const nav=()=>p.locator('[data-nav]').evaluateAll(ls=>ls.map(el=>Number(el.dataset.nav)))
+ const check=async k=>assert.equal(await p.locator('[data-nav][aria-current]').getAttribute('data-nav'),String(k))
+ assert.deepEqual(await nav(),[0,2,1,5,6,3,9,4,7])
+ assert.equal(await p.locator('[data-nav="2"]').getAttribute('aria-label'),lang?'Среды':'Environments')
+ await check(0)
+ const cpu=p.locator('[data-a="device:0"]').first()
+ await cpu.hover()
+ await p.waitForSelector('#hint')
+ const tag=await p.locator('#hint').elementHandle()
+ await p.evaluate(()=>{for(let i=0;i<34;i++)emit({metrics})})
+ assert.ok(await tag.evaluate(e=>e.isConnected))
+ await p.mouse.move(1,1)
+ const clock=await p.evaluate(()=>{
+   const actual=Date.now
+   let next=actual()-7200000
+   Date.now=()=>next
+   const tick=t=>{
+     next+=t
+     emit({metrics})
+     return document.querySelector('[data-widget="delta"]').innerText
+   }
+   try{return [tick(0),tick(7000),tick(-5000),tick(13000),tick(46000)]}
+   finally{Date.now=actual}
+ })
+ for(const i of [0,2,4])assert.ok(clock[i].includes(lang?'Сбор данных':'Collecting'),clock[i])
+ for(const i of [1,3])assert.ok(clock[i].includes((i===1?'7':'13')+(lang?' с':' s')),clock[i])
+ const rows=await p.locator('[data-dist]').count()
+ assert.ok(rows>0)
+ const offline=busy=>p.evaluate(busy=>emit({config:{...cfg,machines:[],known:false,inventoryRetry:5,inventoryBusy:busy,inventoryStale:true}}),busy)
+ await offline(false)
+ await p.waitForSelector('.akRetry')
+ assert.equal(await p.locator('[data-dist]').count(),rows)
+ assert.equal(await p.locator('[data-a^="dm:"]').count(),0)
+ await shot('retry')
+ await click('retryInventory')
+ await offline(true)
+ await p.waitForSelector('[data-a="retryInventory"]',{state:'detached'})
+ assert.equal(await p.evaluate(()=>sent.filter(x=>x.cmd==='retryInventory').length),1)
+ await click('page:2')
+ assert.equal(await p.locator('[data-a^="power:"]').count(),0)
+ await p.waitForSelector('.akRetry')
+ await p.evaluate(()=>emit({config:cfg}))
+ await p.waitForSelector('.akRetry',{state:'detached'})
+ await click('page:0')
+ await p.waitForSelector('[data-a^="dm:"]')
+ await p.mouse.move(1,1)
+ await p.evaluate(()=>emit({config:{...cfg,machines:[],selected:''}}))
+ await p.waitForSelector('.akWelcome')
+ assert.equal(await p.locator('.drow').count(),0)
+ await shot('welcome')
+ await click('startSetup')
+ await check(2)
+ assert.equal(await p.locator('.center>section>.box:has(>#akConnection)').isVisible(),false)
+ assert.equal(await p.locator('.labRail .current').evaluate(el=>getComputedStyle(el,'::after').content),'none')
+ assert.equal(await p.locator('h2.pageHeading').textContent(),lang?'Среды':'Environments')
+ await emit({firstRun:{checked:true,platform:false,checking:false}})
+ await shot('setup')
+ await click('page:4')
+ await click('page:7')
+ await check(7)
+ await click('shell:back')
+ await check(4)
+ await p.keyboard.press('Alt+ArrowLeft')
+ await check(2)
+ await click('page:0')
+ await click('frame:pin')
+ await emit({pinned:true})
+ assert.equal(await p.locator('[data-a="frame:pin"]').getAttribute('aria-pressed'),'true')
+ await click('page:9')
+ await click('insight:3')
+ await click('page:1')
+ await p.keyboard.press('Alt+ArrowLeft')
+ await check(9)
+ await click('page:0')
+ await p.evaluate(()=>emit({config:cfg}))
+ await p.waitForSelector('.drow')
+ assert.equal(await p.locator('.akWelcome').count(),0)
+ assert.deepEqual(errors,[])
+ assert.equal(await p.evaluate(()=>sent.some(e=>['install','emergency','power','process','toggle'].includes(e.cmd))),false)
+ await p.close()
+ console.log('PASS home + navigation',theme,lang,width)
+}
+;(async()=>{const browser=await open()
+ try{await launch(browser);for(const x of [[0,1180,'dark'],[1,900,'light'],[1,700,'dark']])await run(browser,...x)}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

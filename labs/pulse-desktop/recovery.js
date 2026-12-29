@@ -21,8 +21,8 @@ function recoveryPanel(){
  const s=panelState(),open=s.phase==='ready'
  const exit=!s.explorer?btn('simFault:shellBack',L('Explorer is back','Вернуть Explorer'),'desk','primary'):
   btn('simFault:'+(open?'manual':'show'),open?L('Close the panel','Закрыть панель'):L('Reopen explicitly','Включить вручную'),open?'close':'pulse','primary')
- return popHeading(fallbackTitle())+note(L('Simulation only. Your actual taskbar and Pulse are unchanged.','Только имитация. Панель Windows и установленный Pulse останутся без изменений.'))+
-  '<div class="card v">'+titleBar('Pulse Desktop',pill(describeFault(s.last),open?'green':'amber'))+
+ return popHeading(fallbackTitle())+note(L('Simulation only. Your actual taskbar and Airkeep are unchanged.','Только имитация. Панель Windows и установленный Airkeep останутся без изменений.'))+
+  '<div class="card v">'+titleBar('Airkeep Desktop',pill(describeFault(s.last),open?'green':'amber'))+
    '<p>'+(!s.explorer?L('The monitor remains available. Do not retry until Explorer returns.','Монитор доступен. Ждём возвращения Explorer.'):
    s.hold?L('Automatic restarts paused. A return to Windows never closes the monitor.','Повторный запуск приостановлен. Монитор продолжает работу.'):
    L('Choose a failure to test. No shortcuts or screen space are reserved.','Выберите сбой. Макет не резервирует область экрана и сочетания клавиш.'))+'</p>'+

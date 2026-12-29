@@ -17,7 +17,7 @@ async function run(b,{width,height,lang='ru',dpi=1,light=false,profile=0,full=fa
  p.setDefaultTimeout(3600)
  p.on('pageerror',err=>{errors.push(err.stack);console.error(err.stack)})
  p.on('request',req=>{if(!req.url().startsWith('file://'))errors.push(req.url())})
- const file=pathToFileURL(path.join(dir,'Pulse-Desktop'+(lang==='ru'?'-RU':'')+'.html'))
+ const file=pathToFileURL(path.join(dir,'Airkeep-Desktop'+(lang==='ru'?'-RU':'')+'.html'))
  const action=(a,scope='')=>p.locator(scope+' [data-act="'+a+'"]').first()
  const click=async(a,scope='')=>action(a,scope).click()
  const key=k=>p.keyboard.press(k)

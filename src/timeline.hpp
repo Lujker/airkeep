@@ -4,6 +4,9 @@ constexpr auto keyName=L"Insights.v1",enabledName=L"RecordInsights";
 bool enabled=false,dirty=false,loaded=false;
 ULONGLONG nextSample{},nextFlush{};
 J entries=J::array();
+constexpr auto aggregateKey=L"Airkeep.HalfHours.v1";
+observation::Archive totals;
+observation::Activity activity;
 long long minute(){return (static_cast<long long>(Runtime::clockSeconds())-11644473600LL)/60;}
 bool valid(const J& row){
     if(!row.is_array()||row.size()!=10)return false;
@@ -16,29 +19,42 @@ bool valid(const J& row){
 }
 void prune(J& items,long long now){
     // Retain full minute detail for two hours and the highest RAM observation in each older half hour.
-    J result=J::array();
+    if(!items.is_array()){items=J::array();return;}
+    auto& a=items.get_ref<J::array_t&>();
+    size_t cursor=0;
     long long previous=-1;
-    for(auto& row:items){
+    for(size_t pos=0;pos<a.size();++pos){
+        auto& row=a[pos];
         if(!valid(row))continue;
         long long t=row[0];
         if(t<=now-43200||t>now||t<previous)continue;
-        if(!result.empty()&&(t==previous||(t<=now-120&&t/30==previous/30))){
-            if(row[2]>=result.back()[2])result.back()=row;
-        }else result.push_back(row);
+        if(cursor&&(t==previous||(t<=now-120&&t/30==previous/30))){
+            if(row[2]>=a[cursor-1][2])a[cursor-1]=std::move(row);
+        }else{
+            if(cursor!=pos)a[cursor]=std::move(row);
+            ++cursor;
+        }
         previous=t;
     }
-    items=std::move(result);
+    a.resize(cursor);
 }
 void init(){
     if(loaded)return;
     enabled=setting(enabledName,0)==1;
     chronicle::init(enabled);
     entries=load(keyName,J::array());prune(entries,minute());
+    totals.load(load(aggregateKey,J::array()),minute());
     loaded=true;
 }
 void flush(){
     chronicle::flush();
-    if(!dirty||IsUserAnAdmin())return;
+    if(IsUserAnAdmin())return;
+    if(totals.dirty){
+        auto text=dump(totals.pack());
+        storeText(aggregateKey,text);
+        if(stored(aggregateKey)==text)totals.dirty=false;
+    }
+    if(!dirty)return;
     auto dataText=dump(entries);
     while(dataText.size()>430000&&entries.size()>1){
         entries.erase(entries.begin(),entries.begin()+std::max<size_t>(1,entries.size()/10));
@@ -50,18 +66,31 @@ void flush(){
 void publish(){
     init();
     auto& book=chronicle::book;book.prune(graphs::now());
-    send({{"timeline",{{"enabled",enabled},{"samples",entries},{"now",minute()},{"pending",dirty||book.dirty},
+    totals.prune(minute());
+    send({{"timeline",{{"enabled",enabled},{"samples",entries},{"buckets",totals.pack()},{"now",minute()},{"pending",dirty||book.dirty||totals.dirty},
         {"retention",book.retention},{"events",book.payload()}}}});
 }
 void update(ULONGLONG now){
     chronicle::observeGuests();
+    const auto at=minute();
+    if(sample.vm&&!processes.items.empty()&&activity.last!=at&&
+       ((enabled&&now>=nextSample)||(primary.visible()&&!primary.freeze&&view==9&&!primary.diagnosticScope))){
+        DWORD foreground{};
+        if(auto h=GetForegroundWindow())GetWindowThreadProcessId(h,&foreground);
+        activity.observe(processes,at,foreground);
+    }else if(activity.last&&(at<activity.last||at-activity.last>1))activity.clear();
     if(now>=nextFlush){
+        totals.prune(at);
+        auto count=entries.size();
+        if(count&&(!valid(entries.front())||entries.front()[0]<=at-43200||entries.back()[0]>at)){
+            prune(entries,at);dirty|=count!=entries.size();
+        }
         chronicle::book.prune(graphs::now());
         if(!enabled||now<nextSample||sample.memory<0||sample.cpu<0){flush();nextFlush=now+60000;}
     }
     if(!enabled||now<nextSample||sample.memory<0||sample.cpu<0)return;
     nextSample=now+60000;
-    auto ram=processes.ranked(true,false),cpu=processes.ranked(true,true);
+    auto [ram,cpu]=processes.leaders(1,false);
     auto label=[](const wstring& name){
         auto s=utf(name);
         return s.size()<=192?s:string("…");
@@ -71,9 +100,10 @@ void update(ULONGLONG now){
         sample.network?J((sample.network->up+sample.network->down)/1024):J(nullptr),label(modes::title(modes::active())),
         ram.empty()?"":label(ram[0].name),ram.empty()?0:ram[0].ram/1048576,
         cpu.empty()||cpu[0].cpu<0?"":label(cpu[0].name),cpu.empty()?0:std::max(0,int(cpu[0].cpu))}));
+    if(valid(entries.back()))totals.add(entries.back());
     prune(entries,t);dirty=true;
     if(now>=nextFlush){flush();nextFlush=now+60000;}
-    if(primary.visible()&&view==9)publish();
+    if(primary.visible()&&view==9&&primary.timelineVisible)publish();
 }
 void handle(const J& req){
     init();auto op=req.at("op");
@@ -81,6 +111,8 @@ void handle(const J& req){
         if(!approve(tr(L"Clear saved resource history?",L"Очистить сохранённую историю нагрузки?")))return;
         storeText(keyName,L"[]");center::require(stored(keyName)==L"[]");
         entries=J::array();dirty=false;nextSample=GetTickCount64()+60000;
+        activity.clear();totals.reset();flush();
+        center::require(!totals.dirty);
         chronicle::book.clear();chronicle::resetBaseline();chronicle::flush();
         center::require(!chronicle::book.dirty);
     }else if(op=="retention"){
@@ -94,7 +126,7 @@ void handle(const J& req){
         bool on=req.at("value").get<bool>();
         remember(enabledName,on?1:0);center::require(setting(enabledName,0)==DWORD(on));
         enabled=on;chronicle::configure(on);
-        if(on)nextSample=0;else flush();
+        if(on)nextSample=0;else{activity.clear();flush();}
     }
     publish();
 }

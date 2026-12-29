@@ -1,0 +1,4 @@
+interface:
+  display_name: "Airkeep MCP"
+  short_description: "Explore approved controls and draft Airkeep workflows"
+  default_prompt: "Use $airkeep-mcp to inspect the approved app and prepare a disabled draft for my review."

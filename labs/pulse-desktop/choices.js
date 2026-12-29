@@ -21,17 +21,40 @@ function clearHover(){
  clearTimeout(leaveId)
  hush()
 }
+// The button itself stays mounted while paging. Never send or acknowledge
+// a record here and do not hijack a pinned dialog or a field being edited.
+function browseFocus(dir,fromDialog=false){
+ if(S.original||S.panel&&S.panel!=='visits'||S.panel&&!S.hover&&!fromDialog||
+    !fromDialog&&document.activeElement?.dataset.answer)return false
+ const rows=focusItems()
+ if(rows.length<2)return false
+ const i=Math.max(0,rows.findIndex(e=>e.id===S.floating))
+ S.floating=rows[(i+dir+rows.length)%rows.length].id
+ refreshMiddle(rows,dir)
+ if(S.panel==='visits'){
+  S.pin=S.floating
+  el('floater').scrollTop=0
+  fillPopup()
+ }
+ return true
+}
+function releaseFocus(){
+ const changed=S.floating!==null
+ S.floating=null
+ if(S.refreshDock){S.refreshDock=false;keepFocus(drawDock)}
+ else if(changed)refreshMiddle()
+}
 function dismiss(restore=false){
  if(!S.panel)return
- const origin=resolveAnchor()
+ const origin=resolveAnchor(),fromMiddle=origin?.closest('#middle'),key=origin?.dataset.act
  clearHover()
  const popup=el('floater')
  popup.hidden=true;popup.innerHTML=''
- S.panel='';S.hover=false;S.context=null;S.source=null;S.floating=null;S.anchor=''
- if(restore)focusSoon(origin)
+ S.panel='';S.hover=false;S.context=null;S.source=null;S.anchor=''
+ releaseFocus()
+ if(restore)focusSoon(origin?.isConnected?origin:fromMiddle?$('#middle button'):$$('#desktop button').find(n=>n.dataset.act===key))
  for(const x of $$('#desktop .on'))x.classList.remove('on')
  for(const x of $$('#desktop [aria-expanded]'))x.setAttribute('aria-expanded','false')
- if(S.refreshDock){S.refreshDock=false;drawDock()}
  if(cfg().autoHide&&!S.original&&!S.workDraft)el('desktop').classList.add('autohide')
 }
 function popup(name,origin=null,hover=false){
@@ -41,6 +64,7 @@ function popup(name,origin=null,hover=false){
  if(name==='visits'&&S.panel!=='visits'){
   S.pin=(itemById(S.floating)||currentEvent())?.id
   S.floating=S.pin
+  refreshMiddle()
  }
  if(!origin?.closest('#floater')){
   S.source=origin;S.anchor=origin?.dataset.act||''
@@ -175,8 +199,11 @@ function incoming(type){
 function refreshActivityLabels(active){
  const freeze=!!S.floating||S.panel==='visits'||$('#middle')?.matches(':hover')
  if(freeze){
-  if(active)S.floating=active.id
+  if(!itemById(S.floating)&&active)S.floating=active.id
   S.refreshDock=true
+  const rows=focusItems()
+  refreshMiddle(rows)
+  if(S.panel==='visits')refreshFocusControls(rows)
   const bell=$('#desktop .bell')
   if(bell)bell.innerHTML=I(cfg().quiet?'moon':'bell',17)+countBadge()
  }else drawDock()
@@ -305,6 +332,7 @@ function dispatch(act,source=null,ev=null){
  if(k==='hit')return visitHit(a)
  if(k==='project'){const tabs=pathsFor(v);tabs.list[tabs.selected]='/home/demo/projects';S.dir={...S.dir,[v]:tabs.list[tabs.selected]};return openGuest(v,'files')}
  if(k==='incoming')return incoming(v)
+ if(k==='focusStep'&&S.panel==='visits')return browseFocus(a,true)
  if(k==='pop')return popup(v,source)
  if(k==='dismiss')return dismiss(true)
  if(k==='page'){S.prefsSearch='';return page(v)}

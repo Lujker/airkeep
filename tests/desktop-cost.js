@@ -22,7 +22,7 @@ async function sample(b,layout,round){
   return Math.round((h.usedSize+h.backingStorageSize)/1024)
  }
  try{
-  await p.goto(pathToFileURL(path.join(dir,'Pulse-Desktop-RU.html')).href)
+  await p.goto(pathToFileURL(path.join(dir,'Airkeep-Desktop-RU.html')).href)
   const openCount=20
   result.setup=await p.evaluate(target=>{
    S.cfg.layout=target;S.cfg.crowd=true

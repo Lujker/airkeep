@@ -1,4 +1,4 @@
-// Included by desktop.hpp. Layout data is inert. Only validated Pulse settings drive execution.
+// Included by desktop.hpp. Layout data is inert. Only validated Airkeep settings drive execution.
 namespace studio {
 constexpr wchar_t storage[]=L"CanvasStudio.v1";
 J layout(){
@@ -8,8 +8,52 @@ J layout(){
 void check(bool value){if(!value)throw std::runtime_error("studio");}
 constexpr auto backupKey=L"CanvasRestore.v1";
 #include "editions.hpp"
+// Only the signed-in desktop renderer can stage its own in-progress layout.
+// This is an in-memory safety net for a WebView reload, not another settings
+// source. Never save it to disk, import it through MCP, or execute it.
+struct WorkingCopy {
+    string text,stamp;
+    unsigned long long revision{};
+    static string source(){
+        J hosts=J::object();
+        for(const auto& [name,rt]:runtimes)hosts[utf(name)]=utf(rt.config.encode());
+        return modes::token("board",J::array({rules,flow::steps,layout(),hosts}));
+    }
+    void clear(){
+        if(!text.empty())SecureZeroMemory(text.data(),text.size());
+        text.clear();stamp.clear();revision=0;
+    }
+    bool ready(){
+        if(text.empty())return false;
+        if(stamp!=source()){clear();return false;}
+        return true;
+    }
+    J update(const J& req){
+        auto op=req.at("op").get<string>();
+        auto rev=layout().value("token",0ull);
+        check(req.at("token")==rev);
+        if(op=="forget"){clear();return nullptr;}
+        if(op=="offer"){
+            check(ready()&&revision==rev);
+            auto copy=J::parse(text);
+            return {{"token",rev},{"data",std::move(copy)}};
+        }
+        check(op=="keep");
+        const auto& board=req.at("data");
+        check(board.is_object()&&board.at("v")==6&&!board.contains("proposal")&&
+            board.at("nodes").is_array()&&board.at("nodes").size()<=2048&&
+            board.at("links").is_array()&&board.at("links").size()<=4096);
+        auto serialized=board.dump();
+        check(serialized.size()<=420000);
+        auto next=source();
+        clear();stamp=std::move(next);revision=rev;text=std::move(serialized);
+        return nullptr;
+    }
+};
+WorkingCopy working;
+
 J state(){
-    return {{"studio",layout()},{"canRestore",vault::present(backupKey)}};
+    return {{"studio",layout()},{"canRestore",vault::present(backupKey)},{"boardRecovery",working.ready()}};
 }
 J rollbackRequest(const J& request){
     auto snap=vault::get(backupKey);
@@ -95,6 +139,7 @@ void apply(const J& j){
         }
         throw;
     }
+    working.clear();
     if(rulesChanged){rules=nextRules;initial=false;nextRule=0;}
     if(queueChanged){flow::steps=nextQueue;flow::outcome.clear();}
     for(auto& [name,candidate]:updates){
@@ -103,7 +148,7 @@ void apply(const J& j){
         if(candidate.keep)rt.resume();
         else {rt.armed=false;rt.lease.reset();rt.state=Run::Idle;}
     }
-    recordEvent(L"Pulse",restoring?tr(L"Previous board restored",L"Предыдущая доска восстановлена"):tr(L"Automation board saved",L"Доска автоматизаций сохранена"));
+    recordEvent(L"Airkeep",restoring?tr(L"Previous board restored",L"Предыдущая доска восстановлена"):tr(L"Automation board saved",L"Доска автоматизаций сохранена"));
     nextInfo=nextScan=nextLinux=0;
 }
 }

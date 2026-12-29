@@ -81,29 +81,50 @@ std::vector<string> targets(const J& row){
     return ids;
 }
 bool interactiveKind(const string& kind){return kind=="browser"||kind=="desktop";}
-bool readOnly(const string& op){return oneOf(op,{"open","wait","read","rows","sum","minimum","maximum","snapshot"});}
+bool readOnly(const string& op){return oneOf(op,{"open","wait","read","rows","sum","minimum","maximum","snapshot","checked"});}
 bool forAgentAction(const string& op){return !oneOf(op,{"assist","file","snapshot"});}
+bool agentControl(const J& item){
+    return forAgentAction(item.at("op"))&&!item.value("agentHidden",false);
+}
+#include "action_scope.hpp"
 bool validControl(const J& action,bool writeAccess,bool desktop){
     const auto op=action.at("op").get<string>(),selector=action.value("selector",""),input=action.value("input","");
     if(!idOK(action.at("id"))||!plain(action.at("label"),80)||action.at("label")==""||
         !plain(selector,320)||!plain(input,512)||(!writeAccess&&!readOnly(op)))return false;
+    if(action.contains("repaired")&&(!action.at("repaired").is_boolean()||action.value("match","").empty()))return false;
+    if(action.contains("match")&&(!action.at("match").is_string()||!plain(action.at("match"),120)))return false;
+    if(action.contains("route")&&op!="navigate")return false;
+    if(action.contains("condition")!=action.contains("waitSeconds"))return false;
+    if(action.contains("condition")&&(!action.at("condition").is_string()||!action.at("waitSeconds").is_number_integer()||
+        action.at("waitSeconds")<1||action.at("waitSeconds")>120||
+        !pulse::interactive::allowedCondition(op,action.at("condition"),action.at("waitSeconds").get<unsigned>())))return false;
+    if(action.contains("pauseBefore")&&(!desktop||!action.at("pauseBefore").is_number_integer()||
+        action.at("pauseBefore")<1||action.at("pauseBefore")>600))return false;
+    if(action.contains("delay")&&(desktop||!action.at("delay").is_number_integer()||action.at("delay")<0||action.at("delay")>60))return false;
+    if(op=="navigate")return !desktop&&!selector.empty()&&input.empty()&&!action.value("match","").empty()&&
+        pulse::interactive::sectionPath(action.value("route",""));
     if(desktop){
         int type=action.value("type",0);
         if(oneOf(op,{"minimize","maximize","restore"}))return selector.empty()&&type==0&&input.empty();
         if(selector.empty()||type<=0)return false;
+        if(op=="tab")return type==50019&&input.empty()&&!action.value("match","").empty();
         if(op=="fill")return type==50004&&!input.empty();
+        if(oneOf(op,{"checked","check","uncheck"}))return type==50002&&input.empty();
         if(!input.empty())return false;
         return op=="wait"||(op=="click"&&type==50000)||(op=="read"&&type==50020);
     }
-    if(!oneOf(op,{"open","wait","read","rows","sum","minimum","maximum","snapshot","click","assist","file","fill"}))return false;
+    if(!oneOf(op,{"open","wait","read","rows","sum","minimum","maximum","snapshot","click","assist","file","fill","checked","check","uncheck","select"}))return false;
     if(oneOf(op,{"open","assist","snapshot"})!=selector.empty())return false;
-    return (op=="fill")==!input.empty();
+    return (op=="fill"||op=="select")==!input.empty();
 }
 bool validSession(const J& rec){
+    if(rec.contains("alias")&&!symbol(rec.at("alias")))return false;
     const auto& controls=rec.at("controls");
     if(!rec.at("write").is_boolean()||!controls.is_array()||controls.empty()||controls.size()>48)return false;
-    std::set<string> refs;
+    std::set<string> refs,tags;
     for(const auto& item:controls){
+        if(item.contains("agentHidden")&&!item.at("agentHidden").is_boolean())return false;
+        if(item.contains("tag")&&(!agentControl(item)||!symbol(item.at("tag"))||!tags.insert(item.at("tag")).second))return false;
         if(!validControl(item,rec.at("write"),rec.at("kind")=="desktop")||!refs.insert(item.at("id")).second)return false;
     }
     if(rec.at("kind")=="desktop"){
@@ -125,9 +146,10 @@ const J& control(const J& rec,const J& ref){
 }
 bool allowedActions(const J& rec,const J& row,bool forAgent=false){
     if(rec.at("kind")!=row.at("kind")||!validActions(row))return false;
+    const bool legacyBlocked=forAgent&&!scope::active&&scope::locked();
     for(auto& ref:row.at("actions")){
         const auto& item=control(rec,ref);
-        if(forAgent&&!forAgentAction(item.at("op")))return false;
+        if(forAgent&&!scope::allows(row.at("connection"),item,legacyBlocked))return false;
     }
     return true;
 }
@@ -158,6 +180,21 @@ bool valid(const J& row){
     return oneOf(row.at("method"),{"GET","HEAD","POST","PUT","PATCH","DELETE"})&&
         ((row.at("method")=="GET"||row.at("method")=="HEAD")?row.value("payload","").empty():row.value("retries",0)==0);
 }
+bool discordId(const string& s){
+    return s.size()>=15&&s.size()<=20&&s.front()!='0'&&s.find_first_not_of("0123456789")==string::npos;
+}
+bool discordURL(const string& s){
+    const string base="https://discord.com/api/";
+    if(!s.starts_with(base))return false;
+    auto path=s.substr(base.size());
+    if(path.starts_with("v10/"))path.erase(0,4);
+    if(!path.starts_with("webhooks/"))return false;
+    auto slash=path.find('/',9);
+    if(slash==string::npos||!discordId(path.substr(9,slash-9)))return false;
+    auto token=path.substr(slash+1);
+    return token.size()>=20&&token.size()<=200&&token.find_first_not_of(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==string::npos;
+}
 bool validRecord(const J& rec){
     auto kind=rec.at("kind").get<string>(),name=rec.at("label").get<string>();
     if(!plain(name,100)||name.empty()||!rec.at("agent").is_boolean()||!rec.at("enabled").is_boolean())return false;
@@ -172,6 +209,15 @@ bool validRecord(const J& rec){
     }
     pulse::http::Endpoint e;
     if(!pulse::http::parse(wide(rec.at("url")),e))return false;
+    if(kind=="discord"){
+        return discordURL(rec.at("url"))&&secret.empty()&&rec.value("auth","none")=="none"&&
+            rec.value("header","").empty()&&rec.value("headerValue","").empty()&&rec.value("method","POST")=="POST";
+    }
+    if(kind=="webhook"){
+        const auto textKey=rec.value("textKey","text"),levelKey=rec.value("levelKey","severity");
+        auto keyAllowed=[](const string& k){return symbol(k)&&!oneOf(k,{"constructor","prototype"});};
+        if(!keyAllowed(textKey)||(!levelKey.empty()&&(!keyAllowed(levelKey)||textKey==levelKey)))return false;
+    }
     if(!oneOf(kind,{"webhook","http"})||!oneOf(rec.value("auth","none"),{"none","bearer","key"}))return false;
     if((rec.value("auth","none")=="none")!=secret.empty())return false;
     if(kind=="http"&&!oneOf(rec.at("method"),{"GET","POST","PUT","PATCH","DELETE","HEAD"}))return false;
@@ -189,28 +235,48 @@ bool validRecord(const J& rec){
 bool matches(const J& rec,const J& row){
     if(rec.at("enabled")!=true)return false;
     if(interactiveKind(row.at("kind")))return allowedActions(rec,row);
-    if(row.at("kind")=="channel")return rec.at("kind")=="telegram"||rec.at("kind")=="webhook";
+    if(row.at("kind")=="channel")return oneOf(rec.at("kind"),{"telegram","webhook","discord"});
     return rec.at("kind")=="http"&&rec.at("method")==row.at("method");
+}
+J visibility(const J& rec){
+    J result={{"agent",rec.at("agent")},{"enabled",rec.at("enabled")},{"alias",rec.value("alias","")},{"controls",J::array()}};
+    for(auto& c:rec.at("controls"))
+        result["controls"].push_back(J::array({c.at("id"),c.value("tag",""),c.value("agentHidden",false)}));
+    return result;
 }
 J catalog(bool agent=false){
     J result=J::array();
     try{
+        const bool legacyBlocked=agent&&!scope::active&&scope::locked();
         auto data=records();
         for(auto& [id,rec]:data.items()){
             if(!idOK(id)||!validRecord(rec)||(agent&&(rec.at("agent")!=true||rec.at("enabled")!=true)))continue;
             J item={{"id",id},{"kind",rec.at("kind")},{"method",rec.value("method","POST")}};
             if(interactiveKind(rec.at("kind"))){
+                if(rec.contains("alias"))item["alias"]=rec.at("alias");
                 item["method"]=rec.at("write")==true?"interactive":"read";
                 item["controls"]=J::array();
                 for(auto& c:rec.at("controls")){
-                    if(agent&&!forAgentAction(c.at("op")))continue;
+                    if(agent&&!scope::allows(id,c,legacyBlocked))continue;
                     J ui={{"id",c.at("id")},{"op",c.at("op")}};
-                    if(!agent)ui["label"]=c.at("label");
+                    if(c.contains("tag"))ui["tag"]=c.at("tag");
+                    if(c.contains("delay"))ui["delay"]=c.at("delay");
+                    if(c.contains("pauseBefore")){ui["delay"]=c.at("pauseBefore");ui["inSession"]=true;}
+                    if(c.contains("condition")){
+                        ui["condition"]=c.at("condition");ui["waitSeconds"]=c.at("waitSeconds");
+                    }
+                    if(!agent){
+                        ui["label"]=c.at("label");
+                        if(c.value("agentHidden",false))ui["agentHidden"]=true;
+                    }
                     item["controls"].push_back(ui);
                 }
                 if(agent&&item["controls"].empty())continue;
+                if(agent&&scope::active)item["method"]=std::any_of(item.at("controls").begin(),item.at("controls").end(),
+                    [](const auto& c){return !readOnly(c.at("op"));})?"interactive":"read";
             }
             if(agent&&!interactiveKind(rec.at("kind"))){
+                if(scope::active)continue;
                 Names fields;require(fieldNames(rec.value("fields",""),fields));
                 item["fields"]=fields;
             }
@@ -235,7 +301,7 @@ void authorize(const J& row,bool forAgent=false){
         auto& rec=data.at(id);
         require(validRecord(rec)&&matches(rec,row)&&(!forAgent||rec.at("agent")==true));
         if(interactiveKind(rec.at("kind")))require(allowedActions(rec,row,forAgent));
-        else preflight(row,rec.value("fields",""));
+        else {require(!forAgent||!scope::active);preflight(row,rec.value("fields",""));}
     }
 }
 wstring actionLabel(const string& op);
@@ -301,6 +367,7 @@ Request build(const J& row,const J& rec,const J& values){
     auto kind=rec.at("kind").get<string>();
     const bool telegram=kind=="telegram";
     auto address=telegram?"https://api.telegram.org/bot"+rec.at("secret").get<string>()+"/sendMessage":rec.at("url").get<string>();
+    if(kind=="discord")address+="?wait=true";
     require(pulse::http::parse(wide(address),req.target));
     req.method=kind=="http"?wide(row.at("method")):L"POST";
     auto body=expand(row.value("payload",""),values,rec.value("fields",""));
@@ -312,16 +379,63 @@ Request build(const J& row,const J& rec,const J& values){
         if(telegram){
             auto text=(severity=="warning"?"⚠ ":severity=="error"?"❗ ":"")+body;
             req.body=J{{"chat_id",rec.at("chat")},{"text",text},{"disable_notification",severity=="silent"}}.dump();
-        }else req.body=J{{"text",body},{"severity",severity}}.dump();
+        }else if(kind=="discord"){
+            auto text=(severity=="warning"?"⚠ ":severity=="error"?"❗ ":"")+body;
+            require(!text.empty()&&wide(text).size()<=2000);
+            J message={{"content",text},{"allowed_mentions",{{"parse",J::array()}}}};
+            if(severity=="silent")message["flags"]=1<<12;
+            req.body=message.dump();
+        }else{
+            J message=J::object();
+            message[rec.value("textKey","text")]=body;
+            auto level=rec.value("levelKey","severity");
+            if(!level.empty())message[level]=severity;
+            req.body=message.dump();
+        }
     }
     req.headers=L"Accept: application/json\r\n";
     if(!req.body.empty())req.headers+=L"Content-Type: application/json; charset=utf-8\r\n";
-    if(!telegram){
+    if(!telegram&&kind!="discord"){
         auto auth=rec.value("auth","none");
         if(auth!="none")req.headers+=(auth=="key"?L"X-API-Key: ":L"Authorization: Bearer ")+wide(rec.at("secret"))+L"\r\n";
         if(!rec.value("header","").empty())req.headers+=wide(rec.at("header"))+L": "+wide(rec.at("headerValue"))+L"\r\n";
     }
     return req;
+}
+// No response data leaves the transport. A service-specific acknowledgment is
+// required even with a 2xx response. A generic endpoint acknowledges by status.
+bool acknowledged(const string& kind,int status,const string& response){
+    if(status<200||status>=300)return false;
+    if(kind=="telegram"||kind=="discord"){
+        auto body=jsonBody(response);
+        if(!body.is_object())return false;
+        if(kind=="telegram")return body.contains("ok")&&body.at("ok")==true;
+        return status==200&&body.contains("id")&&body.at("id").is_string()&&discordId(body.at("id").get<string>());
+    }
+    return true;
+}
+J testRow(const J& rec,const string& id){
+    const bool api=rec.at("kind")=="http";
+    J row={{"name","Test"},{"kind",api?"http":"channel"},
+           {"connection",id},{"machine",""},{"args",""},{"origin",""},{"payload",api?"":"Airkeep · Test"},{"timeout",8}};
+    if(api)row["method"]=rec.at("method");
+    require(valid(row));
+    return row;
+}
+J inspectDelivery(const J& rec,const string& id){
+    require(idOK(id)&&!interactiveKind(rec.at("kind")));
+    auto row=testRow(rec,id);
+    auto request=build(row,rec,J::object());
+    // Deliberately omit the body, route, headers, chat ID and credential lengths.
+    auto kind=rec.at("kind").get<string>();
+    J fields=J::array();
+    if(!request.body.empty()){
+        auto payload=jsonBody(request.body);
+        require(payload.is_object());
+        for(auto& field:payload.items())fields.push_back(field.key());
+    }
+    return {{"id",id},{"method",utf(request.method)},{"fields",fields},{"kind",kind},
+        {"confirmation",kind=="telegram"?"ok":kind=="discord"?"id":"status"}};
 }
 // Suppress duplicate notifications only after an acknowledged delivery.
 // A write is never silently repeated. GET/HEAD opt in to at most two retries.
@@ -364,10 +478,7 @@ Response sendOne(const J& row,const J& rec,const string& id,const J& values,cons
     string code=std::to_string(status);
     if(status>=300&&status<400)return {false,"redirect"};
     if(expected?status!=expected:status<200||status>=300)return {false,code,status};
-    if(rec.at("kind")=="telegram"){
-        auto body=jsonBody(res.body);
-        if(!body.is_object()||!body.contains("ok")||body.at("ok")!=true)return {false,"rejected"};
-    }
+    if(notify&&!acknowledged(rec.at("kind"),status,res.body))return {false,"rejected"};
     if(notify){
         std::lock_guard lock(guard);
         if(recent.size()>=256)recent.erase(recent.begin());
@@ -412,6 +523,10 @@ void tick(){
     if(primary.ready&&!host->cancelled)host->parent=primary.window;
 }
 } // namespace dock
+pulse::interactive::Action localAction(const J& item){
+    return {item.at("op"),item.value("selector",""),item.value("input",""),item.value("type",0),item.value("delay",item.value("pauseBefore",0u)),
+        item.value("route",""),item.value("match",""),item.value("condition",""),item.value("waitSeconds",0u),item.value("repaired",false)};
+}
 Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::interactive::Trace& trace){
     require(validRecord(rec)&&matches(rec,row));
     pulse::interactive::Request session;
@@ -420,7 +535,7 @@ Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::i
     if(desktop)session.windowClass=wide(rec.at("windowClass"));
     for(auto& ref:row.at("actions")){
         auto& item=control(rec,ref);
-        session.actions.push_back({item.at("op"),item.value("selector",""),item.value("input",""),item.value("type",0)});
+        session.actions.push_back(localAction(item));
     }
     if(desktop){
         auto outcome=pulse::interactive::desktop(session,alive,trace);
@@ -444,7 +559,8 @@ Response execute(const J& row,const J& values,const Alive& running,const pulse::
         // Validate every destination and substitution before the first network call.
         if(interactiveKind(row.at("kind"))){
             auto reply=interaction(row,data.at(ids[0]),alive,trace);
-            if(grant->revoked)return {false,"cancelled"};
+            if(grant->revoked||!running())return {false,"cancelled"};
+            if(!reply.ok&&GetTickCount64()>=end)return {false,"timeout"};
             return reply;
         }
         for(auto& id:ids)build(row,data.at(id),values);
@@ -574,8 +690,9 @@ void resolve(J& rec){
 }
 } // namespace local
 std::future<Response> test;
+void pollGuide();
 void poll(){
-    dock::tick();local::poll();local::recorder.poll();
+    dock::tick();local::poll();local::recorder.poll();pollGuide();
     if(!done(test))return;
     Response r;
     try{r=test.get();}catch(...){}
@@ -584,6 +701,8 @@ void poll(){
 wstring actionLabel(const string& op){
     if(op=="open")return tr(L"Open page",L"Открыть страницу");
     if(op=="wait")return tr(L"Wait",L"Дождаться элемента");
+    if(op=="navigate")return tr(L"Follow link",L"Перейти по ссылке");
+    if(op=="tab")return tr(L"Select tab",L"Открыть вкладку");
     if(op=="click")return tr(L"Click",L"Нажать");
     if(op=="read")return tr(L"Read number",L"Прочитать число");
     if(op=="rows")return tr(L"Count rows",L"Посчитать строки");
@@ -591,6 +710,10 @@ wstring actionLabel(const string& op){
     if(op=="minimum")return tr(L"Column minimum",L"Минимум по столбцу");
     if(op=="maximum")return tr(L"Column maximum",L"Максимум по столбцу");
     if(op=="fill")return tr(L"Enter text",L"Ввести текст");
+    if(op=="select")return tr(L"Choose an option",L"Выбрать пункт");
+    if(op=="check")return tr(L"Check the box",L"Установить флажок");
+    if(op=="uncheck")return tr(L"Uncheck the box",L"Снять флажок");
+    if(op=="checked")return tr(L"Read checkbox state",L"Проверить флажок");
     if(op=="assist")return tr(L"User sign-in",L"Ручной вход");
     if(op=="file")return tr(L"Manual file selection",L"Выбор файла вручную");
     if(op=="snapshot")return tr(L"Confirm PNG",L"Сохранить PNG с подтверждением");
@@ -599,6 +722,9 @@ wstring actionLabel(const string& op){
     if(op=="maximize")return tr(L"Maximize",L"Развернуть");
     return wide(op);
 }
+#include "study.hpp"
+#include "interaction_setup.hpp"
+void pollGuide(){setup::guide.poll();}
 bool revoking(const J& j){
     const auto op=j.at("op").get<string>();
     return (op=="enabled"||op=="agent")&&j.at("on")==false;
@@ -615,6 +741,7 @@ void handle(const J& j){
         return;
     }
     require(!local::recorder.worker.valid()||revoking(j));
+    require((!setup::guide.token&&!setup::guide.reopen)||revoking(j));
     if(op=="record"){
         auto data=records();auto id=j.at("id").get<string>();
         require(!local::selection.work.valid()&&idOK(id)&&data.contains(id)&&validRecord(data.at(id)));
@@ -626,11 +753,14 @@ void handle(const J& j){
     auto data=records();
     if(op=="add"){
         require(data.size()<48);
-        auto rec=j.at("target");
+        auto rec=j.at("target");require(!rec.contains("alias"));
         rec["enabled"]=true;
         bool interactive=interactiveKind(rec.at("kind"));
         if(rec.at("kind")=="desktop")local::resolve(rec);
-        if(interactive)for(auto& control:rec.at("controls"))control["id"]=newId();
+        if(interactive)for(auto& control:rec.at("controls")){
+            require(!control.contains("tag")&&!control.contains("agentHidden"));
+            control["id"]=newId();
+        }
         require(rec.dump().size()<=32768&&validRecord(rec));
         for(auto& [id,existing]:data.items())require(existing.at("label")!=rec.at("label"));
         pulse::http::Endpoint e;
@@ -651,14 +781,18 @@ void handle(const J& j){
         auto id=j.at("id").get<string>();require(idOK(id)&&data.contains(id));
         auto& rec=data.at(id);
         auto label=wide(rec.at("label"));
+        if(op=="preview"){
+            auto overview=state();
+            overview["connectionPreview"]=inspectDelivery(rec,id);
+            send(overview);return;
+        }
         if(op=="test"){
             require(rec.at("enabled")==true);
             require(!interactiveKind(rec.at("kind")));
             const bool api=rec.at("kind")=="http";
             require(!api||rec.at("method")=="GET"||rec.at("method")=="HEAD");
             if(!approve(tr(L"Send a real test to ",L"Отправить настоящую проверку в ")+label+L"?"))return;
-            J row={{"name","Test"},{"kind",api?"http":"channel"},{"method",rec.value("method","POST")},
-                {"connection",id},{"machine",""},{"args",""},{"origin",""},{"payload",api?"":"WSL Pulse · Test"},{"timeout",8}};
+            auto row=testRow(rec,id);
             test=std::async(std::launch::async,[row]{
                 auto end=GetTickCount64()+8000;
                 return execute(row,J::object(),[&]{return GetTickCount64()<end;});
@@ -670,7 +804,10 @@ void handle(const J& j){
             data.erase(id);
         }else{
             require(op=="enabled"||op=="agent");require(j.at("on").is_boolean());
-            if(j.at("on")==true)require(approve((op=="agent"?L"MCP · ":L"")+label+tr(L"\nAllow use?",L"\nРазрешить использование?")));
+            if(op=="agent"&&j.at("on")==true&&interactiveKind(rec.at("kind"))){
+                require(std::any_of(rec.at("controls").begin(),rec.at("controls").end(),agentControl));
+                require(approve(L"MCP · "+label+setup::guide.exposureText(rec)));
+            }else if(j.at("on")==true)require(approve((op=="agent"?L"MCP · ":L"")+label+tr(L"\nAllow use?",L"\nРазрешить использование?")));
             rec[op]=j.at("on");
         }
     }
@@ -680,7 +817,7 @@ void handle(const J& j){
         Use::revoke(id);
         if(local::recorder.connection==id)local::recorder.cancel();
     }
-    recordEvent(L"Pulse",tr(L"Connections updated",L"Подключения изменены"));
+    recordEvent(L"Airkeep",tr(L"Connections updated",L"Подключения изменены"));
     send(state("saved"));
 }
 } // namespace connections

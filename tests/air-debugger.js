@@ -1,0 +1,90 @@
+// Real inspector and forecast engine. The IPC bridge only records requests.
+const {load,open}=require('./air-fixture')
+const {row,flow,part,forecast}=require('./air-forecast')
+const assert=require('node:assert/strict')
+async function run(browser,lang,width){
+ const {p,emit,errors,click}=await load(browser,{lang,width,height:840,theme:lang?'dark':'light'})
+ const workflow={...flow([
+   row('probe',{name:'Load',sensor:'cpu',out:'usage',okTo:1}),
+   row('compare',{name:'Safe range',op:'between',arg:'usage',out:'allowed',value:25,upper:80,okTo:2}),
+   row('branch',{name:'Choose',arg:'allowed',okTo:3,failTo:4}),
+   row('sub',{name:'Details',parts:[part([
+     row('probe',{name:'System',out:'reachable',sensor:'online',okTo:1}),
+     row('log',{name:'token=never-show-this',delay:3})])]}),
+   row('log',{name:'Hold'})
+ ]),name:'Session test'}
+ await p.evaluate(w=>{cfg.rules=[w];emit({config:cfg})},workflow)
+ await click('page:3');await emit({studio:{token:5},canRestore:true})
+ const r=p.locator('#pulse-studio'),select=a=>r.locator(a).first(),act=a=>select(a).click()
+ await act('[data-a=routes]')
+ await act('.routes [data-visit]:has-text("Session test")')
+ await act('[data-debug-open]')
+ const form=r.locator('.testRoute')
+ const render=async()=>{
+    await act('[data-preview-route]')
+    const data=await p.evaluate(()=>sent.findLast(j=>j.cmd==='forecast'))
+    assert.ok(data)
+    const result=forecast(data.rule,data.options,true)
+    await emit({forecast:{id:data.id,valid:true,result}})
+    await form.locator('[data-debug=next]').waitFor()
+    return {result,...data}
+ }
+ let res=await render()
+ assert.equal(res.rule.name,workflow.name)
+ assert.equal(res.result.trace.at(-1)[0],'4')
+ assert.match(await form.locator('.debugNow').innerText(),/usage = 35/)
+ assert.doesNotMatch(await form.innerText(),/never-show-this/)
+ await act('[data-break="3"]')
+ await act('[data-debug=play]')
+ await form.locator('[data-frame="2"][aria-current=step]').waitFor()
+ await p.waitForTimeout(770)
+ assert.equal(await form.locator('[aria-current=step]').getAttribute('data-frame'),'2')
+ assert.equal(await r.locator('.routeCurrent').count(),1)
+ assert.ok(await r.locator('.routeEdge').count()>=2)
+ assert.match(await r.locator('.routeCurrent').innerText(),/Choose/)
+ assert.equal((await form.locator('.debugNow').innerText()).match(/allowed = true/gi)?.length,1)
+ await p.screenshot({path:'build/airkeep/series/debug-'+lang+'-'+width+'.png'})
+ await act('[data-debug=next]')
+ assert.match(await form.locator('.debugNow').innerText(),/#4\/1/)
+ await form.locator('[data-debug=next]').press('Shift+F10')
+ assert.equal(await form.locator('[aria-current=step]').getAttribute('data-frame'),'2')
+ await act('[data-frame="4"]')
+ const waiting=await form.locator('.debugNow').innerText()
+ assert.match(waiting,lang?/Задержка 3 с/:/Delay 3 s/)
+ assert.doesNotMatch(waiting,/ · time|never-show-this/)
+ await act('[data-debug=home]')
+ await act('[data-conditions=busy]')
+ assert.equal(await form.locator('.debugNow').count(),0)
+ await emit({forecast:{id:res.id,result:res.result,valid:true}})
+ assert.equal(await form.locator('.debugNow').count(),0)
+ let m=await render()
+ assert.equal(m.result.trace.at(-1)[0],'5')
+ await act('[data-frame="2"]')
+ assert.equal((await form.locator('.debugNow').innerText()).match(/allowed = false/gi)?.length,1)
+ await act('[data-conditions=normal]')
+ await act('.probeInputs summary')
+ await form.locator('[data-probe-input=usage]').fill('80')
+ await form.locator('[data-probe-input=reachable]').selectOption('0')
+ await form.locator('[data-sample=event]').selectOption('timeout')
+ await form.locator('[data-sample-index]').fill('4/2')
+ m=await render()
+ assert.equal(m.options.targetPath,'4/2')
+ assert.deepEqual(m.options.inputs,{usage:80,reachable:false})
+ assert(m.result.trace.some(([k,v])=>k==='4/2'&&v==='timeout'))
+ assert.equal(m.result.ok,false)
+ await act('[data-frame="3"]')
+ assert.match(await form.locator('.debugNow').innerText(),/reachable = false/)
+ await act('.testRoute>summary')
+ await r.locator('.routeCurrent').waitFor({state:'detached'})
+ assert.equal(await r.locator('.routeCurrent').count(),0)
+ assert.equal(await select('[data-a=apply]').isDisabled(),true)
+ assert.deepEqual(await p.evaluate(()=>sent.filter(j=>['runManual','studio','flow','power','workspace','connection','exec'].includes(j.cmd))),[])
+ assert.deepEqual(errors,[])
+ await p.close()
+ console.log('PASS board debugger, typed sensors, redacted values, trace navigation, breakpoints and no execution',lang,width)
+}
+;(async()=>{
+ const b=await open()
+ try{for(const [lang,width] of [[0,1320],[1,1170],[1,860]])await run(b,lang,width)}
+ finally{await b.close()}
+})().catch(err=>{console.error(err);process.exitCode=1})

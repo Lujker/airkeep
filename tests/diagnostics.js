@@ -25,7 +25,7 @@ function nativeTests(){
  return native.stdout.trim().split('\n').map(line=>JSON.parse(line))
 }
 const truth=nativeTests()
-async function setup(b,lang,scale,width,height){
+async function setup(b,lang,scale,width,height,{theme='system',version=''}={}){
  const page=await b.newPage({viewport:{width,height},deviceScaleFactor:scale,locale:lang?'ru-RU':'en-US'})
  page.setDefaultTimeout(5000)
  const errors=[]
@@ -36,7 +36,7 @@ async function setup(b,lang,scale,width,height){
  })
  await page.goto(pathToFileURL(path.resolve('src/dashboard.html')).href)
  await page.addScriptTag({path:'src/studio.js'})
- await page.evaluate(lang=>{
+ await page.evaluate(({lang,theme,version})=>{
    window.cfg={machines:[
       {name:'Ubuntu-24.04',running:true,managed:true,keep:true,state:'Running',plan:[]},
       {name:'Debian',running:false,managed:true,hold:'manual',blocked:true,state:'Stopped',plan:[]},
@@ -59,9 +59,9 @@ async function setup(b,lang,scale,width,height){
     cpuTop:[{name:'Editor.exe',cpu:5.7,ram:1996,count:4},{name:'browser.exe',count:12,cpu:4.7,ram:3680}]}
    window.sample=(delta={})=>emit({modeStatus:{...statusData,...delta}})
    window.guest=()=>emit({linux:[{machine:'Ubuntu-24.04',procs:[{pid:300,token:'1',exe:'example',cpu:1,mem:731}],units:[]}]})
-   emit({init:{},page:-1,config:cfg})
+   emit({init:{theme},page:-1,config:cfg,version})
    emit({modes,targets});sample()
- },lang)
+ },{lang,theme,version})
  const click=key=>page.locator('[data-a="'+key+'"]').first().click()
  const shot=async label=>{
    if(!screenshots)return
@@ -140,11 +140,16 @@ async function run(b,lang,scale,width,height,full){
   await p.evaluate(()=>emit({linux:[{machine:'Ubuntu-24.04',brief:true,totals:{mem:891,cpu:8.2,count:24},uptime:875}]}))
   assert.match(await el('#dxTable').innerText(),/891 MiB/)
   assert.equal(await el('#dxTable button').count(),3)
+  assert.equal(await el('#dxCare [data-a="jumpWSL:4:0"]').count(),1)
+  assert.equal(await el('#dxCare [data-a="jumpWSL:9:2"]').count(),1)
+  assert.equal(await el('#dxCare [data-a="jumpWSL:7:1"]').count(),1)
+  assert.match(await el('#dxCare').innerText(),/TRIM/)
   await verifyLayout(p);await shot('wsl')
   const stops=await p.evaluate(()=>sent.filter(x=>x.cmd==='power').length)
   await p.evaluate(()=>{emit({config:{...cfg,machines:cfg.machines.map((x,i)=>i===0?{...x,blocked:true,hold:'manual'}:x)}});sample()})
   assert.match(await el('#dxAdvice').innerText(),/опрос на паузе|probes paused/)
   assert.equal(await p.evaluate(()=>sent.filter(x=>x.cmd==='power').length),stops)
+  assert.equal(await el('#dxCare [data-a="jumpWSL:4:0"]').count(),0)
   await verifyLayout(p);await shot('hold')
   await p.evaluate(()=>{
     guest()
@@ -190,11 +195,12 @@ async function run(b,lang,scale,width,height,full){
   await click('dxPlan')
   assert.ok(await el('#dxChoice').isVisible())
   await verifyLayout(p);await shot('plan')
-  await el('#dxChoice').selectOption('p3')
-  assert.match(await el('#dxPlanSummary').innerText(),/Gaming|Игры/)
+  assert.equal(await el('#dxChoice option[value^=p]').count(),0)
+  await el('#dxChoice').selectOption('s5')
+  assert.match(await el('#dxPlanSummary').innerText(),/5/)
   await el('#dxMinutes').selectOption('15')
   await click('dxStart')
-  assert.deepEqual(await last(),{cmd:'mode',op:'trial',active:0,rev:7,serial:8,minutes:15,index:3,pace:0})
+  assert.deepEqual(await last(),{cmd:'mode',op:'trial',active:0,rev:7,serial:8,minutes:15,index:-1,pace:5})
   assert.equal(await el('#dxRunning').isVisible(),false)
   await el('#dxChoice').selectOption('s10')
   await click('dxStart')
@@ -277,23 +283,40 @@ async function scenarioDraft(b,lang){
  const {page:p,click,shot,errors}=await setup(b,lang,1,1180,800)
  try{
    await click('dxPlan')
-   await p.selectOption('#dxChoice',lang?'p3':'s5')
+   await p.selectOption('#dxChoice',lang?'s10':'s5')
    await p.selectOption('#dxMinutes','15')
    await click('dxDraft')
    await p.evaluate(()=>emit({studio:{token:5},canRestore:true}))
    const root=p.locator('#pulse-studio'),act=a=>root.locator('[data-a="'+a+'"]').click()
    await root.locator('.testRoute summary').click()
+   await root.locator('[data-sample-ram]').fill('89')
    await root.locator('[data-preview-route]').click()
    const proposal=await p.evaluate(()=>sent.findLast(j=>j.cmd==='forecast'))
    assert.ok(proposal?.rule?.graph?.length===5,JSON.stringify(proposal))
    const graph=proposal.rule.graph
    assert.equal(proposal.rule.on,false)
    assert.equal(graph[3].kind,'tune')
-   assert.equal(graph[3].tune,lang?'profile':'pace')
+   assert.equal(graph[3].tune,'pace');assert.equal(graph[3].level,lang?10:5)
    assert.equal(graph[3].minutes,15)
    assert.equal(graph[2].failTo,4)
    assert.ok(!await p.evaluate(()=>sent.some(j=>['runManual','studio','mode','power'].includes(j.cmd))))
-   await p.evaluate(id=>emit({forecast:{id,valid:true,result:{trace:[['1','ok',0],['2','ok',1],['3','yes',1],['4','assumed',1]],seconds:1,variables:{used:89,apiSecret:34567}}}}),proposal.id)
+   assert.equal(proposal.options.memory,89)
+   const deliver=(id,result)=>p.evaluate(({id,result})=>emit({forecast:{id,valid:true,result}}),{id,result})
+   // A reply without the non-execution guarantee must not populate the inspector.
+   await deliver(proposal.id,{trace:[['1','ok',0]],variables:{used:89}})
+   assert.equal(await root.locator('.debugNow').count(),0)
+   assert.match(await root.locator('[data-forecast]').innerText(),/Расчёт недоступен|Cannot simulate/)
+   await root.locator('[data-preview-route]').click()
+   const fresh=await p.evaluate(()=>sent.findLast(j=>j.cmd==='forecast'))
+   assert.notEqual(fresh.id,proposal.id)
+   const simulated=process.env.PULSE_VALIDATE
+      ?require('./air-forecast').forecast(fresh.rule,fresh.options,true)
+      :{executed:false,ok:true,trace:[['1','ok',0],['2','ok',1],['3','yes',1],['4','assumed',1]],seconds:1,
+        frames:[{values:{used:89}},{values:{used:89}},{values:{used:89}},{values:{used:89}}]}
+   assert.equal(simulated.frames[0].values.used,89)
+   assert.equal(simulated.trace.at(-1)[0],'4')
+   simulated.frames[0].values.apiSecret=34567
+   await deliver(fresh.id,simulated)
    const result=await root.locator('.testRoute').innerText()
    assert.match(result,/used = 89/)
    assert.ok(!result.includes('34567'))

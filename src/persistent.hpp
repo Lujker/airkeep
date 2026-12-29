@@ -124,31 +124,34 @@ DWORD setup(const wstring& options){
     auto temp=folder+L"\\"+guidText(id),backup=temp+L".old";
     if(auto rc=stage(temp))return rc;
     auto cmd=base+hash+L" "+to_wstring(grant);
+    auto describe=[&]{
+        SERVICE_DESCRIPTIONW desc{const_cast<LPWSTR>(L"Airkeep handles confirmed manual Windows service, startup and power plan changes.")};
+        ChangeServiceConfig2W(svc.h,SERVICE_CONFIG_DESCRIPTION,&desc);
+    };
     if(fresh){
         if(!MoveFileW(temp.c_str(),file.c_str())){auto e=GetLastError();DeleteFileW(temp.c_str());return e;}
-        svc.h=CreateServiceW(scm.h,serviceId,L"WSL Pulse Service",access,SERVICE_WIN32_OWN_PROCESS,SERVICE_AUTO_START,
+        svc.h=CreateServiceW(scm.h,serviceId,L"Airkeep Service",access,SERVICE_WIN32_OWN_PROCESS,SERVICE_AUTO_START,
             SERVICE_ERROR_NORMAL,cmd.c_str(),nullptr,nullptr,nullptr,nullptr,nullptr);
         if(!svc.h){auto e=GetLastError();DeleteFileW(file.c_str());RemoveDirectoryW(folder.c_str());return e;}
-        SERVICE_DESCRIPTIONW desc{const_cast<LPWSTR>(L"WSL Pulse: handles confirmed manual Windows service, startup and power plan changes.")};
-        ChangeServiceConfig2W(svc.h,SERVICE_CONFIG_DESCRIPTION,&desc);
+        describe();
         return transition(svc.h,true);
     }
     alignas(QUERY_SERVICE_CONFIGW) BYTE oldData[8192]{};DWORD len{};
     auto old=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(oldData);
     DWORD rc=QueryServiceConfigW(svc.h,old,sizeof(oldData),&len)?transition(svc.h,false):GetLastError();
     if(rc){DeleteFileW(temp.c_str());return rc;}
-    auto configure=[&](const wchar_t* command,DWORD boot){
-        return ChangeServiceConfigW(svc.h,SERVICE_NO_CHANGE,boot,SERVICE_NO_CHANGE,command,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr);
+    auto configure=[&](const wchar_t* command,DWORD boot,const wchar_t* label){
+        return ChangeServiceConfigW(svc.h,SERVICE_NO_CHANGE,boot,SERVICE_NO_CHANGE,command,nullptr,nullptr,nullptr,nullptr,nullptr,label);
     };
     if(!ReplaceFileW(file.c_str(),temp.c_str(),backup.c_str(),0,nullptr,nullptr)){
         auto error=GetLastError();DeleteFileW(temp.c_str());if(state.running)transition(svc.h,true);return error;
     }
-    rc=configure(cmd.c_str(),SERVICE_AUTO_START)?transition(svc.h,true):GetLastError();
+    rc=configure(cmd.c_str(),SERVICE_AUTO_START,L"Airkeep Service")?transition(svc.h,true):GetLastError();
     if(rc){
-        if(!MoveFileExW(backup.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING)||!configure(old->lpBinaryPathName,old->dwStartType))
+        if(!MoveFileExW(backup.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING)||!configure(old->lpBinaryPathName,old->dwStartType,old->lpDisplayName))
             return ERROR_PARTIAL_COPY;
         if(state.running)transition(svc.h,true);
-    }else DeleteFileW(backup.c_str());
+    }else {describe();DeleteFileW(backup.c_str());}
     return rc;
 }
 // Called only after the interactive uninstaller has asked to remove the service.
@@ -214,7 +217,7 @@ void manage(const J& j){
         bool on=j.at("on").get<bool>();
         if(on&&!bound(state,true,scope)){publish();return notice(tr(L"Check service and permissions",L"Проверьте службу и разрешения"));}
         setEnabled(on);publish();
-        record(L"WSL Pulse Service",on?tr(L"Enabled",L"Включено"):tr(L"Off",L"Выключено"));return;
+        record(L"Airkeep Service",on?tr(L"Enabled",L"Включено"):tr(L"Off",L"Выключено"));return;
     }
     require(lifecycle(op)&&!state.error&&(op==L"install"?!state.installed:state.owned));
     bool install=op==L"install"||op==L"update";
@@ -257,7 +260,7 @@ void poll(){
             if(requested==L"remove")setEnabled(false);
         }
         updateLink();publish();
-        record(L"WSL Pulse Service",requested+(code?wstring(tr(L" · Windows error ",L" · Ошибка Windows "))+to_wstring(code):tr(L" · OK",L" · Готово")));
+        record(L"Airkeep Service",requested+(code?wstring(tr(L" · Windows error ",L" · Ошибка Windows "))+to_wstring(code):tr(L" · OK",L" · Готово")));
     }
     auto now=GetTickCount64();
     if(now<nextProbe||waiting||child.value||(!enabled&&!primary.visible()))return;

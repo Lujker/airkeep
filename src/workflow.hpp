@@ -50,7 +50,11 @@ bool check(const J& row){
     if(!symbol(row.at("arg")))return false;
     if(type=="branch")return true;
     auto op=row.at("op").get<string>();
-    if(type=="compare")return oneOf(op,{"gt","ge","eq","lt","le","ne"})&&scalar(row.at("value"));
+    if(type=="compare"){
+        if(!scalar(row.at("value")))return false;
+        if(op=="between"||op=="outside")return row.contains("upper")&&scalar(row.at("upper"))&&row.at("value")<=row.at("upper");
+        return oneOf(op,{"gt","ge","eq","lt","le","ne"});
+    }
     return op=="not"||((op=="and"||op=="or")&&symbol(row.at("arg2")));
 }
 using Types=std::map<string,bool>; // true = integer, false = flag
@@ -167,7 +171,7 @@ struct Session {
     // Only the owning worker writes these fields. The UI reads after future::get.
     ULONGLONG finishedAt{};
     string stopReason;
-    J result=J::object(),events=J::array(),completed=J::array();
+    J result=J::object(),events=J::array(),completed=J::array(),waitNotes=J::array();
     void finishChild(const string& where,const string& code,ULONGLONG begin){
         const auto end=GetTickCount64();
         std::lock_guard lock(guard);
@@ -274,12 +278,19 @@ bool evaluate(const J& row,J& vars,const Run& run,const string& path){
     string type=row.at("kind");
     if(type=="wait")return true;
     if(connections::handles(type)){
+        int position=0;
         auto response=connections::execute(row,vars,[&]{return run->alive();},[&](int n,const string& op){
+            position=n;
             run->trace(path+"/"+std::to_string(n),type+" · "+op);
         });
         run->trace(path,type+" · "+response.code);
         if(!response.ok){
-            if(response.code=="cancelled"||response.code=="timeout")run->stopReason=response.code;
+            std::lock_guard lock(run->guard);
+            if(oneOf(response.code,{"waitReady","waitChange","waitPositive","waitChecked","waitUnchecked","waitTarget","waitBaseline"})){
+                if(run->waitNotes.size()<16)run->waitNotes.push_back(J::array({path,position,response.code}));
+                run->stopReason=(response.code=="waitBaseline"||response.code=="waitTarget")?"blocked":"timeout";
+            }
+            else if(response.code=="cancelled"||response.code=="timeout")run->stopReason=response.code;
             else if(oneOf(response.code,{"blocked","locked","protected","origin","busy"}))run->stopReason="blocked";
         }
         if(row.contains("out")&&(response.ok||response.value!=0))vars[row.at("out").get<string>()]=response.value;
@@ -301,7 +312,10 @@ bool evaluate(const J& row,J& vars,const Run& run,const string& path){
         if(type=="compare"){
             if(!a.is_number_integer())return false;
             const auto& b=row.at("value");string op=row.at("op");
-            value=op=="ge"?a>=b:op=="gt"?a>b:op=="lt"?a<b:op=="le"?a<=b:op=="eq"?a==b:a!=b;
+            if(op=="between"||op=="outside"){
+                const bool within=a>=b&&a<=row.at("upper");
+                value=op=="between"?within:!within;
+            }else value=op=="ge"?a>=b:op=="gt"?a>b:op=="lt"?a<b:op=="le"?a<=b:op=="eq"?a==b:a!=b;
         }else{
             if(!a.is_boolean())return false;
             if(type=="branch"){run->trace(path,argument+" = "+a.dump());return a.get<bool>();}

@@ -1,5 +1,6 @@
 // Read-only for the account which installed the service. No writes to a user
 // directory from LocalSystem. Collection is independent of manual actions.
+#include "engine_time.hpp"
 namespace recorder {
 using namespace pulse;
 using std::wstring;

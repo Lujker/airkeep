@@ -9,9 +9,9 @@
  font-family:"Segoe UI Variable","Segoe UI",sans-serif;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.42;letter-spacing:.002em;
  color-scheme:dark;user-select:none;--ink:#071b25;
 }
-:root.light,[data-tone=light]{color-scheme:light;--fg:#1a2131;--sub:#535d70;--faint:#667189;--stroke:#27385b1b;--strong:#27385b31;--soft:#283e680b;--hover:#35497b14;
+:root.light,[data-tone=light]{color-scheme:light;--fg:#1a2131;--sub:#535d70;--faint:#515e74;--stroke:#27385b1b;--strong:#27385b31;--soft:#283e680b;--hover:#35497b14;
  --surface:#eff4faf0;--card:#fdfdff;--panel:#f8faff;--base:#f1f4fb;--overlay:#f7f9ffe9;--ring:inset 0 1px 0 #fffe;
- --accent:#065d89;--sky:#067aaa;--violet:#7356c9;--green:#077b61;--amber:#965407;--rose:#bb366b;--blue:#286cce;--teal:#038588;
+ --accent:#075b9d;--sky:#055d8b;--violet:#5b42ad;--green:#07614d;--amber:#844708;--rose:#a22c5c;--blue:#1955ab;--teal:#055e67;
  --fill:#0a93cc19;--shadow:0 18px 48px #07193c33,0 4px 14px #020f2c1f;--ink:#fff}
 :root.solid{--surface:var(--base);--overlay:var(--panel);--glass:none}
 :root.hc{--fg:#fff;--sub:#fff;--accent:#ffe34a;--fill:#ffe34a33;--surface:black;--card:black;--base:#000;--panel:black;--overlay:black;--stroke:#fff;--strong:#fff;--ink:#000;--glass:none}
@@ -179,6 +179,18 @@ button.guestGrid{width:100%;padding:11px 7px;min-height:52px;justify-items:start
 .island#middle{min-width:0;padding:3px 4px;box-shadow:0 8px 25px #060b2b55,var(--ring);border-color:color-mix(in srgb,var(--accent) 32%,var(--strong))}
 #middle button{width:100%;text-align:left;gap:10px;padding:4px 8px}
 #middle .label strong{font-size:12px}
+#middle button>*{pointer-events:none}
+#middle .focusPosition{color:var(--dock-title);font-size:10px;font-weight:600;letter-spacing:.02em;line-height:1.75;border-radius:12px;flex:none;padding-inline:5px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,currentColor 10%,transparent)}
+.focusArrows{display:inline-flex;align-items:center;gap:3px;border-radius:15px;background:var(--soft);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.focusArrows .ib{border-radius:50%}
+@media(min-width:881px){#middle button{gap:7px}}
+@media(max-width:880px){#middle .focusPosition{display:none}}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ #middle .label.enterNext,#middle .label.enterPrev{animation:swapFocus .14s cubic-bezier(.15,.75,.22,1)}
+ #middle .label.enterPrev{--travel:-6px}
+ .hc #middle .label.enterNext,.hc #middle .label.enterPrev{animation:none}
+}
+@keyframes swapFocus{from{transform:translateY(var(--travel,6px));opacity:.58}to{transform:none;opacity:1}}
 #middle .label small{font-size:10.5px}
 #middle .progress{height:3px;width:97%;margin-top:3px;background:var(--stroke);border-radius:8px;overflow:hidden}
 .progress i{display:block;height:100%;background:var(--c,var(--accent));border-radius:8px;transition:width 270ms}

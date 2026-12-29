@@ -7,6 +7,25 @@
 
 namespace pulse {
 using Number = std::uint64_t;
+// WSL may take longer to answer than the configured scan interval. Wait
+// from completion after an error, otherwise a timeout immediately spawns
+// another wsl.exe. User requests bypass this schedule, never the active scan.
+struct InventoryCadence {
+    unsigned failures{};
+    bool hadGuests{};
+    unsigned retrySeconds{};
+    void complete(bool known,bool present,unsigned interval){
+        if(known){
+            failures=retrySeconds=0;hadGuests=present;return;
+        }
+        hadGuests=hadGuests||present;
+        failures=std::min(failures+1,5u);
+        retrySeconds=std::max(interval,hadGuests?std::min(5u<<(failures-1),60u):60u);
+    }
+    Number next(Number now,Number scheduled)const{
+        return retrySeconds?now+Number(retrySeconds)*1000:scheduled;
+    }
+};
 struct Ticks { Number idle, kernel, user; };
 
 inline std::optional<int> utilization(Ticks prev, Ticks now) {

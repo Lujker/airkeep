@@ -22,7 +22,7 @@ async function fixture(b,lang){
  const state=()=>p.evaluate(()=>[S.screen,S.panel,S.dist,S.sub])
  const reset=async()=>{await click('reset','#lab');if(!ru)await click('theme','#lab')}
  try{
-  await p.goto(pathToFileURL(path.join(dir,'Pulse-Desktop'+(ru?'-RU':'')+'.html')).href)
+  await p.goto(pathToFileURL(path.join(dir,'Airkeep-Desktop'+(ru?'-RU':'')+'.html')).href)
   await reset()
   await key('Alt+2');await click('guestTab:terminal')
   await field('consoleDraft').fill('keep this edit')

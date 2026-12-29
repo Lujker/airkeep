@@ -115,16 +115,62 @@ struct Trace {
 J figures(const Point& p){
     return {{"free",p.free},{"cpu",p.cpu},{"vm",p.vm},{"pulse",p.pulse},{"appCpu",p.appCpu},{"ram",p.ram}};
 }
+// Compare equivalent windows, not two convenient individual readings.
+// appCpu is in hundredths of one percentage point of machine CPU.
+struct CostWindow {
+    int count{},cpu=-1,self=-1,spread=-1,memory=-1;
+    ULONGLONG span{};
+    static int middle(std::vector<int> values){
+        if(values.empty())return -1;
+        std::sort(values.begin(),values.end());
+        auto m=values.size()/2;
+        return values.size()%2?values[m]:values[m-1]+(values[m]-values[m-1])/2;
+    }
+    static CostWindow read(const Trace& samples,ULONGLONG end){
+        CostWindow result;
+        if(end<30000)return result;
+        ULONGLONG first{},last{};
+        std::vector<int> total,app,ram;
+        for(auto& p:samples.rows){
+            if(p.t>end||end-p.t>30000)continue;
+            if(p.appCpu<0||p.cpu<0||p.pulse<0||(result.count&&p.t-last>gap))return {};
+            if(!result.count)first=p.t;
+            ++result.count;
+            last=p.t;total.push_back(p.cpu);app.push_back(p.appCpu);ram.push_back(p.pulse);
+        }
+        result.span=last-first;
+        if(result.count>=3&&result.span>=20000){
+            result.cpu=middle(total);result.self=middle(app);result.memory=middle(ram);
+            for(auto& n:app)n=std::abs(n-result.self);
+            result.spread=middle(app);
+        }
+        return result;
+    }
+    J value()const{
+        return {{"n",count},{"span",span/1000},{"cpu",cpu},{"appCpu",self},{"mad",spread},{"private",memory}};
+    }
+};
+inline J compareCost(CostWindow before,CostWindow after){
+    const bool enough=before.self>=0&&after.self>=0;
+    const bool mixed=enough&&std::abs(after.cpu-before.cpu)>10;
+    int margin=enough?std::max(10,before.spread+after.spread):-1;
+    int delta=after.self-before.self;
+    const char* status=!enough?"missing":mixed?"mixed":std::abs(delta)<=margin?"similar":delta<0?"lower":"higher";
+    return {{"before",before.value()},{"after",after.value()},{"margin",margin},{"status",status}};
+}
 struct Comparison {
+    J impact;
     bool open{};
     Point start{};
     std::array<std::optional<Point>,2> after;
     std::array<bool,2> missed{};
     static constexpr unsigned delays[]={30000,120000};
-    void begin(const Point& p){open=true;start=p;missed={};after={};}
-    void observe(const Point& p){
+    void begin(const Point& p){open=true;start=p;missed={};after={};impact=nullptr;}
+    void observe(const Point& p,const Trace* observed=nullptr){
         if(!open)return;
         if(p.t<start.t){open=false;return;}
+        if(observed&&p.t>=start.t+120000&&impact.is_null())impact=compareCost(
+            CostWindow::read(*observed,start.t),CostWindow::read(*observed,start.t+120000));
         for(size_t i=0;i<after.size();++i){
             auto target=start.t+delays[i];
             if(p.t<target||after[i]||missed[i])continue;
@@ -141,7 +187,7 @@ struct Comparison {
             slots.push_back({{"seconds",delays[i]/1000},{"missed",absent},
                 {"actual",p?J((p->t-start.t)/1000):J(nullptr)},{"point",p?figures(*p):J(nullptr)}});
         }
-        return {{"elapsed",(now-start.t)/1000},{"start",figures(start)},{"checks",slots}};
+        return {{"elapsed",(now-start.t)/1000},{"start",figures(start)},{"checks",slots},{"impact",impact}};
     }
 } comparison;
 struct Trial {

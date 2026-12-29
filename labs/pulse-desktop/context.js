@@ -59,7 +59,7 @@ function contextPanel(){
  const attached=[['',L('Use preset','По умолчанию')],...layouts.map(k=>[k,k]),...customNames]
  const options=attached.map(([v,t])=>'<option value="'+esc(v)+'"'+((r.bindings[choice]||'')===v?' selected':'')+'>'+esc(t)+'</option>').join('')
  const selected=r.layouts.find(x=>x.id===r.bindings[choice])
- return '<div class="card v">'+titleBar(L('Visual profiles','Профили оформления'),btn('pop:profiles',profiles()[cfg().profile],'point','link'))+
+ return '<div class="card v">'+titleBar(L('Bar layouts','Раскладки панели'),btn('pop:profiles',profiles()[cfg().profile],'point','link'))+
  '<p>'+esc(modeName())+(r.manual!=null?' · '+L('overrides automatic choices','имеет приоритет')+(r.enabled&&r.observed?' · '+contexts()[r.observed]:''):'')+'</p>'+
  '<div class="setting">'+glyph('clock')+label(L('Switch automatically','Переключать автоматически'),L('Only simulated conditions below','Только условия макета ниже'))+toggle('autoContext',r.enabled,L('Automatic mode','Автоматический режим'))+'</div>'+
  '<div class="actions">'+contexts().map((t,i)=>btn('context:'+i,t,'',chosen(r.observed,i),'',r.enabled?'':'disabled')).join('')+'</div>'+
@@ -69,7 +69,7 @@ function contextPanel(){
  '<label class="v profileLink">'+L('Choose a layout','Выбрать раскладку')+'<select id="profileLayout">'+options+'</select></label>'+
  '<div class="actions">'+btn('saveCustom',L('Save current layout','Сохранить текущую'),'plus')+
  (selected?btn('dropCustom',L('Remove layout…','Удалить раскладку…'),'close','danger'):'')+'</div>'+
- (S.dropping?note(L('Choose a replacement. All linked profiles will use it.','Выберите замену для всех связанных профилей.'))+
+ (S.dropping?note(L('Choose a replacement. All linked layouts will use it.','Выберите замену для всех связанных раскладок.'))+
   '<div class="actions">'+layouts.map((t,i)=>btn('replaceCustom:'+i,t)).join('')+btn('dropCancel',cancelLabel())+'</div>':'')+'</div>'
 }
 function changeProfileLayout(value){

@@ -85,16 +85,19 @@ struct Progress {
     int percent=-1,checkedFeeds{},totalFeeds{};
     ULONGLONG serial{},started{},received{},total{},lastByte{},lastSample{},sampleBytes{},rate{};
     bool open=false,requested=false;
-    void begin(){
+    void begin(bool allowCancel=true){
         std::lock_guard lock(guard);
         ++serial;started=lastByte=lastSample=GetTickCount64();
         stage="prepare";percent=-1;received=total=sampleBytes=rate=0;
-        open=true;requested=false;
+        open=allowCancel;requested=false;
     }
     void set(string next,int value=-1){
         std::lock_guard lock(guard);
         if(next.empty()){started=0;open=requested=false;}
-        if(next!=stage)lastByte=GetTickCount64();
+        if(next!=stage){
+            lastByte=lastSample=GetTickCount64();
+            received=total=sampleBytes=rate=0;
+        }
         stage=std::move(next);percent=value;checkedFeeds=totalFeeds=0;
     }
     void catalog(int finishedSources,int count){
@@ -141,6 +144,21 @@ struct Progress {
 };
 Progress progress;
 J sentProgress;
+// Pass the size from the read-locked source. Once an export has been written,
+// finish the first verification even if the owner cancels its follow-up action.
+wstring verifyFile(const fs::path& file,ULONGLONG length,bool finishCopy=false,const char* label="verify"){
+    progress.set(label);
+    if(!length||(!finishCopy&&progress.stopped()))return {};
+    progress.sample(0,length);
+    ULONGLONG consumed{};
+    auto digest=hashFileReading(file,[&](ULONGLONG read){
+        consumed=read;
+        if(read>length)return false;
+        progress.sample(read,length);
+        return finishCopy||!progress.stopped();
+    });
+    return consumed==length?digest:wstring{};
+}
 int catalogIndex=-1;
 struct OutputMeter {
     string tail,phase="setup";
@@ -403,7 +421,9 @@ void probe(const J& j){
 }
 bool offline(const wstring& name){
     auto list=query(true);
-    return list&&std::find(list->begin(),list->end(),name)==list->end();
+    return list&&std::none_of(list->begin(),list->end(),[&](const auto& x){
+        return !_wcsicmp(name.c_str(),x.c_str());
+    });
 }
 bool emptyFolder(const wstring& path){
     return localPath(path)&&(!fs::exists(path)||(fs::is_directory(path)&&fs::is_empty(path)));
@@ -412,6 +432,44 @@ bool emptyFolder(const wstring& path){
 bool deleteWithoutBackup(const J& j){
     return j.value("op","")=="delete"&&j.value("withoutBackup",false)&&j.contains("backup")&&j.at("backup")==""&&
         j.contains("match")&&j.at("match")==j.at("machine")&&bootName(wide(j.at("machine")));
+}
+// WSL exports an uncompressed TAR. A hash alone cannot tell us whether the
+// file is a readable, complete archive. Keep a read lock through listing,
+// hashing and the eventual operation. No archive member is extracted.
+bool readableExport(const wstring& path,HANDLE reader,ULONGLONG bytes){
+    if(bytes<1536||bytes%512)return false;
+    std::array<unsigned char,1024> block{};
+    DWORD count{};
+    if(!ReadFile(reader,block.data(),512,&count,nullptr)||count!=512||!block[0])return false;
+    LARGE_INTEGER tail{};tail.QuadPart=-LONGLONG(block.size());
+    if(!SetFilePointerEx(reader,tail,nullptr,FILE_END)||
+       !ReadFile(reader,block.data(),DWORD(block.size()),&count,nullptr)||count!=block.size()||
+       std::any_of(block.begin(),block.end(),[](auto b){return b!=0;}))return false;
+    return execute(systemFile(L"tar.exe"),L"tar.exe -tf "+quotedArg(path));
+}
+bool beforeDiskChange(const J& j){
+    const auto op=j.value("op","");
+    return op=="compact"||op=="move"||op=="clone"||(op=="delete"&&!deleteWithoutBackup(j));
+}
+// Include steps inside branches and subgraphs. Compare names as WSL does.
+// An argument mentioning a different guest with the same prefix is not a link.
+bool refersToGuest(const J& node,const wstring& name){
+    if(node.is_object()){
+        auto m=node.find("machine");
+        if(m!=node.end()&&m->is_string()&&!_wcsicmp(wide(*m).c_str(),name.c_str()))return true;
+    }
+    if(!node.is_structured())return false;
+    return std::any_of(node.begin(),node.end(),[&](const auto& child){
+        return child.is_structured()&&refersToGuest(child,name);
+    });
+}
+bool removalVerified(const wstring& name){
+    // Use this only after a successful --unregister. A failed inventory
+    // request cannot justify deleting a saved configuration.
+    auto names=query(false);
+    return names&&std::none_of(names->begin(),names->end(),[&](const auto& other){
+        return !_wcsicmp(name.c_str(),other.c_str());
+    });
 }
 #include "image_transfer.hpp"
 J perform(const J& j){
@@ -441,11 +499,14 @@ J perform(const J& j){
             auto file=wide(j.at("file"));require(localPath(file)&&fs::is_regular_file(file));
             Handle source;
             if(j.contains("expectedHash")){
-                progress.set("verify");
                 source.value=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
-                if(source.value==INVALID_HANDLE_VALUE||hashFile(file)!=wide(j.at("expectedHash")))return {{"ok",false},{"issue","digest"}};
+                if(source.value==INVALID_HANDLE_VALUE)return {{"ok",false},{"issue","digest"}};
+                const auto observedDigest=verifyFile(file,fs::file_size(file));
+                if(progress.stopped())return {{"ok",false},{"issue","cancelled"}};
+                if(!checksum(observedDigest)||observedDigest!=wide(j.at("expectedHash")))return {{"ok",false},{"issue","digest"}};
             }
             if(j.contains("expectedHash"))if(auto error=check();!error.is_null())return error;
+            if(!progress.seal())return {{"ok",false},{"issue","cancelled"}};
             progress.set("import");
             auto ext=fs::path(file).extension().wstring();
             if(ext==L".wsl")return registered(run(L"--install --from-file "+quotedArg(file)+suffix));
@@ -487,9 +548,9 @@ J perform(const J& j){
         if(!error.empty())return failure(error);
         Handle guard(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
         require(guard.value!=INVALID_HANDLE_VALUE);
-        progress.set("verify");
+        const auto observedDigest=verifyFile(file,fs::file_size(file));
         if(progress.stopped())return failure("cancelled");
-        if(_wcsicmp(hashFile(file).c_str(),sha.c_str()))return failure("digest");
+        if(!checksum(observedDigest)||_wcsicmp(observedDigest.c_str(),sha.c_str()))return failure("digest");
         if(auto problem=check();!problem.is_null())return problem;
         if(!progress.seal())return failure("cancelled");
         progress.set("install");
@@ -517,47 +578,103 @@ J perform(const J& j){
         return ok(apt?root(L"apt-get update")&&root(L"env DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove upgrade"):
             root(dnf?L"dnf -y upgrade":L"zypper --non-interactive update"));
     }
-    require(offline(m)&&disk(m).at("identity")==j.at("identity"));
+    require(offline(m));
+    const auto source=disk(m);
+    require(source.contains("identity")&&source.at("identity")==j.at("identity")&&source.contains("location"));
+    const auto base=wide(source.at("location"));
+    auto unchanged=[&]{
+        if(!offline(m))return false;
+        const auto observed=disk(m);
+        return observed.contains("identity")&&observed["identity"]==source["identity"]&&
+            observed.contains("location")&&sameWindowsPath(wide(observed["location"]),base);
+    };
     if(op=="export"||op=="clone"||op=="delete"||op=="compact"||op=="move"){
+        auto removeGuest=[&](J& result){
+            if(!unchanged()){result["issue"]="changed";return;}
+            if(!run(L"--unregister "+m))return;
+            if(!removalVerified(m)){result["issue"]="unverified";return;}
+            result["ok"]=true;
+        };
         if(deleteWithoutBackup(j)){
             progress.set("delete");
-            return ok(offline(m)&&disk(m).at("identity")==j.at("identity")&&run(L"--unregister "+m));
+            auto result=ok(false);removeGuest(result);return result;
         }
         if(op=="clone"){
             auto result=checkTarget(j);
             if(result["issue"]!="")return {{"ok",false},{"issue",result["issue"]}};
         }
-        auto backup=wide(j.at("backup"));
-        require(localPath(backup)&&backup.ends_with(L".tar")&&!fs::exists(backup)&&fs::is_directory(fs::path(backup).parent_path()));
-        if(op=="move"||op=="clone")require(emptyFolder(path));
-        if(op=="delete")require(wide(j.at("match"))==m);
-        auto base=wide(disk(m).at("location"));
-        auto under=[](wstring f,wstring dir){if(!dir.ends_with(L"\\"))dir+=L"\\";return !_wcsnicmp(f.c_str(),dir.c_str(),dir.size());};
-        require(!under(backup,base)&&(path.empty()||(!under(path,base)&&!under(backup,path))));
+        const auto backup=wide(j.at("backup"));
+        std::vector<airfiles::File> parents;
+        auto pinParent=[&](const wstring& file){
+            airfiles::Stamp observed;
+            return safeFolderName(file)&&airfiles::anchor(fs::path(file).parent_path().wstring(),parents,observed);
+        };
+        if(!backup.ends_with(L".tar")||!pinParent(backup)||fs::exists(backup)||inside(backup,base))
+            return {{"ok",false},{"issue","backupPath"}};
+        if(op=="move"||op=="clone"){
+            if(!pinParent(path)||inside(path,base)||inside(backup,path)||!emptyFolder(path))
+                return {{"ok",false},{"issue","destination"}};
+        }
+        auto names=query(false);
+        if(!names)return {{"ok",false},{"issue","inventory"}};
+        for(const auto& guest:*names){
+            const auto occupied=wide(disk(guest).value("location",""));
+            if(occupied.empty())continue;
+            if(inside(backup,occupied))return {{"ok",false},{"issue","backupPath"}};
+            if(!path.empty()&&inside(path,occupied))return {{"ok",false},{"issue","destination"}};
+        }
+        if(op=="delete")require(wide(j.at("match"))==m&&!j.value("withoutBackup",false));
+        if(progress.stopped())return {{"ok",false},{"issue","cancelled"}};
         progress.set("export");
-        require(run(L"--export "+m+L" "+quotedArg(backup))&&fs::file_size(backup)>1024);
-        progress.set("verify");
-        Handle frozen(CreateFileW(backup.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
-        require(frozen.value!=INVALID_HANDLE_VALUE);
-        auto sha=hashFile(backup);require(checksum(sha));
-        J result={{"backup",utf(backup)},{"sha",utf(sha)},{"ok",false}};
-        if(!offline(m)||disk(m).at("identity")!=j.at("identity"))return result;
+        if(!unchanged())return {{"ok",false},{"issue","changed"}};
+        if(fs::exists(backup)||!run(L"--export "+m+L" "+quotedArg(backup)))
+            return {{"ok",false},{"issue","backupFailed"}};
+        progress.set("tar");
+        auto frozen=airfiles::openFile(backup,GENERIC_READ,FILE_SHARE_READ);
+        airfiles::Stamp file;
+        if(!frozen||!airfiles::inspect(frozen.value,file)||file.links!=1||file.bytes<=1024||
+           !airfiles::sameObjectName(frozen.value,backup)||!readableExport(backup,frozen.value,file.bytes))
+            return {{"ok",false},{"issue","backupFailed"}};
+        auto sha=verifyFile(backup,file.bytes,true);
+        if(!checksum(sha))return {{"ok",false},{"issue","backupFailed"}};
+        J result={{"backup",utf(backup)},{"backupBytes",file.bytes},{"sha",utf(sha)},{"ok",false}};
+        // A stop during export must not interrupt WSL or discard a good TAR.
+        // Freeze cancellation before the first registration or disk change.
+        if(!unchanged()){result["issue"]="changed";return result;}
+        if(op=="delete"&&!progress.stopped()){
+            const auto again=verifyFile(backup,file.bytes,false,"recheck");
+            if(!progress.stopped()&&again!=sha)
+                return {{"ok",false},{"issue","backupFailed"},{"unverifiedBackup",utf(backup)}};
+        }
+        if(!progress.seal()){result["issue"]="cancelled";return result;}
         progress.set(op);
         if(op=="export")result["ok"]=true;
         if(op=="clone"){
             auto again=j;again["op"]="install";
             auto check=checkTarget(again);
             if(check["issue"]!="")result["issue"]=check["issue"];
-            else result["ok"]=run(L"--import "+name+L" "+quotedArg(path)+L" "+quotedArg(backup)+L" --version 2")&&
-                disk(name).contains("identity")&&sameWindowsPath(wide(disk(name).at("location")),path);
+            else if(run(L"--import "+name+L" "+quotedArg(path)+L" "+quotedArg(backup)+L" --version 2")){
+                const auto added=disk(name);
+                if(added.contains("identity")&&added.contains("location")&&sameWindowsPath(wide(added["location"]),path))
+                    result["ok"]=true;
+                else result["issue"]="unverified";
+            }
         }
-        if(op=="move"&&emptyFolder(path))result["ok"]=run(L"--manage "+m+L" --move "+quotedArg(path));
-        if(op=="compact")result["ok"]=run(L"--manage "+m+L" --compact");
-        if(op=="delete"){
-            Handle guard(CreateFileW(backup.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
-            if(guard.value!=INVALID_HANDLE_VALUE&&hashFile(backup)==sha&&offline(m)&&
-               disk(m).at("identity")==j.at("identity"))result["ok"]=run(L"--unregister "+m);
+        if(op=="move"||op=="compact"){
+            if(op=="move"&&!emptyFolder(path)){result["issue"]="destination";return result;}
+            if(source.contains("vhdMB"))result["vhdBeforeMB"]=source["vhdMB"];
+            if(!unchanged()){result["issue"]="changed";return result;}
+            if(!run(L"--manage "+m+(op=="move"?L" --move "+quotedArg(path):L" --compact")))return result;
+            const auto after=disk(m);
+            if(!after.contains("identity")||after["identity"]!=source["identity"]||
+               !after.contains("location")||!sameWindowsPath(wide(after["location"]),op=="move"?path:base)){
+                result["issue"]="unverified";return result;
+            }
+            result["ok"]=true;
+            if(after.contains("vhdMB"))result["vhdAfterMB"]=after["vhdMB"];
+            if(op=="move")result["destination"]=after["location"];
         }
+        if(op=="delete")removeGuest(result);
         return result;
     }
     return ok(false);
@@ -589,7 +706,8 @@ void finish(){
     if(lastResult.value("ok",false)&&active==L"delete"){
         runtimes.erase(target);clearGuest(target);storeText(L"BootPaused/"+target,L"");
     }
-    if(progress.stopped()&&lastResult.value("issue","")!="cancelFailed")lastResult={{"ok",false},{"op",utf(active)},{"machine",utf(target)},{"issue","cancelled"}};
+    if(progress.stopped()&&lastResult.value("issue","")!="cancelFailed"&&
+       (active==L"install"||active==L"download"))lastResult={{"ok",false},{"op",utf(active)},{"machine",utf(target)},{"issue","cancelled"}};
     auto msg=active+(lastResult.value("issue","")=="cancelled"?tr(L" · Cancelled",L" · Отменено"):lastResult.value("ok",false)?L" · OK":tr(L" · Failed",L" · Ошибка"));
     if(lastResult.value("issue","")!="cancelled"&&active!=L"list")
         chronicle::outcome(chronicle::Guest,lastResult.value("ok",false),utf(active),utf(target));
@@ -627,14 +745,14 @@ void dispatch(J j){
         require(controllable(m)&&bootName(m));
         if(op=="delete"||op=="export"||op=="move"||op=="compact"||op=="clone"){
             if(isUp(m)||!offline(m)||linuxScan.valid()||runtimes.at(m).armed||stored(L"Hold/"+m).starts_with(L"until:"))
-                return notice(tr(L"Stop in Pulse without timed resume. Wait for data collection to finish.",L"Остановите ОС через Pulse без таймера и дождитесь завершения сбора данных."));
+                return notice(tr(L"Stop in Airkeep without timed resume. Wait for data collection to finish.",L"Остановите ОС через Airkeep без таймера и дождитесь завершения сбора данных."));
             auto info=disk(m);require(info.contains("identity")&&info["identity"]==j.at("identity"));
             if(op=="delete"){
                 auto& p=runtimes.at(m).config;
                 if(p.keep||p.login||hasBoot(m)||!p.services.empty()||m==stored(L"ManagedDistribution")||
-                    std::any_of(rules.begin(),rules.end(),[&](auto& r){return r.value("machine","")==utf(m);})||
-                    stored(L"Sequence.v1").find(m)!=wstring::npos)
-                    return notice(tr(L"Remove startup dependencies first",L"Сначала снимите привязки автозапуска и правил"));
+                    refersToGuest(rules,m)||refersToGuest(load(L"Sequence.v1",J::array()),m))
+                    return notice(tr(L"Unlink this distribution from sign-in, startup tasks, services, automations and the queue before deleting.",
+                        L"Перед удалением проверьте вход в Windows, задачи, план служб, сценарии и очередь этого дистрибутива."));
                 require(wide(j.at("match"))==m);
                 require(j.at("backup").is_string()&&(j.at("backup")==""?deleteWithoutBackup(j):!j.value("withoutBackup",false)));
             }
@@ -652,7 +770,7 @@ void dispatch(J j){
             prompt+=wstring(tr(L"\nLocation: ",L"\nПапка: "))+(j.value("path","").empty()?wstring(tr(L"WSL default",L"По умолчанию WSL")):wide(j.at("path")));
             prompt+=tr(L"\nExisting installations will be kept. No automatic launch.",L"\nСуществующие установки сохранятся. Первый запуск вручную.");
         }else for(auto field:{"path","backup"})if(j.contains(field)&&j.at(field)!="")prompt+=L"\n"+wide(j.at(field));
-        if(deleteWithoutBackup(j))prompt+=tr(L"\nNO BACKUP. Pulse will permanently remove this distribution without exporting it.",L"\nБЕЗ РЕЗЕРВНОЙ КОПИИ. Pulse удалит дистрибутив без экспорта TAR.");
+        if(deleteWithoutBackup(j))prompt+=tr(L"\nNO BACKUP. Airkeep will permanently remove this distribution without exporting it.",L"\nБЕЗ РЕЗЕРВНОЙ КОПИИ. Airkeep удалит дистрибутив без экспорта TAR.");
         else if(op=="compact"||op=="move"||op=="delete")prompt+=tr(L"\nExport and verify TAR before continuing. Keep the computer on.",L"\nСначала будет проверена копия TAR. Не выключайте ПК.");
         if(op=="delete")prompt+=tr(L"\nPermanent deletion of all distribution data.",L"\nВсе данные дистрибутива будут удалены безвозвратно.");
         if(op=="trim")prompt+=tr(L"\nRun fstrim / as Linux root to mark unused blocks. Files are unchanged. VHDX size may stay the same.",L"\nВыполнить fstrim / от root Linux и отметить свободные блоки. Файлы сохранятся. Размер VHDX может остаться прежним.");
@@ -677,7 +795,8 @@ void dispatch(J j){
             }
         }
     }
-    if(op=="install"||op=="download")progress.begin();
+    if(op=="install"||op=="download"||beforeDiskChange(j)||(op=="import"&&j.contains("expectedHash")))progress.begin();
+    else if(op=="export"){progress.begin(false);progress.set("export");}
     else progress.set(op=="import"?"prepare":op);
     task=std::async(std::launch::async,perform,j);
     send({{"center",state()}});

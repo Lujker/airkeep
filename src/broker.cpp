@@ -77,7 +77,7 @@ wstring machineApp(const wstring& name,bool x86){
     }
     if(vendorEntry(name,path))return path;
     auto low=path+L" "+name;CharLowerBuffW(low.data(),DWORD(low.size()));
-    for(auto marker:{L"wsl pulse",L"wslpulse",L"securityhealth",L"antivirus",L"defender",L"\\windows\\"})
+    for(auto marker:{L"wsl pulse",L"wslpulse",L"airkeep",L"securityhealth",L"antivirus",L"defender",L"\\windows\\"})
         if(low.find(marker)!=wstring::npos)return {};
     if(path.size()<7||path.size()>230||!iswalpha(path[0])||path.substr(1,2)!=L":\\"||
        path.find_first_of(L"\r\n\"<>|?*/:",2)!=wstring::npos||path.find(L"..")!=wstring::npos||
@@ -95,7 +95,7 @@ bool authorized(const Request& r){
 }
 bool confirm(const Request& r,const wstring& detail,HANDLE client){
     auto text=caption(r.action,r.ru)+L"?\n\n"+r.name+L"\n"+detail;
-    wstring title=r.ru?L"WSL Pulse · Подтверждение администратора":L"WSL Pulse · Confirm administrator action";
+    wstring title=r.ru?L"Airkeep · Подтверждение администратора":L"Airkeep · Confirm administrator action";
     DWORD answer{};
     return WTSSendMessageW(WTS_CURRENT_SERVER_HANDLE,sessionId,title.data(),DWORD(title.size()*2),
         text.data(),DWORD(text.size()*2),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING,60,&answer,TRUE)&&

@@ -9,10 +9,10 @@ function indexed(){
  const base=[
  ...Object.keys(apps()).filter(k=>k!=='agent').map(k=>['launch:'+k,appNames(k),L('Application','Приложение')+' · Windows',pad(k),k,'apps',
     k==='docker'&&!S.guests.some(g=>g.id==='docker')?unavailable(L('Docker not found','Docker не найден')):'']),
- ...ids.map((k,i)=>['page:'+k,pageName(k),'WSL Pulse · '+(i===9?'Alt+N':'Alt+'+(i+1)),glyph(k==='feed'?'bell':k),k+' '+['обзор overview','wsl','ресурсы resources','службы services','автозагрузка startup','автоматизации automation scenario workflow','оптимизация optimization','настройки settings','о программе about','активность activity'][i],'actions']),
+ ...ids.map((k,i)=>['page:'+k,pageName(k),'Airkeep · '+(i===9?'Alt+N':'Alt+'+(i+1)),glyph(k==='feed'?'bell':k),k+' '+['обзор overview','wsl','ресурсы resources','службы services','автозагрузка startup','автоматизации automation scenario workflow','оптимизация optimization','настройки settings','о программе about','активность activity'][i],'actions']),
  ...S.guests.map(g=>['guest:'+g.id,g.name,'WSL · '+guestState(g)+(g.held?' · '+L('Manual stop','Остановлен вручную'):''),glyph(g.icon,g.color),'distribution дистрибутив '+g.id,'guest']),
  ['guestTab:catalog',L('Install a distribution','Установить дистрибутив'),'WSL · '+L('Catalog','Каталог'),glyph('plus'),'wsl','actions'],
- ['page:permissions',L('Permissions','Разрешения'),settingsLabel()+' · WSL Pulse',glyph('shield'),'permissions права','actions'],
+ ['page:permissions',L('Permissions','Разрешения'),settingsLabel()+' · Airkeep',glyph('shield'),'permissions права','actions'],
  ['page:agents','MCP · '+L('Agent connections','Подключения агентов'),activityTitle(),glyph('spark','violet'),'agents агенты','actions'],
  ...baseDials().map(([k,t,n,u,,shade],i)=>['metric:'+k,t,labels[2]+' · '+(S.empty?noData():n+u),glyph(k,shade),['cpu процессор','ram memory память','disk диск','network сеть','gpu видеокарта'][i],'metric'])
  ]
@@ -66,9 +66,9 @@ function results(){
     empty(privacy()?L('Personal results are hidden','Личные результаты скрыты'):L('No matches','Совпадений нет')))
 }
 function launchPanel(){
- return inputSearch('query',L('Find an app, Linux service or Pulse action','Приложение, служба Linux или команда Pulse'),S.query)+
+ return inputSearch('query',L('Find an app, Linux service or Airkeep action','Приложение, служба Linux или команда Airkeep'),S.query)+
    '<div id="lookupNotice" class="notice" role="status" hidden></div><div id="hits" aria-live="polite">'+results()+'</div><div class="launchBottom">'+
-   cmd('pop:profiles',glyph('point','violet')+label(profiles()[cfg().profile],L('Visual profile','Профиль оформления')),'row grow')+
+   cmd('pop:profiles',glyph('point','violet')+label(profiles()[cfg().profile],L('Bar layout','Раскладка панели')),'row grow')+
    ib('page:settings','settings',settingsLabel())+ib('pop:power','power',L('Power · demo','Питание · пример'))+'</div>'
 }
 function moreWindows(group=''){
@@ -81,12 +81,12 @@ function moreWindows(group=''){
 }
 function settingsTray(){
  return popHeading(L('Tray and tools','Трей и инструменты'))+
- '<div class="actionGrid">'+[['page:feed','pulse','Pulse'],['guest:docker','boxes','Docker'],['pop:visits','bell',activityTitle()],['page:settings','settings',settingsLabel()]].map(([a,k,t])=>cmd(a,I(k,20)+t)).join('')+'</div><hr>'+
+ '<div class="actionGrid">'+[['page:feed','pulse','Airkeep'],['guest:docker','boxes','Docker'],['pop:visits','bell',activityTitle()],['page:settings','settings',settingsLabel()]].map(([a,k,t])=>cmd(a,I(k,20)+t)).join('')+'</div><hr>'+
  row('pop:settings',I('sliders'),quickLabel())+row('pop:widgets',I('resources'),L('All widgets','Все виджеты'))+row('pop:clock',I('calendar'),L('Calendar','Календарь'))+
  row('origin',I('desk'),L('Use the Windows taskbar','Вернуть панель Windows'),L('Other icons stay available in Windows','Другие значки остаются в Windows'))
 }
 function profilePanel(){
- return popHeading(L('Visual profile','Профиль оформления'))+note(modeName())+profiles().map((t,i)=>row('profile:'+i,I(['desk','braces','media','shield','min','clock'][i]),t,
+ return popHeading(L('Bar layout','Раскладка панели'))+note(modeName())+profiles().map((t,i)=>row('profile:'+i,I(['desk','braces','media','shield','min','clock'][i]),t,
  [L('Standard layout','Основная раскладка'),L('More windows and WSL','Больше окон и WSL'),L('Compact, quiet','Компактный, тихий режим'),L('Private details hidden','Без личных данных'),L('Fewer metrics','Меньше графиков'),L('Focus on work','Без отвлечений')][i],i===cfg().profile?I('ok'):'' )).join('')+
  (ruleData().reason!=='base'?btn('restoreProfile',L('Restore previous layout','Вернуть прежнюю раскладку'),'back','link'):'')+'<hr><p>'+L('Changes the layout only. No programs or distributions are started.','Меняет оформление. Программы и дистрибутивы не запускаются.')+'</p>'
 }
@@ -95,12 +95,12 @@ function helpPanel(){
  ['route:agent','spark',L('Answer a question','Ответить на вопрос'),L('Agent A → reply → Activity','Агент А → ответ → Активность')],
  ['route:memory','ram',L('Investigate WSL','Проверить WSL'),L('Cause → trial → compare → rollback','Причина → проба → сравнение → откат')],
  ['route:search','search',L('Find a distribution','Найти дистрибутив'),L('Search for Debian without starting it','Найти Debian без запуска')],
- ['route:window','resources',L('Return to a row','Вернуться к процессу'),L('Minimize and return using the Pulse icon','Свернуть и вернуться по значку Pulse')]]
- return popHeading('Pulse Desktop · '+L('Demo','Макет'))+
+ ['route:window','resources',L('Return to a row','Вернуться к процессу'),L('Minimize and return using the Airkeep icon','Свернуть и вернуться по значку Airkeep')]]
+ return popHeading('Airkeep Desktop · '+L('Demo','Макет'))+
  '<p>'+L('This offline preview uses sample data. Try all three layouts with the buttons above.','Автономный макет на тестовых данных. Сверху можно сравнить три раскладки.')+'</p>'+
  titleBar(L('Walkthroughs','Маршруты'))+routes.map(([a,k,t,d])=>row(a,glyph(k),t,d)).join('')+
  titleBar(L('Keyboard','Клавиатура'))+
- '<div class="cheats">'+[['F2',L('WSL failure','Сбой WSL')],['F3',L('Next build stage','Этап сборки')],['Ctrl K',L('Search','Поиск')],['Alt N',activityTitle()],['Alt 1–9',L('Pages','Разделы')],['Alt ←',backLabel()],['Esc',L('Dismiss or return to Windows','Закрыть или вернуться к Windows')],['Shift F10',L('Context menu','Контекстное меню')]].map(([k,t])=>'<div class="h"><kbd>'+k+'</kbd><span>'+t+'</span></div>').join('')+'</div><hr>'+
+ '<div class="cheats">'+[['F2',L('WSL failure','Сбой WSL')],['F3',L('Next build stage','Этап сборки')],['Ctrl K',L('Search','Поиск')],['Alt N',activityTitle()],['↑ ↓',L('Browse the center tile','Листать события в центре')],['Alt 1–9',L('Pages','Разделы')],['Alt ←',backLabel()],['Esc',L('Dismiss or return to Windows','Закрыть или вернуться к Windows')],['Shift F10',L('Context menu','Контекстное меню')]].map(([k,t])=>'<div class="h"><kbd>'+k+'</kbd><span>'+t+'</span></div>').join('')+'</div><hr>'+
  row('pop:recovery',I('shield'),fallbackTitle(),L('Crash, display loss, Windows shell','Сбой, потеря экрана, оболочка Windows'))+
  '<div class="actions">'+btn('reset',L('Start over','Начать заново'),'back')+btn('page:settings',L('Customize panel','Настроить панель'),'sliders','primary')+'</div>'
 }
@@ -178,8 +178,8 @@ function fillPopup(reveal=false){
  n.className='glass '+k+(reveal?' showing':'')
  adjustBar(n)
  n.setAttribute('role',k==='context'?'group':'dialog')
- const titles={recovery:fallbackTitle(),launch:starts(),settings:quickLabel(),guests:'WSL',visits:activityTitle(),help:'Pulse Desktop',context:L('Actions','Действия'),windows:appNames(S.group),more:L('Windows','Окна'),tray:L('Tray','Трей'),profiles:layoutLabel()}
- n.setAttribute('aria-label',titles[k]||'Pulse Desktop')
+ const titles={recovery:fallbackTitle(),launch:starts(),settings:quickLabel(),guests:'WSL',visits:activityTitle(),help:'Airkeep Desktop',context:L('Actions','Действия'),windows:appNames(S.group),more:L('Windows','Окна'),tray:L('Tray','Трей'),profiles:layoutLabel()}
+ n.setAttribute('aria-label',titles[k]||'Airkeep Desktop')
  n.innerHTML=(panels[k]||simplePopup)()
  n.scrollTop=pos
  positionPopup()

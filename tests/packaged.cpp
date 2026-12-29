@@ -1,9 +1,16 @@
 // Included from the widget fixture. The installed monitor never runs here.
 // Drive Surface::attach on a hidden, inert parent whose message procedure
 // cannot dispatch a command. Compare embedded resources to the shipping EXE.
-int packagedDashboard(int benchMode=-1,bool auxiliary=false){
+int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] bool steadyCost=false,
+                      [[maybe_unused]] bool defaultWindow=false,[[maybe_unused]] bool nativeMeter=false){
     using namespace Microsoft::WRL;
     using dashboard::J;
+#ifdef AIR_COST
+    const auto bootAt=GetTickCount64();
+    const auto startClock=std::chrono::steady_clock::now();
+    auto elapsedBoot=[&](){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-startClock).count();};
+    double environmentAt{},controllerAt{},attachAt{},listenerAt{},postedAt{};
+#endif
     Apartment apartment;
     if(benchMode==-1&&!auxiliary){
     auto module=LoadLibraryExW(L"build\\WslPulse.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
@@ -16,13 +23,26 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         assert(size&&data);
         return std::string(static_cast<const char*>(data),size);
     };
-    for(int id=101;id<=114;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
-    // NavigateToString also needs room for the base64 data URI. Reserve
-    // headroom and fail in CI before hitting the runtime limit.
+    for(int id=101;id<=115;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    // Keep an aggregate budget even with separate script delivery.
+    // The inert shell's navigation size has its own check below.
     size_t entryBytes=512;
-    for(int id:{101,108,111,112,114})entryBytes+=resource(module,id).size();
+    for(int id:{101,108,112,114})entryBytes+=resource(module,id).size();
+    std::cout<<"Dashboard cold budget "<<entryBytes<<" / 1125000 bytes before board"<<std::endl;
+    assert(entryBytes<=1125000);
+    entryBytes+=resource(module,111).size();
     std::cout<<"Dashboard entry budget "<<entryBytes<<" / 1450000 bytes"<<std::endl;
     assert(entryBytes<=1450000);
+    auto packed=resource(module,115);
+    std::string restored;
+    assert(packed.size()>20000&&packed.size()<=airkeep::editor::packedLimit);
+    assert(!airkeep::editor::append(restored,{})&&restored.empty());
+    assert(!airkeep::editor::append(restored,std::string_view(packed).substr(0,8))&&restored.empty());
+    assert(airkeep::editor::append(restored,packed)&&restored.size()<=airkeep::editor::limit);
+    std::ifstream source("src/director.js",std::ios::binary);
+    assert(source&&restored==std::string(std::istreambuf_iterator<char>{source},{}));
+    std::cout<<"Action editor on demand "<<packed.size()<<" / "<<airkeep::editor::packedLimit
+             <<" bytes, decoded "<<restored.size()<<" / "<<airkeep::editor::limit<<std::endl;
     FreeLibrary(module);
     std::cout<<"The monitor and test host have identical resources."<<std::endl;
 
@@ -41,20 +61,36 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     };
     desk::Surface surface;
     surface.persistView=false;if(auxiliary)surface.auxiliary=113;
+    int windowWidth=2080,windowHeight=1600;
+#ifdef AIR_COST
+    // Desktop's default logical size at 100%. The original stress viewport
+    // remains the default so older measurements keep the same geometry.
+    if(defaultWindow){windowWidth=1080;windowHeight=850;}
+#endif
     surface.window=CreateWindowExW(WS_EX_NOACTIVATE,L"STATIC",L"Embedded UI fixture",WS_POPUP|WS_CLIPCHILDREN,
-        0,0,2080,1600,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        0,0,windowWidth,windowHeight,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     assert(surface.window&&!IsWindowVisible(surface.window));
+    if(!auxiliary)surface.beginOpening();
     auto testPath=std::filesystem::absolute(L"build/fixtures/PackagedWeb").wstring();
     auto attached=Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [&](HRESULT hr,ICoreWebView2Controller* ctrl)->HRESULT{
             assert(SUCCEEDED(hr)&&ctrl);
+#ifdef AIR_COST
+            controllerAt=elapsedBoot();
+#endif
             auto result=surface.attach(surface.window,ctrl);
+#ifdef AIR_COST
+            attachAt=elapsedBoot();
+#endif
             if(FAILED(result))std::cerr<<"Dashboard attach HRESULT "<<std::hex<<result<<std::dec<<std::endl;
             assert(SUCCEEDED(result));return S_OK;
         });
     auto opened=Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
         [&](HRESULT hr,ICoreWebView2Environment* env)->HRESULT{
             assert(SUCCEEDED(hr)&&env);
+#ifdef AIR_COST
+            environmentAt=elapsedBoot();
+#endif
             return env->CreateCoreWebView2Controller(surface.window,attached.Get());
         });
     assert(SUCCEEDED(CreateCoreWebView2EnvironmentWithOptions(nullptr,testPath.c_str(),nullptr,opened.Get())));
@@ -79,8 +115,17 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
         assert(pump([&]{return returned;}));return value;
     };
     command("ready");
+#ifdef AIR_COST
+    listenerAt=elapsedBoot();
+#endif
     assert(evaluate(LR"((()=>{window.qaErrors=[];addEventListener('error',e=>qaErrors.push(String(e.message)+' '+e.lineno));return true})())")==true);
     surface.ready=true;
+    if(!auxiliary){
+        // No source for the board, inbox or renderer travels in navigation
+        // metadata. The board remains offline until the user actually opens it.
+        assert(surface.initialUrl.size()<500000);
+        assert(evaluate(LR"(document.scripts.length===0&&!!document.getElementById('wpulse')&&typeof createPulseStudio==='undefined'&&airStudioPack===true&&typeof PulseInbox==='function'&&typeof PulseLookup.pick==='function')")==true);
+    }
     if(auxiliary){
         assert(evaluate(L"typeof PulseInbox==='function'&&typeof createPulseStudio==='undefined'")==true);
         assert(!IsWindowVisible(surface.window));
@@ -156,7 +201,24 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     auto config=J::parse(R"({"known":true,"lang":0,"pulse":true,"widget":true,"login":"On",
         "machines":[{"name":"Demo","managed":true,"running":false,"start":true,"keep":true,"revision":"fixture","delay":15,"plan":[]}],
         "history":[],"held":[],"selected":"Demo","rules":[],"flow":{"steps":[],"runs":[]}})");
-    if(benchMode!=-4)surface.send({{"init",J::object()},{"page",-1},{"config",config}});
+    if(benchMode!=-4){
+        surface.send({{"init",J::object()},{"page",-1},{"config",config},{"presentWhenRendered",1}});
+#ifdef AIR_COST
+        // Same endpoint as preview.7, before waiting for the new render
+        // acknowledgement. Report that new wait independently as well.
+        postedAt=elapsedBoot();
+#endif
+        BOOL isPresented=TRUE;
+        assert(surface.opening&&SUCCEEDED(surface.controller->get_IsVisible(&isPresented))&&!isPresented);
+        surface.present(123);
+        assert(surface.opening);
+        const auto first=command("present");
+        assert(first.at("token")==1);
+        // attach() was called directly on an inert window, so its incarnation
+        // is zero. Only the matching document may reveal this controller.
+        surface.present(surface.incarnation);
+        assert(!surface.opening&&SUCCEEDED(surface.controller->get_IsVisible(&isPresented))&&isPresented);
+    }
     // The dashboard registers its message listener first. Read layout in a
     // second listener and return the sequence through the same WebView. The
     // hidden parent cannot dispatch commands. No frame or GPU timing implied.
@@ -165,7 +227,9 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
             document.querySelector('[data-a="page:1"]').click()
             window.measuredFrame=0
             window.confirmFixtureLayout=e=>{
-                if(!e.data.metrics)return
+                const text=typeof e.data==='string'
+                if(!text&&!e.data.metrics)return
+                window.measuredAsText=text
                 const valid=document.body.offsetHeight>0&&!!document.querySelector('[data-row]')
                 chrome.webview.postMessage({cmd:'fixtureLayout',seq:++window.measuredFrame,valid})
             }
@@ -194,18 +258,32 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
             }
         }
     };
+#ifdef AIR_COST
+    const bool compactFrame=benchMode==10400||benchMode==16000;
+    if(compactFrame)benchMode-=10000;
+    if(benchMode==400||benchMode==6000){
+#include "air-cost.cpp"
+    }
+#endif
     if(benchMode>=0){
 #include "pace.cpp"
     }
-    assert(evaluate(LR"(typeof createPulseStudio==='function'&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
+    assert(evaluate(LR"(typeof createPulseStudio==='undefined'&&airStudioPack===true&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
+#include "air-cycles.cpp"
 #include "idle.cpp"
 #include "frames.cpp"
     surface.loadTerminal();
     assert(pump([&]{return !surface.loadingTerminal;}));
     assert(surface.loadedTerminal&&evaluate(LR"(typeof Terminal==='function'&&typeof FitAddon.FitAddon==='function')")==true);
     assert(evaluate(LR"((()=>{document.querySelector('[data-a="page:3"]').click();return true})())")==true);
+    command("studioModule");
     command("studioLoad");
     surface.send({{"studio",J::object()}});
+    assert(evaluate(L"typeof createPulseStudio==='undefined'&&!document.querySelector('#studioMount > div')")==true);
+    surface.loadStudio();
+    surface.loadStudio(); // coalesced, one module and one instance
+    assert(pump([&]{return !surface.loadingStudio;}));
+    assert(surface.loadedStudio&&evaluate(L"typeof createPulseStudio==='function'&&typeof studioEnglish==='function'&&typeof studioLocale==='function'")==true);
     auto stage=LR"((()=>!!document.querySelector('#studioMount > div')?.shadowRoot?.querySelector('[data-node="1"]'))())";
     bool mounted=false;
     for(int i=0;i<60&&!mounted;i++){
@@ -231,6 +309,32 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false){
     const auto errors=evaluate(L"window.qaErrors");
     if(!errors.empty())std::cerr<<"Script errors "<<errors.dump()<<std::endl;
     assert(errors.empty()&&observation==J::array({true,"48",6}));
+    assert(evaluate(L"typeof createActionGuide==='undefined'")==true);
+    assert(evaluate(LR"((()=>{document.querySelector('#studioMount > div').shadowRoot.querySelector('.tools [data-guide="new"]').click();return true})())")==true);
+    command("guideModule");
+    surface.loadStudio(true);surface.loadStudio(true);
+    assert(pump([&]{return !surface.loadingGuide;}));
+    assert(surface.loadedGuide&&surface.loadedStudio&&evaluate(L"typeof createActionGuide==='function'")==true);
+    auto initGuide=command("guide");
+    assert(initGuide.at("op")=="init");
+    auto ticket=initGuide.at("token");
+    surface.send({{"guide",{{"op","init"},{"code","ok"},{"token",ticket}}}});
+    assert(evaluate(LR"((()=>{
+        window.guideButton=k=>document.querySelector('#actionGuide')?.shadowRoot?.querySelector('[data-g="'+k+'"]');
+        guideButton('demo').click();guideButton('preset').click();guideButton('check').click();
+        return document.querySelector('#actionGuide').shadowRoot.querySelectorAll('li[data-index]').length
+    })())")==4);
+    assert(evaluate(LR"((()=>{guideButton('review').click();guideButton('save').click();return !document.querySelector('#actionGuide')})())")==true);
+    assert(command("guide").at("op")=="reset");
+    assert(evaluate(L"qaErrors.length")==0);
+#ifdef AIR_APP_GUIDE_TEST
+    if(benchMode==-8)return windowGuideTrial(surface,command,evaluate,pump);
+#endif
+#ifdef AIR_GUIDE_TEST
+    if(benchMode==-7){
+#include "air-guide.cpp"
+    }
+#endif
     // A real save can exceed the old 320k bridge budget. Only the board
     // envelope qualifies. This parent never executes any application command.
     assert(evaluate(LR"((()=>{

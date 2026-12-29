@@ -16,7 +16,10 @@ void rescueTests(const std::wstring& name,const std::wstring& suffix){
         {"navOrder",{0,2,1,6,5,3,7,9,4}},{"compactUI",true},{"mail",{{"text","private"}}},
         {"workspacePlace",{{"host",host}}},{"endpoints",{"https://example.invalid"}},
         {"overview",{{"order",{"dist","events","private","dist"}},{"wide",{"events"}}}}};
+    uiConfig["theme"]="dark";uiConfig["glass"]=false;uiConfig["animate"]=true;
     auto safe=r::portable(uiConfig);
+    assert(safe.at("prefs").at("theme")=="dark"&&safe.at("prefs").at("glass")==false&&safe.at("prefs").at("animate")==true);
+    assert(r::portable({{"theme","future"},{"animate","on"},{"glass",1}}).at("prefs").empty());
     assert(safe.dump().find("private")==std::string::npos&&safe.dump().find("https")==std::string::npos&&
         safe.dump().find(host)==std::string::npos&&safe.at("prefs").at("overview").at("order").size()==2);
     auto injected=safe;injected["prefs"]["rules"]=J::array();

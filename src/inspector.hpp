@@ -147,30 +147,52 @@ bool revert(const Identity& t){
 }
 // A trial never follows a PID to the next process. Keep a separate baseline
 // so reverting a trial cannot consume an older manual undo point.
+airtrial::Guard priorityGuard;
 std::optional<Restore> priorityTrial;
 string trialInstance;
 bool priorityLive(){
-    return priorityTrial&&Identity(priorityTrial->pid,trialInstance).live();
+    if(!priorityTrial||!priorityGuard.running())return false;
+    Identity instance(priorityTrial->pid,trialInstance);
+    return instance.live()&&instance.path==priorityTrial->path&&
+        GetPriorityClass(instance.process.value)==priorityTrial->applied.priority;
 }
 bool finishPriority(bool keep){
     if(!priorityTrial)return false;
     auto baseline=*priorityTrial;
     Identity target(baseline.pid,trialInstance,true);
-    priorityTrial.reset();trialInstance.clear();
-    if(!target.live())return !keep;
+    if(keep&&!priorityGuard.running())return false;
+    if(!target.live()){
+        if(keep)return false;
+        priorityTrial.reset();trialInstance.clear();
+        // Keep the original handle in the guard if access to this instance was lost.
+        return !priorityGuard.running();
+    }
     auto active=Tuning::current(target);
-    if(active.priority!=baseline.applied.priority||baseline.path!=target.path)return false;
-    if(keep)return true;
-    // The test changes priority alone. Respect concurrent changes to the CPU mask.
-    return SetPriorityClass(target.process.value,baseline.original.priority)!=FALSE;
+    bool same=active.priority==baseline.applied.priority&&baseline.path==target.path;
+    if(keep){
+        if(!same||!priorityGuard.disarm())return false;
+        // An existing manual undo point takes precedence. Do not lose later mask edits.
+        auto before=active;before.priority=baseline.original.priority;
+        if(!undo.contains(target.id)&&undo.size()<limit)undo.emplace(target.id,Restore{target.pid,target.path,before,active});
+        else if(undo.contains(target.id))undo.at(target.id).applied.priority=active.priority;
+    }else{
+        // Safety net remains armed on failure. Only this instance and priority are eligible.
+        if(same&&!SetPriorityClass(target.process.value,baseline.original.priority)){
+            priorityTrial.reset();trialInstance.clear();return false;
+        }
+        priorityGuard.disarm();
+    }
+    priorityTrial.reset();trialInstance.clear();
+    return same;
 }
 bool beginPriority(const Identity& t,int priority,int minutes,ULONGLONG now){
     auto& timer=diagnosis::trial;
     auto original=Tuning::current(t);
-    if(!t.live()||original.level()<0||priority<0||priority>3||priority==original.level()||priorityTrial||
+    if(!t.live()||original.level()<0||priority<0||priority>3||priority==original.level()||priorityTrial||priorityGuard.running()||
         !timer.beginPriority(now,minutes))return false;
     Tuning next{priorities[priority],original.mask,original.system};
-    if(!apply(t,original,next)){timer.clear();return false;}
+    if(!priorityGuard.arm(t.process.value,original.priority,next.priority,timer.until)||
+       !apply(t,original,next)){priorityGuard.disarm();timer.clear();return false;}
     trialInstance=t.id;priorityTrial=Restore{t.pid,t.path,original,next};
     return true;
 }
@@ -335,12 +357,12 @@ void dispatch(const J& j){
         auto detail=description+L"\n"+tr(L"Priority · ",L"Приоритет · ")+
             std::array<wstring,4>{tr(L"Idle",L"Низкий"),tr(L"Below normal",L"Ниже обычного"),tr(L"Normal",L"Обычный"),tr(L"Above normal",L"Выше обычного")}[priority]+
             L" · "+to_wstring(minutes)+tr(L" min",L" мин");
-        if(!approve(detail+tr(L"\nTest this instance only? Pulse restores priority at the end or on normal exit. Other CPU settings stay unchanged.",
-                              L"\nПроверить этот экземпляр? Pulse вернёт приоритет по таймеру или при штатном выходе. Настройки ядер останутся прежними.")))return;
+        if(!approve(detail+tr(L"\nTest this instance only? Airkeep restores priority at the end or on normal exit. Other CPU settings stay unchanged.",
+                              L"\nПроверить этот экземпляр? Airkeep вернёт приоритет по таймеру или при штатном выходе. Настройки ядер останутся прежними.")))return;
         auto at=GetTickCount64();
         if(!beginPriority(t,priority,minutes,at))return notice(tr(L"Process unavailable",L"Процесс недоступен"));
         diagnosis::measure(at);
-        recordEvent(L"Pulse",tr(L"Priority trial started",L"Начата проверка приоритета"));
+        recordEvent(L"Airkeep",tr(L"Priority trial started",L"Начата проверка приоритета"));
         modes::status();send({{"priorityTrial",true}});return;
     }
     if(id==trialInstance)return notice(tr(L"End the trial in Diagnostics first",L"Сначала завершите проверку в диагностике"));

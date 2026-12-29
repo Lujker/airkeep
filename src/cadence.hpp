@@ -5,6 +5,15 @@ struct DashboardCadence {
     ULONGLONG touched=0;
     bool reporting=false;
     int lastPeriod=0;
+    bool battery=false;
+    ULONGLONG checkPower=0;
+    void power(ULONGLONG now){
+        if(mode!=1&&mode!=2){battery=false;checkPower=0;return;}
+        if(now<checkPower)return;
+        checkPower=now+15000;
+        SYSTEM_POWER_STATUS status{};
+        battery=GetSystemPowerStatus(&status)&&status.ACLineStatus==0;
+    }
     bool lastIdle=false;
     struct Cost {
         struct Row {int cpu,privateMiB,workingMiB;};
@@ -25,7 +34,7 @@ struct DashboardCadence {
     Cost records[8];
     int previous=-1;
     bool idle(ULONGLONG now)const{
-        return (mode==1||mode==2)&&touched&&now>=touched&&now-touched>=30000;
+        return (mode==1||mode==2)&&touched&&now>=touched&&now-touched>=(battery?10000u:30000u);
     }
     void engage(ULONGLONG now){touched=now;}
     void select(int value,ULONGLONG now){

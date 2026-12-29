@@ -9,6 +9,13 @@ const assert=require('node:assert/strict')
    const left=start(false,a.issued),right=start(false,b.issued)
    const [tools,other]=await Promise.all([left.init(),right.init()])
    assert.equal(tools.length,5);assert.equal(other.length,4)
+   const _meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}
+   assert.equal((await left.rpc('server/discover',{_meta})).result._meta['io.modelcontextprotocol/serverInfo'].name,'airkeep-mail')
+   assert.equal((await left.rpc('tools/list',{_meta})).result.tools.length,5)
+   for(const name of ['pulse_interaction_catalog','pulse_check_interaction']){
+      assert.equal((await right.rpc('tools/call',{name,arguments:{}})).result.isError,true)
+      assert.equal((await right.rpc('tools/call',{_meta,name,arguments:{}})).error.code,-32602)
+   }
    const message={project:'local',thread:'build',key:'first',title:'Question',text:'Choose a color',question:true}
    const [qa,own]=await Promise.all([left.invoke('post',message),right.invoke('post',{...message,question:undefined,progress:0})])
    assert.ok(qa.queued&&own.queued&&qa.id!==own.id)

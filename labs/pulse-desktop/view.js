@@ -36,27 +36,27 @@ const applyTheme=()=>{
 }
 function drawLab(){
  const c=cfg(),switches=switchNames()
- el('lab').innerHTML='<div>'+cmd('pop:help',pad('pulse',22)+'<b>Pulse Desktop</b>'+pill(L('Demo','Макет'))+'<kbd>F1</kbd>','badge',L('Start here · Four walkthroughs','С чего начать · Четыре маршрута'))+'</div>'+
+ el('lab').innerHTML='<div>'+cmd('pop:help',pad('pulse',22)+'<b>Airkeep Desktop</b>'+pill(L('Demo','Макет'))+'<kbd>F1</kbd>','badge',L('Start here · Four walkthroughs','С чего начать · Четыре маршрута'))+'</div>'+
  '<div>'+split('layout',layouts,layouts.indexOf(c.layout))+divider+
  ib('wall','wall',L('Change background','Сменить фон'))+ib('theme',nightly()?'sun':'moon',L('Change theme','Сменить тему'))+
  flag('flip:glass','stack',switches.glass,c.glass)+flag('flip:motion','movement',switches.motion,c.motion)+
  flag('flip:crowd','braces',switches.crowd,c.crowd)+flag('flip:privacy','shield',switches.privacy,privacy())+
  divider+btn('lang',langRu()?'EN':'RU','','',langRu()?'English':'Русский')+
  ib('reset','back',L('Reset demo','Сбросить макет'))+'</div>'+
- '<div>'+btn('origin',S.original?L('Show Pulse','Показать Pulse'):L('Back to Windows','Вернуть Windows'),S.original?'pulse':'desk','',(S.original?L('Show Pulse','Показать Pulse'):L('Back to Windows','Вернуть Windows'))+' · Esc')+'</div>'
+ '<div>'+btn('origin',S.original?L('Show Airkeep','Показать Airkeep'):L('Back to Windows','Вернуть Windows'),S.original?'pulse':'desk','',(S.original?L('Show Airkeep','Показать Airkeep'):L('Back to Windows','Вернуть Windows'))+' · Esc')+'</div>'
 }
 function drawChrome(){
  const c=cfg()
  el('window').classList.toggle('max',S.max)
  el('window').hidden=S.min
- el('title').innerHTML='<div class="brand">'+pad('pulse',26)+'WSL Pulse</div>'+
+ el('title').innerHTML='<div class="brand">'+pad('pulse',26)+'Airkeep</div>'+
  (S.previous?ib('return','left',backLabel()+' · Alt+←'):'')+
  cmd('pop:launch',I('search',14)+'<span>'+L('Find a command or object','Команда или объект')+'</span><kbd>Ctrl K</kbd>','find')+
  '<div class="h push title-actions">'+ib('emergency','emergency',L('Stop WSL and Docker','Завершить WSL и Docker'),'emergency')+
  ib('page:permissions','shield',L('Permissions','Разрешения'))+flag('always','pin',L('Always on top','Поверх других окон'),S.top)+
  ib('min','min',L('Minimize','Свернуть'))+ib('size',S.max?'restore':'max',S.max?restoreLabel():resizeLabel())+
- ib('min','close',L('Hide Pulse','Скрыть Pulse'),'winclose')+'</div>'
- el('nav').setAttribute('aria-label',L('Pulse pages','Разделы Pulse'))
+ ib('min','close',L('Hide Airkeep','Скрыть Airkeep'),'winclose')+'</div>'
+ el('nav').setAttribute('aria-label',L('Airkeep pages','Разделы Airkeep'))
  el('nav').innerHTML=ids.slice(0,9).map((id,i)=>(i===7?'<i class="divide"></i>':'')+ib('page:'+id,id,pageName(id)+' · Alt+'+(i+1),chosen(S.screen,id),19)).join('')+
  '<div class="h push">'+cmd('page:feed',I('bell',17)+'<span>'+activityTitle()+'</span>'+countBadge(),'feedBtn '+chosen(S.screen,'feed'),activityTitle()+' · Alt+N')+'</div>'
  el('status').innerHTML=dot(nowRunning()?'green':'slate')+'<span>'+nowRunning()+' / '+S.guests.length+' WSL</span><span class="footSeparator">·</span><span class="footDetail">'+L('Demo data','Тестовые данные')+'</span>'+
@@ -74,7 +74,7 @@ function drawWindow(reset=false){
  drawChrome()
  if(key!=='resources'&&S.extras){S.extras=null}
  const pages={home:overview,wsl:guestPage,resources:resourcePage,services:servicePage,startup:startupPage,board:boardPage,opt:diagnosis,settings:preferences,about:aboutPage,feed:feedPage}
- el('window').setAttribute('aria-label','WSL Pulse · '+pageName(key))
+ el('window').setAttribute('aria-label','Airkeep · '+pageName(key))
  target.innerHTML='<div class="page screen-'+key+'">'+pages[key]()+'</div>'
  target.scrollTop=old
  if(canvas) $('.canvas')?.scrollTo(left,top)
@@ -90,7 +90,7 @@ function drawOther(){
  f.innerHTML='<div class="h">'+pad(x.app)+label(privacy()?masked():x.title,apps()[x.app][0])+ib('desktop','min',L('Minimize','Свернуть'))+
  ib('closeWin:'+x.id,'close',closeLabel())+'</div><div class="empty grow mockBody">'+pad(x.app,60)+
  '<h2>'+esc(apps()[x.app][0])+'</h2><p>'+L('Sample window · nothing launched','Пример окна · программа не запускалась')+'</p>'+
- '<div class="actions">'+btn('process:'+x.id,pageName('resources'),'resources')+btn('page:'+S.screen,'WSL Pulse','pulse','primary')+'</div></div>'
+ '<div class="actions">'+btn('process:'+x.id,pageName('resources'),'resources')+btn('page:'+S.screen,'Airkeep','pulse','primary')+'</div></div>'
 }
 function drawUI(reset=false){
  applyTheme();drawLab();drawWindow(reset);drawOther();drawDock()
@@ -148,6 +148,27 @@ function eventRow(e,where=''){
  return row((where==='summary'?'focusEvent:':'showEvent:')+e.id,eventIcon(e),t,d,
  '<span class="eventMeta"><small>'+e.time+'</small>'+(e.unread?dot('sky'):'')+'</span>',S.pin===e.id&&where!=='summary'?'on':'')
 }
+const focusItems=()=>privacy()?[]:ActivityModel.focusQueue(S.events,S.pinned)
+function middleContent(rows=focusItems(),dir=0){
+ const e=rows.find(x=>x.id===S.floating)||rows[0]
+ const [title,detail]=privacy()?[masked(),activityTitle()]:e?eventText(e):[activityTitle(),L('All caught up','Пока тихо')]
+ const subtext=e?.answer?L('Replied','Ответ отправлен'):e?.id==='ask'?L('Agent A · waiting','Агент A · ждёт ответа'):detail
+ const line=typeof e?.progress==='number'?progress(e.progress):'<small>'+esc(subtext)+'</small>'
+ const at=rows.length>1?(rows.indexOf(e)+1)+'/'+rows.length:''
+ const hint=activityTitle()+' · '+title+(at?' · '+at+' · '+L('Wheel or ↑ ↓ to browse','Колесо или ↑ ↓ для просмотра'):'')
+ const pager=at?'<span class="focusPosition" aria-hidden="true">'+at+'</span>':I('up',12)
+ const icon=e?eventIcon(e,26):glyph(privacy()?'shield':'bell','sky',26)
+ const effect=dir>0?' enterNext':dir<0?' enterPrev':''
+ return {hint,body:icon+'<span class="label'+effect+'"><strong>'+esc(title)+'</strong>'+line+'</span>'+pager}
+}
+function refreshMiddle(rows,dir){
+ const b=$('#middle button')
+ if(!b)return
+ const {body,hint}=middleContent(rows,dir)
+ b.innerHTML=body
+ b.dataset.tip=hint
+ b.setAttribute('aria-label',hint)
+}
 function drawDock(){
  drawBarContents()
  decorateBar()
@@ -156,7 +177,7 @@ function drawDock(){
 function drawBarContents(){
  const elDock=el('desktop')
  if(S.original){
-  elDock.innerHTML='<div class="native">'+I('start',20)+I('search')+ib('page:'+S.screen,'pulse','WSL Pulse')+'<span>'+L('Windows · simulation','Windows · имитация')+'</span>'+btn('origin','Pulse Desktop','pulse','primary')+'</div>'
+  elDock.innerHTML='<div class="native">'+I('start',20)+I('search')+ib('page:'+S.screen,'pulse','Airkeep')+'<span>'+L('Windows · simulation','Windows · имитация')+'</span>'+btn('origin','Airkeep Desktop','pulse','primary')+'</div>'
   return
  }
  const c=cfg(),widthAvailable=availableWidth(),small=widthAvailable<1180||c.layout==='Minimal',tiny=widthAvailable<880
@@ -182,10 +203,8 @@ function drawBarContents(){
      'data-app="'+k+'" draggable="true" aria-haspopup="dialog"')
  }).join('')+(overflow?ib('pop:more','more',L('More windows','Ещё окна')):'')+'</div>':''
  const wsl=show('wsl')&&!tiny?'<div class="island">'+cmd('pop:guests',I('terminal',17)+(!small?'<b>WSL</b>':'')+dot()+'<strong>'+nowRunning()+'</strong>','guestStat','WSL')+'</div>':''
- const e=itemById(S.floating)||currentEvent()||itemById('os')
- const [t,d]=e?eventText(e):[activityTitle(),L('All caught up','Пока тихо')]
- const aux=e?.progress&&!privacy()?progress(e.progress):'<small>'+esc(!e||privacy()?d:e.answer?L('Replied','Ответ отправлен'):e.id==='ask'?L('Agent A · waiting','Агент A · ждёт ответа'):d)+'</small>'
- const middle='<div class="island" id="middle">'+cmd('pop:visits',(e?eventIcon(e,26):glyph('bell','sky',26))+'<span class="label"><strong>'+esc(t)+'</strong>'+aux+'</span>'+I('up',12),'',activityTitle())+'</div>'
+ const focus=middleContent()
+ const middle='<div class="island" id="middle">'+cmd('pop:visits',focus.body,'',focus.hint,'aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown"')+'</div>'
  let width=widthAvailable-(c.layout==='Minimal'?350:510)
  const countMeters=width<640?1:width<830?2:3
  const hiddenMeters=show('metrics')&&(tiny||c.layout==='Minimal'||c.widgets.length>countMeters)
@@ -201,5 +220,5 @@ function drawBarContents(){
  const pieces={start,apps:group,wsl,metrics,tray:sys}
  let before=c.modules.filter(k=>['start','apps','wsl'].includes(k)).map(k=>pieces[k]).join('')
  let after=c.modules.filter(k=>['metrics','tray'].includes(k)).map(k=>pieces[k]).join('')
- elDock.innerHTML='<div id="dock" role="toolbar" aria-label="Pulse Desktop"><div class="cluster start">'+before+'</div>'+middle+'<div class="cluster end">'+after+'</div></div>'
+ elDock.innerHTML='<div id="dock" role="toolbar" aria-label="Airkeep Desktop"><div class="cluster start">'+before+'</div>'+middle+'<div class="cluster end">'+after+'</div></div>'
 }

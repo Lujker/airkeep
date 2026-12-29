@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <objbase.h>
 #include <gdiplus.h>
 #include <string>
@@ -19,6 +20,26 @@ inline bool lightShell() {
     return light != 0;
 }
 
+// The same vector mark at every scale. Never resample a 16px notification
+// icon into a larger panel or the opening surface.
+inline Gdiplus::Color airInk(COLORREF value,BYTE alpha=255){
+    return {alpha,GetRValue(value),GetGValue(value),GetBValue(value)};
+}
+inline void airMark(Gdiplus::Graphics& g,float cx,float cy,float span,
+                    Gdiplus::Color hue,Gdiplus::Color glow){
+    using namespace Gdiplus;
+    Pen stroke(hue,span*.245f);stroke.SetStartCap(LineCapRound);stroke.SetEndCap(LineCapRound);
+    g.DrawLine(&stroke,cx,cy-.36f*span,cx+.39f*span,cy+.34f*span);
+    stroke.SetColor(glow);
+    g.DrawLine(&stroke,cx-.39f*span,cy+.34f*span,cx,cy-.36f*span);
+}
+inline void airShape(Gdiplus::GraphicsPath& path,float x,float y,float w,float h,float radius){
+    const float d=std::min({w,h,radius*2.f});
+    path.AddArc(x,y,d,d,180.f,90.f);path.AddArc(x+w-d,y,d,d,270.f,90.f);
+    path.AddArc(x+w-d,y+h-d,d,d,0.f,90.f);path.AddArc(x,y+h-d,d,d,90.f,90.f);
+    path.CloseFigure();
+}
+
 // A transparent DIB keeps the taskbar material visible through each pill.
 // No screen capture, shell hooks or changes to the task button layout.
 struct Capsules {
@@ -28,12 +49,12 @@ struct Capsules {
     HBITMAP image{};
     HGDIOBJ previous{};
     void* bits{};
-    bool light,hover;
+    bool light,hover,opaque=false;
     float scale;
 
-    Capsules(int dpi, int length, bool hot,int rows=height)
+    Capsules(int dpi, int length, bool hot,int rows=height,bool shellTheme=true)
         : w(MulDiv(length,dpi,96)),h(MulDiv(rows,dpi,96)),
-          dc(CreateCompatibleDC(nullptr)),light(lightShell()),hover(hot),
+          dc(CreateCompatibleDC(nullptr)),light(shellTheme&&lightShell()),hover(hot),
           scale(float(dpi)/96.f) {
         BITMAPINFO bmi{};
         auto& b=bmi.bmiHeader;
@@ -59,7 +80,8 @@ struct Capsules {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         Color ink=light?Color(255,24,28,34):Color(255,252,252,252);
-        SolidBrush bg(light?Color(hover?38:21,0,0,0):Color(hover?45:24,255,255,255));
+        SolidBrush bg(light?Color(opaque?255:224,hover?208:235,hover?232:246,255):
+            Color(opaque?255:228,hover?43:24,hover?65:38,hover?90:55));
         SolidBrush accent(dot), label(Color(223,ink.GetR(),ink.GetG(),ink.GetB()));
         SolidBrush number(warning?(light?Color(160,70,0):Color(255,190,35)):ink);
         GraphicsPath outline;

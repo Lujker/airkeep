@@ -62,6 +62,18 @@ int bootField(const wstring& xml,const wstring& field){
     if(last==wstring::npos||last<=pos||last-pos>8||xml.find_first_not_of(L"0123456789",pos)!=last)return -1;
     return _wtoi(xml.substr(pos,last-pos).c_str());
 }
+int rebootAfterUpdate(const wstring& xml){
+    auto value=bootField(xml,L"BootIsRebootAfterInstall");
+    if(value>=0)return value;
+    for(auto marker:{L"Name='BootIsRebootAfterInstall'>",L"Name=\"BootIsRebootAfterInstall\">"}){
+        auto pos=xml.find(marker);
+        if(pos==wstring::npos)continue;
+        auto raw=xml.substr(pos+wcslen(marker),6);
+        if(!_wcsnicmp(raw.c_str(),L"true<",5))return 1;
+        if(!_wcsnicmp(raw.c_str(),L"false<",6))return 0;
+    }
+    return -1;
+}
 J loginReadings(){
     J result;
     EVT_HANDLE log=EvtQuery(nullptr,L"Microsoft-Windows-Diagnostics-Performance/Operational",L"*[System[EventID=100]]",
@@ -77,7 +89,8 @@ J loginReadings(){
             if(EvtRender(nullptr,e,EvtRenderEventXml,used,text.data(),&used,&props)){
                 wstring xml=text.data();
                 auto wait=bootField(xml,L"UserLogonWaitDuration");
-                if(!i)result={{"boot",bootField(xml,L"BootTime")},{"wait",wait},{"post",bootField(xml,L"BootPostBootTime")}};
+                if(!i)result={{"serial",bootField(xml,L"SystemBootInstance")},
+                    {"updated",rebootAfterUpdate(xml)},{"boot",bootField(xml,L"BootTime")},{"wait",wait},{"post",bootField(xml,L"BootPostBootTime")}};
                 else if(wait>=0)prior.push_back(wait);
             }
         }
@@ -86,6 +99,36 @@ J loginReadings(){
     EvtClose(log);
     if(result.is_object())result["before"]=Distribution(std::move(prior)).status();
     return result;
+}
+// Worker thread, at most once in five minutes while PC Diagnostics is open.
+// A missing log or denied channel is unavailable, not a clean bill of health.
+J recentIncidents(bool launch){
+    const auto channel=launch?L"Microsoft-Windows-Diagnostics-Performance/Operational":L"Application";
+    const auto selector=launch?
+        L"*[System[EventID=101 and TimeCreated[timediff(@SystemTime) <= 86400000]]]":
+        L"*[System[Provider[@Name='Application Hang'] and EventID=1002 and TimeCreated[timediff(@SystemTime) <= 86400000]]]";
+    EVT_HANDLE log=EvtQuery(nullptr,channel,selector,EvtQueryChannelPath|EvtQueryReverseDirection);
+    if(!log)return nullptr;
+    J result=J::array();bool partial=true;
+    int skipped=0;
+    for(int i=0;i<24;i++){
+        EVT_HANDLE e{};DWORD count{},used{},props{};
+        if(!EvtNext(log,1,&e,100,0,&count)){
+            partial=GetLastError()!=ERROR_NO_MORE_ITEMS;break;
+        }
+        EvtRender(nullptr,e,EvtRenderEventXml,0,nullptr,&used,&props);
+        J entry;
+        if(used&&used<131072){
+            std::vector<wchar_t> text(used/2+1);
+            if(EvtRender(nullptr,e,EvtRenderEventXml,used,text.data(),&used,&props))
+                entry=observation::incident(text.data(),launch);
+        }
+        EvtClose(e);
+        if(entry.is_object())result.push_back(std::move(entry));
+        else ++skipped;
+    }
+    EvtClose(log);
+    return {{"items",std::move(result)},{"partial",partial},{"skipped",skipped},{"at",graphs::now()}};
 }
 J volume(){
     wchar_t path[MAX_PATH]{};
@@ -97,17 +140,56 @@ J volume(){
 }
 std::future<J> machineJob;
 J hardware;
-ULONGLONG nextHardware{};
+// An explicit local reference contains only anonymous event timings. We never
+// infer the cost of a specific startup source from the aggregate event.
+constexpr auto signInKey=L"Airkeep.SignInTiming.v1";
+inline bool comparableLogin(const J& v){
+    if(!v.is_object())return false;
+    for(auto fieldKey:{"serial","wait","post","boot","updated"}){
+        if(!v.contains(fieldKey)||!v.at(fieldKey).is_number_integer()||v.at(fieldKey)<0||v.at(fieldKey)>99999999)return false;
+    }
+    return v.at("serial")>0&&v.at("updated")==0&&v.at("boot")>0;
+}
+inline J timing(const J& now,const J& saved){
+    if(!comparableLogin(saved))return {{"state","empty"},{"available",comparableLogin(now)}};
+    if(!comparableLogin(now))return {{"state","unavailable"},{"available",false}};
+    int id=now.at("serial"),last=saved.at("serial");
+    if(id<=last)return {{"state",id==last?"waiting":"reset"},{"available",id<last}};
+    auto deltas=J::object();
+    for(auto fieldKey:{"wait","post","boot"})deltas[fieldKey]=now.at(fieldKey).get<int>()-saved.at(fieldKey).get<int>();
+    return {{"state","ready"},{"available",true},{"delta",deltas},{"baseline",saved},{"separate",id-last}};
+}
+J signInReference=load(signInKey,J(nullptr));
+void markLogin(const J& request){
+    bool erase=request.at("op")=="forget";
+    if(!erase)center::require(request.at("op")=="mark"&&hardware.is_object()&&
+         comparableLogin(hardware.at("login"))&&hardware.at("login").at("serial")==request.at("serial")&&
+         request.at("wait")==hardware.at("login").at("wait"));
+    auto copy=J(nullptr);
+    if(!erase){
+        for(auto fieldKey:{"serial","wait","post","boot","updated"})copy[fieldKey]=hardware.at("login").at(fieldKey);
+    }
+    auto encoded=erase?wstring():dump(copy);
+    storeText(signInKey,encoded);
+    center::require(stored(signInKey)==encoded);
+    signInReference=std::move(copy);
+    modes::status();
+}
+ULONGLONG nextHardware{},nextLogin{};
 void checkMachine(ULONGLONG now){
     if(done(machineJob)){
         try{hardware=machineJob.get();}catch(...){hardware=nullptr;}
     }
     if(!machineJob.valid()&&now>=nextHardware&&primary.visible()&&view==9&&primary.diagnosticScope==0){
-        auto first=hardware.is_null();
+        bool first=hardware.is_null()||now>=nextLogin;
+        if(first)nextLogin=now+300000;
         auto prior=first?J(nullptr):hardware.at("login");
         nextHardware=now+60000;
-        machineJob=std::async(std::launch::async,[first,prior]{
-            return J{{"disk",volume()},{"login",first?loginReadings():prior}};
+        auto delays=first?J(nullptr):hardware.value("delays",J(nullptr));
+        auto hangs=first?J(nullptr):hardware.value("hangs",J(nullptr));
+        machineJob=std::async(std::launch::async,[first,prior,delays,hangs]{
+            return J{{"disk",volume()},{"login",first?loginReadings():prior},
+                {"delays",first?recentIncidents(true):delays},{"hangs",first?recentIncidents(false):hangs}};
         });
     }
 }
@@ -125,6 +207,7 @@ J findings(){
     return {{"ram",Trend::measure(h,[](auto& p){return p.ram;},modes::signal().threshold,5,std::move(ram))},
         {"cpu",Trend::measure(h,[](auto& p){return p.cpu;},85,10,std::move(cpu))},
         {"vm",Trend::measure(h,[](auto& p){return p.vm;},0,192)},
-        {"pulse",Trend::measure(h,[](auto& p){return p.pulse;},0,32)},{"system",hardware}};
+        {"applications",timeline::activity.report(timeline::minute())},
+        {"pulse",Trend::measure(h,[](auto& p){return p.pulse;},0,32)},{"system",hardware},{"signin",timing(hardware.is_object()?hardware.at("login"):J(nullptr),signInReference)}};
 }
 }

@@ -19,6 +19,16 @@ const ActivityModel=(()=>{
   }
   return n
  }
+ // One bucket per priority, keep arrival order within a bucket. This is a
+ // view of the records. Browsing never changes read state or the actual pin.
+ function focusQueue(entries,pin=''){
+  const bins=[[],[],[],[],[],[],[]]
+  for(const row of entries){
+   const rank=urgency(row)
+   if(rank>=0)bins[row.id===pin?0:6-rank].push(row)
+  }
+  return bins.flat()
+ }
  function candidate(n,now=Date.now()){
   const okay=x=>Number.isSafeInteger(x)&&x>0
   if(!n||!okay(n.id)||n.id<4000000000000||!okay(n.first)||!okay(n.expires)||n.expires<=now||
@@ -48,6 +58,6 @@ const ActivityModel=(()=>{
   if(![from,to,minute].every(n=>Number.isInteger(n)&&n>=0&&n<1440)||from===to)return false
   return from<to?minute>=from&&minute<to:minute>=from||minute<to
  }
- return Object.freeze({current,importRows,quiet})
+ return Object.freeze({current,focusQueue,importRows,quiet})
 })()
 if(typeof module!=='undefined'&&module.exports)module.exports=ActivityModel

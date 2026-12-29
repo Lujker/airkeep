@@ -1,4 +1,4 @@
-// Pulse owns an ordered sign-in queue. Existing policies and rules remain independent.
+// Airkeep owns an ordered sign-in queue. Existing policies and rules remain independent.
 namespace flow {
 using center::require;
 using center::quotedArg;
@@ -23,7 +23,7 @@ std::string location(size_t position){
     return path+std::to_string(position+1);
 }
 constexpr auto runsKey=L"CanvasRuns.v1";
-J recent=load(runsKey,J::array()),eventsInRun=J::array();
+J recent=load(runsKey,J::array()),eventsInRun=J::array(),waitsInRun=J::array();
 ULONGLONG runAt{},enteredAt{};
 string runId;
 std::set<string> stops;
@@ -44,7 +44,7 @@ string routeKey(const J& item){
     return modes::token("g",copy);
 }
 void openRun(ULONGLONG now){
-    stackPath.clear();stops.clear();singleStep=requestedRun=false;eventsInRun=J::array();
+    stackPath.clear();stops.clear();singleStep=requestedRun=false;eventsInRun=J::array();waitsInRun=J::array();
     runAt=enteredAt=now;runId=custom()?routeKey(chain):modes::token("q",steps);
 }
 void mark(size_t index,const string& code,ULONGLONG now){
@@ -56,6 +56,7 @@ void closeRun(const string& code,ULONGLONG now){
     SYSTEMTIME tm{};GetLocalTime(&tm);
     recent.push_back({{"id",runId},{"status",code},{"duration",now>=runAt?now-runAt:0},
         {"time",std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}",tm.wYear,tm.wMonth,tm.wDay,tm.wHour,tm.wMinute,tm.wSecond)},{"events",eventsInRun}});
+    if(!waitsInRun.empty())recent.back()["waits"]=waitsInRun;
     while(recent.size()>16||(!recent.empty()&&recent.dump().size()>22000))recent.erase(recent.begin());
     chronicle::emit(chronicle::Flow,code=="ok"?chronicle::Completed:code=="cancelled"||code=="profile"?chronicle::Cancelled:chronicle::Failed,runId);
     storeText(runsKey,dump(recent));runId.clear();
@@ -79,7 +80,7 @@ void sendMessage(const string& delivery,const string& text,const wstring& title)
     auto body=wide(text);
     if(delivery=="log"){recordEvent(title,body);return;}
     if(!mail::workflow(title,text)){recordEvent(title,body);return;}
-    auto caption=mail::feed.prefs.privateText?wstring(L"WSL Pulse"):title;
+    auto caption=mail::feed.prefs.privateText?wstring(L"Airkeep"):title;
     if(mail::feed.prefs.privateText)body=tr(L"New notification",L"Новое уведомление");
     if(delivery=="tray")balloon(body);
     else {
@@ -169,7 +170,7 @@ void save(const J& j,wstring* preview=nullptr){
         require(std::any_of(list.begin(),list.end(),[&](auto& x){return before.at("origin")==x.at("origin")&&x.at("name")==before.at("name");}));
     if(preview){*preview+=L"\n"+wstring(tr(L"Sign-in sequence",L"Очередь входа"))+details;return;}
     if(!approve(tr(L"Save sign-in sequence?",L"Сохранить порядок запуска при входе?")+details))return;
-    require(write(list));outcome.clear();record(L"Pulse",tr(L"Sequence saved",L"Очередь сохранена"));
+    require(write(list));outcome.clear();record(L"Airkeep",tr(L"Sequence saved",L"Очередь сохранена"));
 }
 bool availablePort(int port){
     ULONG len=0;GetTcpTable(nullptr,&len,FALSE);
@@ -253,7 +254,7 @@ void complete(bool ok,ULONGLONG now,bool choseNo,string reason){
         graphOps::trace(location(cursor),e.at("kind").get<string>()+" · "+reason);
     }
     outcome=wide(location(cursor))+L" · "+wide(e.at("kind"))+(decided?(ok?tr(L" · Yes",L" · Да"):tr(L" · No",L" · Нет")):ok?L" · OK":tr(L" · Failed or timed out",L" · Ошибка или тайм-аут"));
-    recordEvent(custom()?wide(chain.at("name")):tr(L"Pulse queue",L"Очередь Pulse"),outcome);
+    recordEvent(custom()?wide(chain.at("name")):tr(L"Airkeep queue",L"Очередь Airkeep"),outcome);
     if(branch&&!decided){finish(false,now,reason);return;}
     if(wired()){
         auto next=destination(e,ok);
@@ -413,6 +414,8 @@ void tick(ULONGLONG now){
         run.events.clear();
         for(auto& event:run.completed)if(eventsInRun.size()<127)eventsInRun.push_back(event);
         run.completed.clear();
+        for(auto& note:run.waitNotes)if(waitsInRun.size()<16)waitsInRun.push_back(note);
+        run.waitNotes.clear();
     };
     if(graphOps::task)collect(*graphOps::task);
     if(work.valid()){
@@ -496,7 +499,7 @@ void tick(ULONGLONG now){
         if(e.at("kind")=="note"){
             string text=e.at("name");
             if(custom()&&e.value("format",false))text=graphOps::message(text,graphOps::values);
-            sendMessage(e.value("delivery","windows"),text,custom()?wide(chain.at("name")):L"WSL Pulse");
+            sendMessage(e.value("delivery","windows"),text,custom()?wide(chain.at("name")):L"Airkeep");
         }
         complete(true,now);return;
     }
@@ -535,6 +538,19 @@ wstring shortcutPath(const wstring& name,bool moved){
     return (base/(name+L".lnk")).wstring();
 }
 #include "approval.hpp"
+// The presence of our shortcut and its effective state in Windows are
+// independent. Do not write Windows' approval record or recreate a blocked link.
+string loginIssue(const LoginLink& link,HKEY root){
+    if(link.state==LinkState::Conflict)return "conflict";
+    if(link.state==LinkState::Absent)return {};
+    const auto name=std::filesystem::path(link.path).filename().wstring();
+    auto approval=readApproval(root,name,true);
+    if(!approval.known())return "unknown";
+    return approval.on()?string{}:"disabled";
+}
+bool loginReady(const LoginLink& link){
+    return link.state==LinkState::Owned&&loginIssue(link).empty();
+}
 #include "startup_guard.hpp"
 constexpr wchar_t undoKey[]=L"StartupUndo.v1";
 // Save the initial state, never command arguments. Restoration uses normal
@@ -582,7 +598,7 @@ wstring nativeTarget(const wstring& name,bool link){
 bool mayToggle(const wstring& name,const wstring& path){
     auto lower=name+L" "+std::filesystem::path(path).filename().wstring();
     CharLowerBuffW(lower.data(),DWORD(lower.size()));
-    for(auto marker:{L"wsl pulse",L"wslpulse",L"securityhealth",L"antivirus",L"defender"})if(lower.find(marker)!=wstring::npos)return false;
+    for(auto marker:{L"wsl pulse",L"wslpulse",L"airkeep",L"securityhealth",L"antivirus",L"defender"})if(lower.find(marker)!=wstring::npos)return false;
     return simpleName(name)&&userApp(path);
 }
 wstring machineApp(const wstring& name,bool x86){
@@ -603,6 +619,43 @@ bool writeApproval(const wstring& name,bool link,const wstring& expected,bool en
     auto after=readApproval(HKEY_CURRENT_USER,value,link);
     return after.known()&&after.bytes==bytes;
 }
+// Check simple per-user launches again when applying an edit. Do not treat
+// a utility launched with different arguments as the same sign-in command.
+bool registeredLogin(const wstring& target,const wstring& skip=L"",bool skipLink=false){
+    HKEY run{};
+    if(!RegOpenKeyExW(HKEY_CURRENT_USER,runKey,0,KEY_QUERY_VALUE,&run)){
+        bool exists=false;
+        for(DWORD i=0;i<512&&!exists;i++){
+            wchar_t valueName[512]{};DWORD len=512;
+            auto rc=RegEnumValueW(run,i,valueName,&len,nullptr,nullptr,nullptr,nullptr);
+            if(rc==ERROR_NO_MORE_ITEMS)break;
+            if(rc||!len||(!skipLink&&sameWindowsPath(valueName,skip)))continue;
+            wchar_t value[4096]{};DWORD size=sizeof(value);
+            if(RegGetValueW(run,nullptr,valueName,RRF_RT_REG_SZ,nullptr,value,&size))continue;
+            if(sameWindowsPath(value,target)||sameWindowsPath(value,quotedArg(target)))
+                exists=readApproval(HKEY_CURRENT_USER,valueName,false).on();
+        }
+        RegCloseKey(run);
+        if(exists)return true;
+    }
+    auto folder=std::filesystem::path(shortcutPath(L"sample",false)).parent_path();
+    if(folder.empty()||!center::localPath(folder.wstring()))return false;
+    std::error_code ec;
+    std::filesystem::directory_iterator it(folder,ec);
+    for(int count=0;!ec&&it!=std::filesystem::directory_iterator()&&count<512;++count,it.increment(ec)){
+        const auto& file=it->path();
+        if(_wcsicmp(file.extension().c_str(),L".lnk")||(skipLink&&sameWindowsPath(file.stem().wstring(),skip)))continue;
+        if(GetFileAttributesW(file.c_str())&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))continue;
+        if(sameWindowsPath(shortcutExe(file),target)&&readApproval(HKEY_CURRENT_USER,file.filename().wstring(),true).on())return true;
+    }
+    return false;
+}
+bool managedLogin(const wstring& path){
+    for(auto& step:steps)if(step.value("on",false)&&step["kind"]=="app"&&sameWindowsPath(path,wide(step.at("name"))))return true;
+    for(auto& app:startup)if(app.value("on",false)&&sameWindowsPath(path,wide(app.at("path"))))return true;
+    return false;
+}
+
 J snapshotOf(const wstring& name,bool link){
     if(!simpleName(name)||toggledOff(name,link))return nullptr;
     wstring raw,path;
@@ -711,13 +764,13 @@ J sources(const J& managed){
                     bool editable=editableTask(def.Get(),logon);
                     if(editable)logon->get_Delay(delay.GetAddress());
                     ComPtr<IActionCollection> actions;ComPtr<IAction> action;ComPtr<IExecAction> exec;_bstr_t binary;
-                    string png;
+                    string png,launchPath;
                     if(SUCCEEDED(def->get_Actions(&actions))&&SUCCEEDED(actions->get_Item(1,&action))&&SUCCEEDED(action.As(&exec))&&
                        SUCCEEDED(exec->get_Path(binary.GetAddress()))&&binary.length()){
                         auto path=executableOf(binary.GetBSTR());
-                        if(!path.empty())png=appIcon(path);
+                        if(!path.empty()){png=appIcon(path);launchPath=utf(path);}
                     }
-                    entries.push_back({{"png",png},{"name",utf(title.GetBSTR())},{"on",on==VARIANT_TRUE},{"editable",editable},
+                    entries.push_back({{"png",png},{"image",launchPath},{"name",utf(title.GetBSTR())},{"on",on==VARIANT_TRUE},{"editable",editable},
                         {"delay",delay.length()?utf(delay.GetBSTR()):""},{"boot",type==TASK_TRIGGER_BOOT},{"triggers",count}});
                     auto& row=entries.back();
                     auto name=wstring(title.GetBSTR());
@@ -779,7 +832,7 @@ void applyHook(const J& j){
         script.find_first_not_of(L"/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")==wstring::npos));
     require(period==L"@reboot"||period==L"@daily"||period==L"@hourly"||period==L"@weekly");
     if(!approve(m+(boot?L" · /etc/wsl.conf · Linux root":L" · crontab · "+period)+L"\n"+
-       (script.empty()?tr(L"Remove the Pulse entry?",L"Удалить запись Pulse?"):L"/bin/sh "+script)))return;
+       (script.empty()?tr(L"Remove the Airkeep entry?",L"Удалить запись Airkeep?"):L"/bin/sh "+script)))return;
     jobName=m;
     job=std::async(std::launch::async,[m,boot,script,period,ru=russian](){
         try{
@@ -795,7 +848,8 @@ void applyHook(const J& j){
 void nativeWrite(const J& j){
     auto path=wide(j.at("path")),name=wide(j.at("name")),prev=wide(j.at("previous"));
     bool link=j.at("link");
-    require(simpleName(name)&&userApp(path)&&name!=L"WSL Pulse"&&name!=L"WslPulse");
+    require(simpleName(name)&&userApp(path)&&_wcsicmp(name.c_str(),L"WSL Pulse")&&
+            _wcsicmp(name.c_str(),L"WslPulse")&&_wcsicmp(name.c_str(),L"Airkeep"));
     auto value=quotedArg(path);
     require(value.size()<260);
     for(auto& step:steps)if(step["kind"]=="app")require(!sameWindowsPath(path,wide(step.at("name"))));
@@ -811,6 +865,7 @@ void nativeWrite(const J& j){
         require(!snap.is_null()&&snap.at("path")==utf(prev));
     }
     if(!approve((link?L"Startup · ":L"HKCU · Run · ")+name+L"\n"+prev+L"\n→ "+path))return;
+    if(!sameWindowsPath(path,prev)&&registeredLogin(path,name,link))return notice(tr(L"Already in startup",L"Уже в автозапуске"));
     if(link){
         auto file=shortcutPath(name,false);require(center::localPath(file));
         if(prev.empty())require(!std::filesystem::exists(file));
@@ -876,6 +931,7 @@ void change(const J& j){
         auto name=wide(j.at("name")),path=wide(j.at("target"));bool link=j.at("link"),enable=j.at("enable");
         require(mayToggle(name,path)&&sameWindowsPath(nativeTarget(name,link),path));
         if(!approve((enable?tr(L"Enable at Windows sign-in?",L"Включить при входе в Windows?"):tr(L"Disable at Windows sign-in?",L"Отключить при входе в Windows?"))+wstring(L"\n")+name+L"\n"+path))return;
+        if(enable&&(managedLogin(path)||registeredLogin(path,name,link)))return notice(tr(L"Already in startup",L"Уже в автозапуске"));
         checkpoint(link?"Startup":"HKCU · Run",name,!enable,path);
         require(writeApproval(name,link,path,enable));
         record(L"Windows",tr(L"Startup updated",L"Автозапуск обновлён"));refresh();return;
@@ -894,12 +950,12 @@ void change(const J& j){
         auto next=steps,stash=parked;
         for(auto& x:stash)require(x["id"]!=id);
         if(op=="transfer"){
-            LoginLink login;require(login.state==LinkState::Owned);
+            LoginLink login;require(loginReady(login));
             auto step=migration("app",snap["path"],"",id);require(valid(step)&&!contains(next,step)&&next.size()<64);
             for(auto& x:startup)if(x.at("on")==true)require(!sameWindowsPath(wide(x.at("path")),wide(snap["path"])));
             next.push_back(step);
         }
-        if(!approve((op=="transfer"?tr(L"Transfer to Pulse?",L"Передать в Pulse?"):tr(L"Disable startup?",L"Отключить автозапуск?"))+wstring(L"\n")+name+L"\n"+wide(snap["path"])))return;
+        if(!approve((op=="transfer"?tr(L"Transfer to Airkeep?",L"Передать в Airkeep?"):tr(L"Disable startup?",L"Отключить автозапуск?"))+wstring(L"\n")+name+L"\n"+wide(snap["path"])))return;
         auto old=parked;
         stash.push_back({{"id",id},{"original",snap}});
         require(saveParked(stash));
@@ -927,14 +983,14 @@ void change(const J& j){
         auto token="systemd/"+utf(m)+"/"+id;
         auto next=steps;
         if(transfer){
-            LoginLink login;require(login.state==LinkState::Owned);
+            LoginLink login;require(loginReady(login));
             auto step=migration("unit",id,utf(m),token);
             require(!enable&&u.user&&valid(step)&&!contains(next,step)&&next.size()<64);
             for(auto& p:runtimes.at(m).config.services)require(p.unit.id()!=u.id());
             next.push_back(step);
         }
         if(enable)next.erase(std::remove_if(next.begin(),next.end(),[&](auto& x){return x["origin"]==token;}),next.end());
-        if(!approve((transfer?tr(L"Transfer user unit to Pulse?",L"Передать пользовательский юнит в Pulse?"):enable?L"systemctl enable":L"systemctl disable")+wstring(L"\n")+m+L" · "+u.id()+(u.user?L"":L"\nLinux root")))return;
+        if(!approve((transfer?tr(L"Transfer user unit to Airkeep?",L"Передать пользовательский юнит в Airkeep?"):enable?L"systemctl enable":L"systemctl disable")+wstring(L"\n")+m+L" · "+u.id()+(u.user?L"":L"\nLinux root")))return;
         auto cmd=prefix(m,!u.user)+L"systemctl "+(u.user?L"--user ":L"--system ")+L"--no-ask-password ";
         auto apply=[&](bool on){return runningNow(m)&&capture(systemFile(L"wsl.exe"),cmd+(on?L"enable":L"disable")+L" -- "+u.name,true,true,15000).has_value();};
         auto fresh=discover(m);
@@ -953,15 +1009,11 @@ void change(const J& j){
         require(QueryServiceConfigW(svc.h,configPtr,DWORD(buffer.size()),&bytes)&&
                 (configPtr->dwServiceType&SERVICE_WIN32)&&configPtr->dwStartType==j.at("old")&&
                 (configPtr->dwStartType==2||configPtr->dwStartType==3)&&userApp(executableOf(configPtr->lpBinaryPathName)));
-        require(ChangeServiceConfigW(svc.h,SERVICE_NO_CHANGE,mode,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr)!=FALSE);
-        if(mode==2){
-            SERVICE_DELAYED_AUTO_START_INFO delayed{deferred?TRUE:FALSE};
-            if(!ChangeServiceConfig2W(svc.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,&delayed)){
-                ChangeServiceConfigW(svc.h,SERVICE_NO_CHANGE,configPtr->dwStartType,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr);
-                require(false);
-            }
-        }
+        auto rc=setServiceStart(svc.h,configPtr->dwStartType,j.value("oldDelayed",false),mode,deferred);
         nextScm=0;
+        if(rc==ERROR_PARTIAL_COPY)return notice(tr(L"Could not restore the startup type. Check Services.",L"Не удалось восстановить тип запуска. Проверьте раздел «Службы»."));
+        if(rc==ERROR_REVISION_MISMATCH)return notice(tr(L"Startup changed. Review the current state.",L"Тип запуска изменился. Проверьте текущее состояние."));
+        require(rc==ERROR_SUCCESS);
     }else if(op=="task"){
         auto name=wide(j.at("name"));bool enable=j.at("enable");
         require(simpleName(name));auto lower=name;CharLowerBuffW(lower.data(),DWORD(lower.size()));require(lower.find(L"wsl")==wstring::npos);
@@ -988,6 +1040,6 @@ void change(const J& j){
         checkpoint("Task",name,!enable,name);
         require(SUCCEEDED(entry->put_Enabled(enable?VARIANT_TRUE:VARIANT_FALSE)));refresh();scanScheduler();
     }else require(false);
-    record(L"Pulse",tr(L"Startup updated",L"Автозапуск обновлён"));
+    record(L"Airkeep",tr(L"Startup updated",L"Автозапуск обновлён"));
 }
 }

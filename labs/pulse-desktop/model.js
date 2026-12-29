@@ -9,7 +9,7 @@ const units=(n,unit='MB')=>Number(n).toLocaleString(lang()==='ru'?'ru-RU':'en-US
 const rights={windows:false,mail:false,web:false,credentials:false}
 const ids=['home','wsl','resources','services','startup','board','opt','settings','about','feed']
 const names=()=>[L('Overview','Обзор'),'WSL',L('Resources','Ресурсы'),L('Services','Службы'),L('Startup','Автозагрузка'),L('Automations','Автоматизации'),L('Optimizer','Оптимизация'),L('Settings','Настройки'),L('About','О программе'),L('Activity','Активность')]
-const pageName=k=>names()[ids.indexOf(k)]||'WSL Pulse'
+const pageName=k=>names()[ids.indexOf(k)]||'Airkeep'
 const baseApps=['files','terminal','editor','browser','pulse']
 const paths=['overview','warm','pine']
 const profiles=()=>[L('Default','Обычный'),L('Development','Разработка'),L('Gaming','Игра'),L('Presentation','Презентация'),L('Compact','Компактный'),L('Work','Работа')]
@@ -19,7 +19,7 @@ const initPanel=()=>({...PanelPlan.shape(),layout:'Islands',theme:'dark',glass:t
  modules:['start','apps','wsl','center','metrics','tray','clock'],widgets:['cpu','ram','net'],where:0,follow:false,wrap:false})
 const apps=()=>({
  files:[L('Files','Файлы'),'folder','amber'],terminal:[L('Terminal','Терминал'),'terminal','slate'],editor:[L('Editor','Редактор'),'braces','blue'],
- browser:[L('Browser','Браузер'),'globe','aqua'],pulse:['WSL Pulse','pulse','sky'],chat:[L('Messages','Сообщения'),'chat','violet'],
+ browser:[L('Browser','Браузер'),'globe','aqua'],pulse:['Airkeep','pulse','sky'],chat:[L('Messages','Сообщения'),'chat','violet'],
  docker:['Docker','boxes','blue'],notes:[L('Notes','Заметки'),'note','amber'],calc:[L('Calculator','Калькулятор'),'calc','violet'],
  calendar:[L('Calendar','Календарь'),'calendar','coral'],settings:[L('Settings','Настройки'),'settings','slate'],
  lab:[L('Project','Проект'),'cube','green'],music:[L('Media','Медиа'),'media','coral'],agent:[L('Build agent','Агент сборки'),'spark','violet']})
@@ -29,16 +29,16 @@ const envs=()=>[
  {id:'docker',name:'docker-desktop',icon:'boxes',color:'blue',on:true,mem:866,cpu:2.6,used:12.1,uptime:'1h 02m',units:3}
 ]
 const windows=()=>[
- ['pulse','pulse','WSL Pulse',1232,212,1.3],['project','editor','Desktop · index.ts',1204,986,6.1],['guide','editor','Project · help.md',1204,986,6.1],
+ ['pulse','pulse','Airkeep',1232,212,1.3],['project','editor','Desktop · index.ts',1204,986,6.1],['guide','editor','Project · help.md',1204,986,6.1],
  ['term','terminal','Ubuntu-24.04',4120,74,.3],['research','browser','Documentation',1400,1840,8.2],['docs','files','Documents',1080,152,.4],
  ['issues','chat','Team',1512,236,1.1],['notes','notes','Release notes',7102,21,.1],['calc','calc','32 × 3',6352,42,.1],['event','calendar','Today',8852,96,.1],
- ['audio','music','Player',9700,105,.3],['dev','lab','Pulse Lab',1212,302,1.8],['containers','docker','Containers',8840,212,.2]
+ ['audio','music','Player',9700,105,.3],['dev','lab','Airkeep Lab',1212,302,1.8],['containers','docker','Containers',8840,212,.2]
 ].map(([id,app,title,pid,mem,cpu])=>({id,app,title,pid,mem,cpu,born:pid*33+12,desktop:0,monitor:0,top:false,
  self:id==='pulse',packaged:app==='calc',blocked:app==='lab',preview:!['calc','lab'].includes(app),extraApp:!baseApps.includes(app)}))
 const serviceData=[
  ['nginx','Ubuntu-24.04','Web server','running','Enabled'],['docker','Ubuntu-24.04','Container engine','running','Manual'],
  ['ssh','Ubuntu-24.04','OpenSSH','stopped','Disabled'],['Network','Windows','Network Store Interface','running','Automatic'],
- ['Pulse','Windows','Pulse monitor','running','Automatic'],['Build','Windows','Build agent','running','Manual'],
+ ['Airkeep','Windows','Airkeep monitor','running','Automatic'],['Build','Windows','Build agent','running','Manual'],
  ['bthserv','Windows','Bluetooth','stopped','Manual'],['dbus','Debian','D-Bus','unknown','Enabled']
 ]
 const eventBase=()=>[
@@ -83,9 +83,9 @@ const currentEvent=()=>ActivityModel.current(S.events,S.pinned)
 const baseDials=()=>[
  ['cpu','CPU',31,'%',L('8 logical cores','8 потоков'),'sky'],['ram',L('Memory','Память'),12.6,' / 16 GB',L('3.4 GB available','Свободно 3,4 ГБ'),'violet'],
  ['disk',L('Disk','Диск'),7.4,' MB/s','NVMe · C','amber'],['net',L('Network','Сеть'),1.8,' MB/s','↓ 1.4  ↑ 0.4','green'],['gpu','GPU',15,'%','3D · 12%','rose']]
-// Pulse glyphs use a shared 24-unit grid for the dock, launcher and dashboard.
+// Airkeep glyphs use a shared 24-unit grid for the dock, launcher and dashboard.
 const lines={
- pulse:'M2 12h5l3-9 4.2 18L17 12h5',
+ pulse:'M3 19L12 4l9 15M5 19l7-12 7 12',
  emergency:'M8 2h8l6 6v8l-6 6H8l-6-6V8zM9 9l6 6m0-6-6 6',movement:'M6 4v16m6-11v6m6-12v18',
  start:'M4 13h5l2-8 3 14 2-6h5 M17 4h4m-2-2v4',
  home:'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
@@ -115,6 +115,7 @@ const lines={
  calc:'M5 3h14v18H5zM8 7h8M9 12h.2M15 12h.2M9 16h.2M15 16h.2',
  calendar:'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2',
  media:'M9 17V6l11-3v11M9 10l11-3M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0m11-3a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ openFeed:'M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M14 4h6v6m0-6-10 10',
  left:'M14 6l-6 6 6 6',right:'M9 6l6 6-6 6',up:'M6 15l6-6 6 6',down:'M6 9l6 6 6-6',plus:'M4 12h16m-8-8v16',
  more:'M5 12v.1M12 12v.1M19 12v.1',ok:'M4 12l5 5L20 6',alert:'M12 3 2 21h20ZM12 10v4m0 3v.1',
  cpu:'M5 5h14v14H5zM9 9h6v6H9zM8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3M19 8h3m-3 4h3m-3 4h3',

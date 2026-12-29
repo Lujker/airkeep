@@ -55,7 +55,8 @@ struct Counters {
     std::map<int,DISK_PERFORMANCE> drives;
     std::optional<Ticks> lastCpu=readCpu();
     ULONGLONG sampled{},rediscover{};
-    void physical(J& out){
+    bool physical(J& out){
+        bool complete=true;
         auto now=GetTickCount64();bool scan=now>=rediscover;
         if(scan)rediscover=now+60000;
         std::map<int,DISK_PERFORMANCE> next;ULONGLONG reads{},writes{},ops{},depth{},elapsed{};bool measured=false;
@@ -64,8 +65,13 @@ struct Counters {
             Handle drive(CreateFileW((L"\\\\.\\PhysicalDrive"+to_wstring(i)).c_str(),0,
                 FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
             DISK_PERFORMANCE perf{};DWORD bytes{};
-            if(drive.value==INVALID_HANDLE_VALUE||!DeviceIoControl(drive.value,IOCTL_DISK_PERFORMANCE,
-                nullptr,0,&perf,sizeof(perf),&bytes,nullptr)||bytes<sizeof(perf))continue;
+            if(drive.value==INVALID_HANDLE_VALUE){
+                const auto error=GetLastError();
+                if(drives.contains(i)||(error!=ERROR_FILE_NOT_FOUND&&error!=ERROR_PATH_NOT_FOUND))complete=false;
+                continue;
+            }
+            if(!DeviceIoControl(drive.value,IOCTL_DISK_PERFORMANCE,nullptr,0,&perf,sizeof(perf),&bytes,nullptr)||
+               bytes<sizeof(perf)){complete=false;continue;}
             next[i]=perf;
             if(!drives.contains(i))continue;
             const auto& prev=drives.at(i);
@@ -88,6 +94,7 @@ struct Counters {
             if(ops)out["latency"]=double(elapsed)/double(ops)/10000.;
         }
         drives.swap(next);sampled=now;
+        return complete&&!drives.empty();
     }
     DWORD peakProcess{};
     double peakEngine{};
@@ -107,15 +114,26 @@ struct Counters {
         {"cache",L"\\Memory\\Cache Bytes",1073741824},
         {"faults",L"\\Memory\\Page Faults/sec",1}
     };
+    engine_time::Probe direct;
+    bool catalog{};
     explicit Counters(bool useDriver=true):driver(useDriver){
+        if(!direct.start())openCatalog();
+    }
+    // The full catalog can keep tens of MiB committed after closing the
+    // query. It is needed for the extended detail panels and as a fallback.
+    void openCatalog(){
+        if(catalog)return;
+        catalog=true;
         if(PdhOpenQueryW(nullptr,0,&queryHandle))return;
         PdhAddEnglishCounterW(queryHandle,L"\\PhysicalDisk(_Total)\\Disk Bytes/sec",0,&disk);
-        PdhAddEnglishCounterW(queryHandle,L"\\GPU Engine(*)\\Utilization Percentage",0,&gpu);
+        if(PdhAddEnglishCounterW(queryHandle,L"\\GPU Engine(*)\\Utilization Percentage",0,&gpu)==ERROR_SUCCESS)
+            direct.reset();
+        else gpu=nullptr;
         for(auto& counter:extra)PdhAddEnglishCounterW(queryHandle,counter.path,0,&counter.handle);
         PdhCollectQueryData(queryHandle);
     }
     ~Counters(){if(queryHandle)PdhCloseQuery(queryHandle);}
-    void read(J& out,bool identify=false){
+    void read(J& out,bool identify=false,bool extended=false){
         peakProcess=0;peakEngine=0;
         auto cpu=readCpu();
         if(cpu&&lastCpu&&cpu->kernel>=lastCpu->kernel&&cpu->user>=lastCpu->user&&cpu->idle>=lastCpu->idle){
@@ -127,7 +145,8 @@ struct Counters {
         }
         lastCpu=cpu;
         PERFORMANCE_INFORMATION pi{sizeof(pi)};
-        if(GetPerformanceInfo(&pi,sizeof(pi))){
+        bool info=GetPerformanceInfo(&pi,sizeof(pi))!=FALSE;
+        if(info){
             double gb=pi.PageSize/1073741824.;
             out["cache"]=pi.SystemCache*gb;
             out["commit"]=pi.CommitTotal*gb;
@@ -139,6 +158,45 @@ struct Counters {
         }
         double vendor=driver.read();
         gpuReading(out,vendor,-1);
+        std::map<wstring,double> engines;
+        std::map<wstring,wstring> types;
+        const auto take=[&](const wstring& id,double value){
+            auto pos=id.find(L"_luid");
+            if(pos!=wstring::npos&&value>=0&&value<=100){
+                // Group processes by adapter LUID, physical device and engine node.
+                auto end=id.find(L"_engtype_",pos);
+                auto node=id.substr(pos,end-pos);
+                engines[node]+=value;
+                if(identify&&value>peakEngine&&id.starts_with(L"pid_")){
+                    wchar_t* stop=nullptr;
+                    auto candidate=wcstoul(id.c_str()+4,&stop,10);
+                    if(candidate&&stop==id.c_str()+pos){peakProcess=candidate;peakEngine=value;}
+                }
+                if(end!=wstring::npos)types[node]=id.substr(end+9);
+            }
+        };
+        const auto publish=[&]{
+            double peak=-1;for(auto& it:engines)peak=std::max(peak,it.second);
+            std::map<string,double> peaks;
+            for(auto& [node,type]:types)if(!type.empty()){
+                auto label=utf(type);
+                peaks[label]=std::max(peaks[label],std::min(100.,engines.at(node)));
+            }
+            out["engines"]=peaks;
+            gpuReading(out,vendor,peak);
+        };
+        // Keep the current reading for the dashboard during
+        // the first request for detailed counters while PDH warms up.
+        if(direct.handle){
+            if(direct.read(take)){
+                publish();
+                if(!catalog){
+                    const bool disks=physical(out);
+                    if(extended||!info||!cpu||!disks)openCatalog();
+                    return;
+                }
+            }else openCatalog();
+        }
         if(!queryHandle||PdhCollectQueryData(queryHandle)){physical(out);return;}
         PDH_FMT_COUNTERVALUE v{};
         for(auto& counter:extra){
@@ -153,32 +211,10 @@ struct Counters {
         std::vector<BYTE> buf(size);
         auto items=reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
         if(PdhGetFormattedCounterArrayW(gpu,PDH_FMT_DOUBLE,&size,&count,items))return;
-        std::map<wstring,double> engines;
-        std::map<wstring,wstring> types;
         for(DWORD i=0;i<count;++i){
-            if(items[i].FmtValue.CStatus>1)continue;
-            wstring id=items[i].szName;auto pos=id.find(L"_luid");
-            double value=items[i].FmtValue.doubleValue;
-            if(pos!=wstring::npos&&value>=0&&value<=100){
-                // Group processes by adapter LUID, physical device and engine node.
-                auto end=id.find(L"_engtype_",pos);
-                auto node=id.substr(pos,end-pos);
-                engines[node]+=value;
-                if(identify&&value>peakEngine&&id.starts_with(L"pid_")){
-                    wchar_t* stop=nullptr;
-                    auto candidate=wcstoul(id.c_str()+4,&stop,10);
-                    if(candidate&&stop==id.c_str()+pos){peakProcess=candidate;peakEngine=value;}
-                }
-                if(end!=wstring::npos)types[node]=id.substr(end+9);
-            }
+            if(items[i].FmtValue.CStatus<=1&&items[i].szName)
+                take(items[i].szName,items[i].FmtValue.doubleValue);
         }
-        double peak=-1;for(auto& it:engines)peak=std::max(peak,it.second);
-        std::map<string,double> peaks;
-        for(auto& [node,type]:types)if(!type.empty()){
-            auto label=utf(type);
-            peaks[label]=std::max(peaks[label],std::min(100.,engines.at(node)));
-        }
-        out["engines"]=peaks;
-        gpuReading(out,vendor,peak);
+        publish();
     }
 };

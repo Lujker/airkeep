@@ -96,7 +96,7 @@ function renderPanelGroup(){
     btn('resetGroup:'+['modules','appearance','bindings'][page],L('Reset this group','Сбросить группу'),'back','link')+'</div><hr>'
  if(page===1){
   const slide=(k,t,lo,hi,unit)=>'<div class="slide"><label for="sl-'+k+'">'+t+'</label><input id="sl-'+k+'" type="range" min="'+lo+'" max="'+hi+'" data-slide="'+k+'" value="'+c[k]+'"><output>'+c[k]+unit+'</output></div>'
-  return top+titleBar(L('Panel theme','Тема панели'),split('panelTheme',[L('Follow Pulse','Как у Pulse'),...themes().slice(0,2)],['match','dark','light'].indexOf(c.panelTheme)))+
+  return top+titleBar(L('Panel theme','Тема панели'),split('panelTheme',[L('Follow Airkeep','Как у Airkeep'),...themes().slice(0,2)],['match','dark','light'].indexOf(c.panelTheme)))+
    titleBar(L('Scale','Размер'),split('panelDensity',[L('Small','Малый'),L('Normal','Обычный'),L('Large','Крупный')],['small','normal','large'].indexOf(c.density)))+
    titleBar(L('Accent','Акцент'),split('panelTint',[L('Sky','Небо'),L('Violet','Сирень'),L('Mint','Мята')],['cyan','violet','mint'].indexOf(c.tint)))+
    slide('radius',L('Corners','Скругление'),6,25,' px')+slide('gap',L('Spacing','Промежутки'),4,14,' px')+

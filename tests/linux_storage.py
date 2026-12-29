@@ -121,6 +121,7 @@ class Storage(unittest.TestCase):
             if name != "syslog.2.gz":
                 os.utime(path, (old, old))
         (self.root/"kern.log.5.gz").symlink_to(self.root/"syslog")
+        os.link(self.root/"syslog", self.root/"syslog.8.gz")
         fd = os.open(self.root, os.O_DIRECTORY)
         try:
             self.assertGreater(tools["rotated"](fd), 0)
@@ -128,7 +129,30 @@ class Storage(unittest.TestCase):
         finally:
             os.close(fd)
         self.assertFalse((self.root/"syslog.4.gz").exists())
-        self.assertEqual(len(list(self.root.iterdir())), 5)
+        self.assertEqual(len(list(self.root.iterdir())), 6)
+        self.assertTrue((self.root/"syslog.8.gz").exists())
+
+    def test_measurement(self):
+        cache = tools["cache"]
+        # The real rotation code only sees this test directory via its pinned descriptor.
+        old = self.root/"syslog.6.gz"
+        old.write_bytes(b"sample"*2048)
+        prior = time.time() - 15*86400
+        os.utime(old, (prior, prior))
+        live = self.root/"syslog"
+        live.write_bytes(b"active")
+        with patch.dict(cache.__globals__,
+                        directory=lambda _: tools["directory"](tools["parts"](str(self.root)))), \
+             patch("os.path.isdir", side_effect=lambda p: p == "/var/log"), \
+             patch("subprocess.run") as run:
+            report = cache("rotated")
+            self.assertGreater(report["items"][0]["size"], 0)
+            self.assertEqual(report["items"][0]["after"], 0)
+            self.assertGreater(report["availableBefore"], 0)
+            self.assertGreater(report["availableAfter"], 0)
+            self.assertFalse(old.exists())
+            self.assertEqual(live.read_bytes(), b"active")
+            run.assert_not_called()
 
     def test_cache(self):
         cache = tools["cache"]

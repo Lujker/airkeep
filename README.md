@@ -1,36 +1,26 @@
-<p align="center"><img src="docs/banner.svg" width="100%" alt="WSL Pulse — Windows and Linux, one taskbar"></p>
+<p align="center"><img src="docs/airkeep.svg" width="68" height="68" alt=""></p>
+<h1 align="center">Airkeep</h1>
+<p align="center">Windows resources, WSL and automation in one window</p>
+<p align="center"><a href="README.ru.md">Русский</a> · <a href="https://lujker.github.io/wsl-pulse/">Website</a> · <a href="docs/guides/preview.md">Upgrade from WSL Pulse</a> · <a href="https://github.com/Lujker/wsl-pulse/issues">Issues</a></p>
 
-<p align="center">
-  <a href="https://github.com/Lujker/wsl-pulse/actions/workflows/windows.yml"><img alt="Windows build" src="https://github.com/Lujker/wsl-pulse/actions/workflows/windows.yml/badge.svg"></a>
-  <a href="https://github.com/Lujker/wsl-pulse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lujker/wsl-pulse?color=109f80&amp;label=release"></a>
-  <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1867b8">
-</p>
+**Airkeep 1.14.0** is the new name for WSL Pulse. Track resource use, investigate slowdowns and build workflows for Windows, WSL and the browser. You can use Airkeep without WSL.
 
-<p align="center"><a href="https://lujker.github.io/wsl-pulse/">Website</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/Lujker/wsl-pulse/releases">Releases</a> · <a href="https://github.com/Lujker/wsl-pulse/issues">Report an issue</a></p>
+[**Download for Windows**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Setup-x64.exe) · [Portable ZIP](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Portable-x64.zip) · [Try in browser](https://lujker.github.io/wsl-pulse/demo.html#en/home) · [SHA-256](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt) · [What’s new](https://github.com/Lujker/wsl-pulse/releases/tag/v1.14.0)
 
-**WSL Pulse** puts Windows and Linux resource usage on your taskbar. Open one window to find a busy process, browse a distribution’s files, run a shell or plan what starts at sign-in.
+Windows 10/11 x64 · Edge WebView2 · English and Russian · Unsigned builds. WSL and the administrator service are optional.
 
-[**Download installer**](https://github.com/Lujker/wsl-pulse/releases/latest/download/WSL-Pulse-Setup-x64.exe) · [Portable ZIP](https://github.com/Lujker/wsl-pulse/releases/latest/download/WSL-Pulse-Portable-x64.zip) · [Checksums](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt)
+<picture>
+ <source media="(prefers-color-scheme: dark)" srcset="docs/airkeep-overview-dark.png">
+ <img src="docs/airkeep-overview-light.png" width="100%" alt="Overview of Windows and three environments with example readings">
+</picture>
 
-Windows 10/11 x64 · Microsoft Edge WebView2 Runtime · English and Russian. Downloads are unsigned.
+## Start here
 
-Already using Pulse? Open **About → WSL Pulse updates**. If you use the optional service, [refresh its permissions](docs/guides/install.md) after installation.
+- [First run and rollback](docs/guides/preview.md) · [Installation](docs/guides/install.md) · [Backup](docs/guides/recovery.md)
+- [Monitor processes and configure panels](docs/guides/monitor.md) · [Understand a spike or review temporary files](docs/guides/diagnostics.md)
+- [Manage WSL and Docker](docs/guides/wsl.md) · [Plan startup on the board](docs/guides/automation.md)
+- [Notifications](docs/guides/windows-notifications.md) · [Agent messages over MCP](docs/guides/agent-notifications.md)
+- [Automate websites and apps](docs/guides/connections.md) · [Explore an interface with an agent](docs/guides/discovery.md) · [MCP skill](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip)
+- [Permissions and privacy](docs/guides/access.md) · [Build](docs/guides/build.md) · [Tests](docs/guides/testing.md) · [Compatibility](docs/guides/airkeep-compatibility.md)
 
-**[New in 1.12.4](https://github.com/Lujker/wsl-pulse/releases/tag/v1.12.4)** · Overview now shows one card per graphics model. Right-click a card to see adapter details.
-
-[![Overview with sample Windows and WSL readings](docs/overview.png)](docs/guides/monitor.md)
-
-## Guides
-
-- [1.13 preview and rollback](docs/guides/preview.md) · [Notifications](docs/guides/windows-notifications.md) · [MCP for agents](docs/guides/agent-notifications.md)
-- [Pulse Desktop · offline design demo](docs/guides/desktop-lab.md)
-- [Install and update](docs/guides/install.md)
-- [WSL, files and terminal](docs/guides/wsl.md)
-- [Widgets, processes and taskbar](docs/guides/monitor.md)
-- [Diagnostics, trials and measurements · preview](docs/guides/diagnostics.md)
-- [Startup and automation](docs/guides/automation.md)
-- [Connections, browser steps and Windows recording · preview](docs/guides/connections.md)
-- [Permissions and privacy](docs/guides/access.md)
-- [Build and test](docs/guides/build.md)
-
-<p align="center"><a href="https://web.tribute.tg/d/WsB"><img src="docs/tribute.svg" width="130" height="32" alt="Support the project via Tribute"></a></p>
+<p align="center"><a href="https://web.tribute.tg/d/WsB"><img src="docs/tribute.svg" width="130" height="32" alt="Support Airkeep via Tribute"></a></p>

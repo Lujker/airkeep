@@ -141,13 +141,5 @@ DWORD execute(const Request& r,HANDLE parent){
     if(a==Action::Start)return StartServiceW(svc.h,0,nullptr)?0:GetLastError();
     if(a==Action::Stop)return ControlService(svc.h,SERVICE_CONTROL_STOP,&state)?0:GetLastError();
     DWORD mode=a==Action::Disable?4:a==Action::Manual?3:2;
-    auto change=[&](DWORD type){return ChangeServiceConfigW(svc.h,SERVICE_NO_CHANGE,type,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr);};
-    if(mode!=r.previous&&!change(mode))return GetLastError();
-    if(mode==2){
-        SERVICE_DELAYED_AUTO_START_INFO delay{a==Action::Delayed};
-        if(!ChangeServiceConfig2W(svc.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,&delay)){
-            auto rc=GetLastError();if(mode!=r.previous&&!change(r.previous))return ERROR_PARTIAL_COPY;return rc;
-        }
-    }
-    return 0;
+    return flow::setServiceStart(svc.h,r.previous,r.delayed!=0,mode,a==Action::Delayed);
 }

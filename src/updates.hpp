@@ -3,7 +3,8 @@
 namespace updates {
 namespace fs=std::filesystem;
 using center::require;
-constexpr auto fileName="WSL-Pulse-Setup-x64.exe";
+constexpr auto fileName="Airkeep-Setup-x64.exe";
+constexpr auto previousName="WSL-Pulse-Setup-x64.exe";
 constexpr auto preference=L"PulseUpdates.v1";
 constexpr auto lastCheck=L"PulseCheckDay.v1";
 constexpr auto endpoint=L"https://api.github.com/repos/Lujker/wsl-pulse/releases/latest";
@@ -27,14 +28,25 @@ J inspectRelease(const J& release,string installedVersion=PULSE_VERSION){
     auto suffix=installedVersion.find('-');
     auto installed=version(installedVersion.substr(0,suffix));
     if(candidate<installed||(candidate==installed&&suffix==string::npos))return {{"phase","current"},{"tag",tag}};
-    auto expected="https://github.com/Lujker/wsl-pulse/releases/download/"+tag+"/"+fileName;
+    const auto base="https://github.com/Lujker/wsl-pulse/releases/download/"+tag+"/";
     J result;
+    bool seen=false,old=false;
+    require(release.at("assets").is_array());
     for(auto& asset:release.at("assets")){
-        if(asset.at("name")!=fileName)continue;
-        require(result.is_null()&&asset.at("state")=="uploaded"&&asset.at("browser_download_url")==expected);
+        auto name=asset.at("name").get<string>();
+        if(name!=fileName&&name!=previousName)continue;
+        auto& found=name==fileName?seen:old;
+        auto expected=base+name;
+        require(!found&&asset.at("state")=="uploaded"&&asset.at("browser_download_url")==expected);
+        found=true;
         auto digest=asset.at("digest").get<string>();
         require(digest.starts_with("sha256:")&&center::checksum(wide(digest.substr(7))));
         require(asset.at("size").is_number_integer()&&asset.at("size")>0&&asset.at("size")<=67108864);
+        // Old clients download the legacy alias. Both must identify the same bytes.
+        if(!result.is_null()){
+            require(result.at("sha")==digest.substr(7)&&asset.at("size")==result.at("bytes"));
+            if(name==previousName)continue;
+        }
         result={{"phase","available"},{"tag",tag},{"url",expected},{"bytes",asset.at("size")},{"sha",digest.substr(7)}};
     }
     require(!result.is_null());
@@ -49,7 +61,7 @@ J check(){
 fs::path location(){
     PWSTR local{};require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local)));
     fs::path dir=local;CoTaskMemFree(local);
-    auto path=dir/L"WSL Pulse"/L"Updates"/L"WSL-Pulse-Setup-x64.exe";
+    auto path=dir/L"WSL Pulse"/L"Updates"/L"Airkeep-Setup-x64.exe";
     require(center::localPath(path.wstring()));
     return path;
 }
@@ -124,7 +136,7 @@ void handle(const J& request){
     if(modes::blocked()||microsoft.valid()||!pendingApps.empty()||!queue.empty()||startupJob.valid())
         return notice(tr(L"Wait for active jobs to finish.",L"Дождитесь завершения активных задач."));
     if(!approve(tr(L"Exit the monitor and start the verified setup wizard for ",L"Закрыть монитор и открыть проверенный установщик ")+wide(state.at("tag"))+
-        tr(L"? Save any drafts first. Monitoring pauses until Pulse restarts.",L"? Сначала сохраните черновики. Мониторинг приостановится до запуска Pulse.")))return;
+        tr(L"? Save any drafts first. Monitoring pauses until Airkeep restarts.",L"? Сначала сохраните черновики. Мониторинг приостановится до запуска Airkeep.")))return;
     auto file=location();
     verifiedFile.reset();
     verifiedFile.value=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
@@ -146,7 +158,7 @@ int launch(){
     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
     auto cmd=center::quotedArg(installer)+(russian?L" /LANG=russian":L" /LANG=english");
     if(!CreateProcessW(installer.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,fs::path(installer).parent_path().c_str(),&si,&pi)){
-        MessageBoxW(nullptr,tr(L"Could not open Setup. Restart WSL Pulse.",L"Не удалось открыть установщик. Запустите WSL Pulse снова."),L"WSL Pulse",MB_ICONERROR);
+        MessageBoxW(nullptr,tr(L"Could not open Setup. Restart Airkeep.",L"Не удалось открыть установщик. Запустите Airkeep снова."),L"Airkeep",MB_ICONERROR);
         return 1;
     }
     CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return 0;

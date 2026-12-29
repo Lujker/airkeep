@@ -3,7 +3,7 @@
 const DraftGraph=(()=>{
  const frame=(nodes=[],edges=[])=>({nodes,edges,modes:{},children:{}})
  function sample(){
-  const root=frame([['windows','start','Windows','sky',3,29],['wsl','ubuntu','Ubuntu-24.04','coral',37,12],['work','braces','Build','violet',68,35],['pulse','pulse','Pulse','sky',30,66]],
+  const root=frame([['windows','start','Windows','sky',3,29],['wsl','ubuntu','Ubuntu-24.04','coral',37,12],['work','braces','Build','violet',68,35],['pulse','pulse','Airkeep','sky',30,66]],
     [['windows','wsl'],['windows','pulse'],['wsl','work'],['pulse','work']])
   root.children.windows=frame([['logon','start','Windows','blue',4,24],['services','services','Services','green',38,10],['startup','startup','Startup','sky',67,60]],[['logon','services'],['logon','startup']])
   root.children.wsl=frame([['boot','play','Ubuntu','coral',4,32],['units','services','systemd','green',43,15],['network','net','Network','blue',69,60]],[['boot','units'],['units','network']])

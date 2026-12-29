@@ -11,7 +11,7 @@ const {once}=require('node:events')
 const root=path.join(__dirname,'..'),dir=path.join(root,'build/desktop-lab')
 execFileSync(process.execPath,[path.join(root,'tools/desktop-lab.js')])
 const reference=path.join(root,'build/bench145/baseline.html')
-const current=path.join(dir,'Pulse-Desktop-RU.html')
+const current=path.join(dir,'Airkeep-Desktop-RU.html')
 const meter=path.join(root,'build/lab-meter.exe')
 assert.ok(fs.existsSync(meter),'Compile tests/lab-meter.cpp as build/lab-meter.exe')
 const paired=process.argv.includes('--paired'),quick=process.argv.includes('--quick')
@@ -89,7 +89,7 @@ async function run(candidate,index,processMeter){
    record.lookups=await p.evaluate(async count=>{
     const result=[],n=el('query')
     for(let i=0;i<count;i++){
-     const queries=['WSL','Ubuntu','Debian','CPU','nginx','Память','Agent','Pulse']
+     const queries=['WSL','Ubuntu','Debian','CPU','nginx','Память','Agent','Airkeep']
      const t=performance.now()
      n.value=queries[i%queries.length]
      n.dispatchEvent(new Event('input',{bubbles:true}))

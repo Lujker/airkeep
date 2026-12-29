@@ -10,21 +10,38 @@ struct Apartment {
 
 enum class LinkState { Absent, Owned, Conflict };
 struct LoginLink {
-    wstring path,exe;
+    wstring path,alternate,exe;
     LinkState state=LinkState::Conflict;
     LoginLink() {
         wchar_t self[MAX_PATH]{};
         auto n=GetModuleFileNameW(nullptr,self,MAX_PATH);
         PWSTR folder{};
         if(!n || n>=MAX_PATH || FAILED(SHGetKnownFolderPath(FOLDERID_Startup,0,nullptr,&folder))) return;
-        path=wstring(folder)+L"\\WSL Pulse.lnk";exe=self;
+        resolve(folder,self);
         CoTaskMemFree(folder);
+    }
+#ifdef PULSE_TEST
+    LoginLink(const wstring& folder,const wstring& self){resolve(folder,self);}
+#endif
+private:
+    static bool absent(const wstring& file) {
+        return GetFileAttributesW(file.c_str())==INVALID_FILE_ATTRIBUTES&&GetLastError()==ERROR_FILE_NOT_FOUND;
+    }
+    void resolve(const wstring& folder,const wstring& self) {
+        exe=self;
+        path=folder+L"\\Airkeep.lnk";
+        alternate=folder+L"\\WSL Pulse.lnk";
+        // Keep the original file name and its StartupApproved state on upgrades.
+        if(absent(path)&&!absent(alternate))std::swap(path,alternate);
         state=inspectLink();
     }
+public:
     LinkState inspectLink() const {
-        if(path.empty()) return LinkState::Conflict;
-        if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES)
+        if(path.empty()||alternate.empty()||!absent(alternate))return LinkState::Conflict;
+        auto attributes=GetFileAttributesW(path.c_str());
+        if(attributes==INVALID_FILE_ATTRIBUTES)
             return GetLastError()==ERROR_FILE_NOT_FOUND?LinkState::Absent:LinkState::Conflict;
+        if(attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))return LinkState::Conflict;
         IShellLinkW* link{};
         if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))))
             return LinkState::Conflict;
@@ -52,10 +69,16 @@ struct LoginLink {
         IPersistFile* file{};
         bool saved=false;
         if(SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
-            saved=SUCCEEDED(link->SetPath(exe.c_str())) && SUCCEEDED(link->SetArguments(L"--login --widget")) &&
+            GUID guid{};wchar_t id[64]{};
+            if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,64)){file->Release();link->Release();return false;}
+            const auto temp=path+id+L".pending";
+            saved=absent(temp)&&SUCCEEDED(link->SetPath(exe.c_str())) && SUCCEEDED(link->SetArguments(L"--login --widget")) &&
                 SUCCEEDED(link->SetWorkingDirectory(exe.substr(0,exe.find_last_of(L'\\')).c_str())) &&
-                SUCCEEDED(file->Save(path.c_str(),TRUE));
+                SUCCEEDED(file->Save(temp.c_str(),TRUE));
             file->Release();
+            if(saved&&(!absent(alternate)||!MoveFileW(temp.c_str(),path.c_str()))){
+                DeleteFileW(temp.c_str());saved=false;
+            }
         }
         link->Release();
         state=inspectLink();

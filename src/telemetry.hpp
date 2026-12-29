@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.hpp"
+#include "engine_time.hpp"
 #pragma warning(push)
 #pragma warning(disable:4459)
 #include <json.hpp>
@@ -12,6 +13,7 @@
 #include <gdiplus.h>
 #include <tlhelp32.h>
 #include <wincrypt.h>
+#include <charconv>
 #include <cmath>
 #include <deque>
 #include <functional>
@@ -93,6 +95,40 @@ inline string appIcon(const wstring& path) {
 }
 // Optional NVML backend. Load only the copy installed in the Windows system directory.
 #include "counters.hpp"
+// Format 1. One program table per complete frame, shared only within that
+// frame. A dropped frame or a return from the tray cannot alias a new process
+// to an old path. Keep PID + full birth identity as a string (FILETIME exceeds
+// JS safe integers). Icons keep their own acknowledged token dictionary.
+#include "process_rows.hpp"
+struct ProcessTable {
+    std::map<std::pair<string,string>,size_t> slots;
+    J programs=J::array();
+    ProcessRows local;
+    ProcessRows& rows;
+    explicit ProcessTable(size_t count,ProcessRows* stream=nullptr):rows(stream?*stream:local){rows.start(count);}
+    ProcessTable(const ProcessTable&)=delete;
+    ProcessTable& operator=(const ProcessTable&)=delete;
+    size_t program(string exe,const string& name,const string& path){
+        auto [it,fresh]=slots.try_emplace({path,std::move(exe)},programs.size());
+        if(fresh)programs.push_back(J::array({it->first.second,name,it->first.first}));
+        return it->second;
+    }
+    void add(string id,DWORD pid,size_t slot,double ram,double cpu,double disk=-1,double net=-1,
+             DWORD parent=0,DWORD threads=0,bool vm=false){
+        // Keep the order in sync with receiveProcesses in dashboard.html.
+        // Missing counters are distinct from measured zero. Trailing parent,
+        // thread and VM fields are optional for short samples.
+        rows.append(std::move(id),pid,slot,ram,cpu,disk,net,parent,threads,vm);
+    }
+    void finish(J& out){
+        out["processFormat"]=1;
+        out["programs"]=std::move(programs);
+        rows.finish();
+        // Synchronous JSON consumers have no outgoing frame.
+        if(&rows==&local)out["rows"]=rows.snapshot();
+        else out.erase("rows"); // replace the sampler’s initial empty array in the envelope
+    }
+};
 struct Sampler {
     Processes processes;
     Monitor monitor;
@@ -148,7 +184,7 @@ struct Sampler {
     std::map<string,Number> lastIO;
     using Connection=std::array<DWORD,5>;
     std::map<Connection,Number> lastBytes;
-    // Read existing TCP counters only. Never enable tracing or elevate Pulse.
+    // Read existing TCP counters only. Never enable tracing or elevate Airkeep.
     std::map<DWORD,double> tcpRates(ULONGLONG ms){
         std::map<DWORD,double> rates;
         DWORD length{};
@@ -182,7 +218,7 @@ struct Sampler {
     std::map<std::pair<DWORD,Number>,Number> overviewIO;
     J busiestIO;
     J volumes=J::array();
-    J read(bool details,int widgets=0,const IconKeys& known={}) {
+    J read(bool details,int widgets=0,const IconKeys& known={},bool extended=false,ProcessRows* stream=nullptr) {
         Apartment apartment;
         processes.summary=!details&&(widgets&1);
         handleReads=pathReads=0;
@@ -196,20 +232,18 @@ struct Sampler {
         if(m.vm)out["vmGB"]=*m.vm/1073741824.;
         if(m.network){out["down"]=m.network->down/1048576.;out["up"]=m.network->up/1048576.;}
         if(!counters)counters=std::make_unique<Counters>();
-        counters->read(out,processes.summary);
+        counters->read(out,processes.summary,extended);
         auto now=GetTickCount64();
         // Overview never requests command lines, executable paths, icons or TCP tables.
         if(details&&!m.vm){out["processScanFailed"]=true;return out;}
         if(processes.summary&&m.vm){
             J top=J::array();
+            auto leaders=processes.leaders(3,true);
             for(bool byCpu:{false,true}){
-                int remaining=3;
-                for(auto& app:processes.ranked(true,byCpu)){
-                    if(!_wcsicmp(app.name.c_str(),L"vmmemWSL")||!_wcsicmp(app.name.c_str(),L"vmmem"))continue;
+                for(auto& app:leaders[byCpu?1:0]){
                     if(byCpu?app.cpu<=0:app.ram==0)break;
                     top.push_back({{"exe",utf(app.name)},{"count",app.count},{"key",byCpu?"cpu":"mem"},
                         {"value",byCpu?app.cpu:app.ram/1048576.}});
-                    if(!--remaining)break;
                 }
             }
             for(auto& app:processes.items)if(app.pid==counters->peakProcess){
@@ -273,37 +307,40 @@ struct Sampler {
                 parents[pe.th32ProcessID]=pe.th32ParentProcessID;threadCounts[pe.th32ProcessID]=pe.cntThreads;
             }while(Process32NextW(snap.value,&pe));
         }
-        for(auto& p:processes.items){
-            if(!details)break;
-            bool vm=!_wcsicmp(p.name.c_str(),L"vmmemWSL")||!_wcsicmp(p.name.c_str(),L"vmmem");
-            Number birth=processes.times.contains(p.pid)?processes.times.at(p.pid).first:0;
-            auto id=std::format("p{}-{}",p.pid,birth);
-            J row={{"id",id},{"pid",p.pid},{"exe",utf(p.name)},{"mem",p.ram/1048576.},{"vm",vm}};
-            if(auto it=parents.find(p.pid);it!=parents.end()&&processes.times.contains(it->second)&&
-               processes.times.at(it->second).first<=birth)row["ppid"]=it->second;
-            if(auto it=threadCounts.find(p.pid);it!=threadCounts.end())row["threads"]=it->second;
-            if(p.cpu>=0)row["cpu"]=p.cpu;
-            if(tcp.contains(p.pid))row["net"]=tcp.at(p.pid);
-            if(auto found=extra.find(p.pid);birth&&found!=extra.end()&&found->second.birth==birth){
-                auto& info=found->second;
-                auto& path=info.path;
-                if(!path.empty()){
-                    if(meta.size()<maxImages&&!meta.contains(path)&&budget-->0)meta[path]={appName(path),appIcon(path),++nextToken};
-                    auto pathKey=utf(path);
-                    if(auto it=meta.find(path);it!=meta.end()){
-                        row["name"]=it->second.name;attachIcon(out,visible,known,pathKey,it->second);
+        if(details){
+            ProcessTable table(processes.items.size(),stream);
+            for(auto& p:processes.items){
+                const bool vm=!_wcsicmp(p.name.c_str(),L"vmmemWSL")||!_wcsicmp(p.name.c_str(),L"vmmem");
+                Number birth=processes.times.contains(p.pid)?processes.times.at(p.pid).first:0;
+                auto id=std::format("p{}-{}",p.pid,birth);
+                DWORD parent=0;
+                if(auto it=parents.find(p.pid);it!=parents.end()&&processes.times.contains(it->second)&&
+                   processes.times.at(it->second).first<=birth)parent=it->second;
+                string label,file;
+                double rate=-1;
+                if(auto found=extra.find(p.pid);birth&&found!=extra.end()&&found->second.birth==birth){
+                    auto& info=found->second;
+                    auto& path=info.path;
+                    if(!path.empty()){
+                        if(meta.size()<maxImages&&!meta.contains(path)&&budget-->0)meta[path]={appName(path),appIcon(path),++nextToken};
+                        file=utf(path);
+                        if(auto it=meta.find(path);it!=meta.end()){
+                            label=it->second.name;attachIcon(out,visible,known,file,it->second);
+                        }
                     }
-                    row["path"]=std::move(pathKey);
+                    if(info.io){
+                        auto bytes=*info.io;io[id]=bytes;
+                        if(auto old=lastIO.find(id);old!=lastIO.end()&&bytes>=old->second&&now>stamp&&now-stamp<=30000)
+                            rate=(bytes-old->second)*1000./double(now-stamp)/1048576.;
+                    }
                 }
-                if(info.io){
-                    auto bytes=*info.io;io[id]=bytes;
-                    if(lastIO.contains(id)&&bytes>=lastIO[id]&&now>stamp&&now-stamp<=30000)
-                        row["disk"]=(bytes-lastIO[id])*1000./double(now-stamp)/1048576.;
-                }
+                const auto slot=table.program(utf(p.name),label,file);
+                table.add(std::move(id),p.pid,slot,p.ram/1048576.,p.cpu,rate,
+                          tcp.contains(p.pid)?tcp.at(p.pid):-1.,parent,threadCounts.contains(p.pid)?threadCounts.at(p.pid):0,vm);
             }
-            out["rows"].push_back(std::move(row));
+            table.finish(out);
+            out["iconKeys"]=visible;out["iconDelta"]=!known.empty();
         }
-        if(details){out["iconKeys"]=visible;out["iconDelta"]=!known.empty();}
         lastIO.swap(io);stamp=now;return out;
     }
 };

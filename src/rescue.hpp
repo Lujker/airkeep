@@ -10,7 +10,9 @@ constexpr std::array<DWORD,18> fallbacks={3,0x6543210,1,0,0,0,0,0,0,0,0,1,1,1,1,
 J portable(const J& local){
     require(local.is_object());
     J p=J::object();
-    for(auto k:{"panel","tree","heat","rev","compactUI","rememberPlace"})
+    if(local.contains("theme")&&local.at("theme").is_string()&&connections::oneOf(local.at("theme"),{"light","dark","system"}))
+        p["theme"]=local.at("theme");
+    for(auto k:{"panel","tree","heat","rev","compactUI","rememberPlace","glass","animate"})
         if(local.contains(k)&&local.at(k).is_boolean())p[k]=local.at(k);
     for(auto k:{"home","density","chart","motion","pace","interval"}){
         if(!local.contains(k))continue;
@@ -102,7 +104,7 @@ void verifyApps(const J& next,wstring& details){
         for(auto& prior:paths)require(!sameWindowsPath(path,prior));
         paths.insert(path);
         if(row.at("on")!=true)continue;
-        require(LoginLink{}.state==LinkState::Owned);
+        require(flow::loginReady(LoginLink{}));
         for(auto& step:next.at("queue"))
             if(step.at("kind")=="app")require(!sameWindowsPath(path,wide(step.at("name"))));
         details+=L"\n"+path+L" · +"+to_wstring(row.at("delay").get<int>())+L" s";
@@ -182,9 +184,9 @@ wstring choose(bool writing,bool visual=false){
     wchar_t file[MAX_PATH]{};
     if(writing){
         SYSTEMTIME tm{};GetLocalTime(&tm);
-        swprintf_s(file,visual?L"Pulse-Layout-%04d%02d%02d-%02d%02d%02d.json":L"Pulse-%04d%02d%02d-%02d%02d%02d.pulse",tm.wYear,tm.wMonth,tm.wDay,tm.wHour,tm.wMinute,tm.wSecond);
+        swprintf_s(file,visual?L"Airkeep-Layout-%04d%02d%02d-%02d%02d%02d.json":L"Airkeep-%04d%02d%02d-%02d%02d%02d.pulse",tm.wYear,tm.wMonth,tm.wDay,tm.wHour,tm.wMinute,tm.wSecond);
     }
-    OPENFILENAMEW dialog{sizeof(dialog)};dialog.hwndOwner=window;dialog.lpstrFilter=visual?L"Pulse · JSON\0*.json\0":L"WSL Pulse\0*.pulse\0";
+    OPENFILENAMEW dialog{sizeof(dialog)};dialog.hwndOwner=window;dialog.lpstrFilter=visual?L"Airkeep · JSON\0*.json\0":L"Airkeep\0*.pulse\0";
     dialog.lpstrFile=file;dialog.nMaxFile=MAX_PATH;dialog.lpstrDefExt=visual?L"json":L"pulse";
     dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_NODEREFERENCELINKS|OFN_DONTADDTORECENT|
         (writing?0:OFN_FILEMUSTEXIST);
@@ -195,6 +197,7 @@ wstring choose(bool writing,bool visual=false){
 // the two approved states. Never overwrite third-party changes on restart.
 constexpr std::array names={uiKey,modes::storage,ruleKey,flow::seqKey,studio::storage,startupKey};
 constexpr std::array sections={"ui","profiles","rules","queue","board","apps"};
+#include "installation_copy.hpp"
 // An appearance-only restore must not reset timers, sign-in or the running
 // queue. On a cold restart a restored sign-in rule still has its first tick.
 void syncMemory(const J& obj,const J& from,bool undo=false){
@@ -476,6 +479,7 @@ void handle(const J& j){
             modes::holdManual(GetTickCount64(),60);modes::publish();modes::status();
         }
         auto response=studio::state();response["init"]=load(uiKey,J::object());response["version"]=PULSE_VERSION;
+        updateAppearance(response.at("init"));
         response["recovery"]=state();response["config"]=configuration();response["page"]=4;response["restoredSettings"]=true;
         send(response);return;
     }

@@ -61,6 +61,10 @@ void inboxTests(){
     assert(f.take({now+2222,Service,Failed,"a",""}));
     assert(f.unread()==1&&f.rows.size()==1&&f.rows.back().event.count==3);
     assert(f.take({now+2222,Service,Failed,"a","Other"}));
+    assert(f.edit({{"op","seen"},{"entries",{{std::to_string(id),now+1234}}}},now+2300)&&f.unread()==2);
+    assert(f.edit({{"op","seen"},{"entries",{{std::to_string(id),now+2222}}}},now+2300)&&f.unread()==1);
+    assert(!f.edit({{"op","later"},{"id",id},{"mins",31}},now+2300));
+    for(auto mins:{30,120})assert(f.edit({{"op","later"},{"id",id},{"mins",mins}},now+2400));
     assert(f.edit({{"op","later"},{"id",id},{"mins",15}},now+2500));
     assert(f.unread()==1&&f.rows.size()==2);
     assert(f.edit({{"op","seen"}},now+3000)&&!f.unread());

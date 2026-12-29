@@ -84,8 +84,8 @@ void stop(const J& j,bool trayRequest=false){
     }
     bool manual=setting(L"ManualStop",1)!=0;
     auto text=req.label()+tr(L"\nForce stop now? Unsaved changes may be lost.",L"\nЗавершить сейчас? Несохранённые данные могут быть потеряны.")+
-        (manual?tr(L"\nPulse will pause automatic starts until manual start.",L"\nАвтозапуск Pulse на паузе до ручного запуска."):
-                tr(L"\nPulse will pause until reboot.",L"\nПауза Pulse до перезагрузки."));
+        (manual?tr(L"\nAirkeep will pause automatic starts until manual start.",L"\nАвтозапуск Airkeep на паузе до ручного запуска."):
+                tr(L"\nAirkeep will pause until reboot.",L"\nПауза Airkeep до перезагрузки."));
     if(setting(L"ConfirmEmergency",1)&&!trayRequest&&!approve(text))return;
     if(stopping.contains(req.label()))return;
     if(!req.docker||req.all)for(auto& [m,rt]:runtimes)if(req.all||m==req.target){

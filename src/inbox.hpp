@@ -37,6 +37,17 @@ struct Preferences {
         }catch(...){return false;}
     }
 };
+// A filtered read acknowledges exactly the revisions the user has seen.
+inline bool matchesSeen(const J& request,long long id,long long revision){
+    if(!request.contains("entries"))return true;
+    const auto& entries=request.at("entries");
+    if(!entries.is_object()||entries.size()>maximumRows+80)return false;
+    auto it=entries.find(std::to_string(id));
+    return it!=entries.end()&&it->is_number_integer()&&*it==revision;
+}
+inline bool validDelay(int m){
+    return m==0||m==15||m==30||m==60||m==120||m==240||m==1440;
+}
 struct Letter {
     Event event; // timestamp of the most recent occurrence, not its recovery
     long long id{},first{},recovery{},later{};
@@ -140,7 +151,7 @@ struct FeedBook {
         }
         if(operationName=="clear"){rows.clear();change();return true;}
         if(operationName=="seen"){
-            for(auto& n:rows)if(!n.later&&!n.read){n.read=true;change();}
+            for(auto& n:rows)if(!n.later&&!n.read&&matchesSeen(request,n.id,n.last())){n.read=true;change();}
             return true;
         }
         auto id=request.at("id").get<long long>();
@@ -153,7 +164,7 @@ struct FeedBook {
             it->pin=on;
         }else if(operationName=="later"){
             int mins=request.at("mins").get<int>();
-            if(mins!=0&&mins!=15&&mins!=60&&mins!=240&&mins!=1440)return false;
+            if(!request.at("mins").is_number_integer()||request.at("mins")!=mins||!validDelay(mins))return false;
             long long resume=mins?now+mins*60000LL:0;
             if(resume&&resume+10000>=it->last()+prefs.keep*chronicle::day)return false;
             it->later=resume;it->read=false;
@@ -176,14 +187,14 @@ void ingest(const Event& e){
     auto now=GetTickCount64();
     if((!lastBurst||now-lastBurst>=30000)&&allowBanner(e.src)){
         lastBurst=now;
-        auto msg=wstring(tr(L"New notification · Open Pulse",L"Новое уведомление · Открыть Pulse"));
+        auto msg=wstring(tr(L"New notification · Open Airkeep",L"Новое уведомление · Открыть Airkeep"));
         if(!feed.prefs.privateText&&!e.target.empty())msg=wide(e.target)+L" · "+msg;
         balloon(msg);
     }
 }
 bool workflow(const wstring& title,const string& body){
     auto name=utf(title);
-    if(name.size()>192)name="WSL Pulse";
+    if(name.size()>192)name="Airkeep";
     auto fresh=feed.take({graphs::now(),chronicle::Flow,chronicle::Ready,name,""},body);
     return fresh&&allowBanner(chronicle::Flow);
 }

@@ -102,7 +102,7 @@ void report(const Results& result){
             msg+=L"\n"+(p.machine.empty()?L"Windows":p.machine)+L" · "+p.exe+L" · "+to_wstring(p.pid);
         information(msg);
     }else notice(msg);
-    recordEvent(L"Pulse",wide(result.op)+L" · "+to_wstring(result.success.size())+L"/"+to_wstring(result.success.size()+result.failed.size()));
+    recordEvent(L"Airkeep",wide(result.op)+L" · "+to_wstring(result.success.size())+L"/"+to_wstring(result.success.size()+result.failed.size()));
     nextLinux=nextMetrics=0;sync();
 }
 void dispatch(const J& j){

@@ -4,10 +4,17 @@ namespace agent {
 using center::require;
 constexpr auto accessKey=L"AgentAccess.v1",boxKey=L"AgentDraft.v1",lastKey=L"AgentLast.v1";
 constexpr auto runKey=L"AgentRequests.v1",logKey=L"AgentAudit.v1";
+int configured(){
+    if(IsUserAnAdmin())return 0;
+    const auto value=setting(accessKey,0);
+    return value<=3?int(value):0;
+}
+bool draftsEnabled(){return configured()>=2;}
 int accessLevel(){
     if(IsUserAnAdmin())return 0;
-    auto v=setting(accessKey,0);
-    return v<=2?int(v):0;
+    const auto v=configured();
+    if(connections::scope::active)return v>=2?2:0;
+    return v==3?0:v;
 }
 struct Guard {
     Handle mutex{CreateMutexW(nullptr,FALSE,L"Local\\WSLPulseDraft-v1")};
@@ -18,8 +25,13 @@ struct Guard {
     }
     ~Guard(){ReleaseMutex(mutex.value);}
 };
-bool canRequest(){return accessLevel()==2&&setting(runKey,0)==1;}
-string stamp(){return modes::token("v",J::array({utf(stored(modes::storage)),utf(stored(ruleKey)),utf(stored(flow::seqKey)),utf(stored(L"CanvasStudio.v1")),connections::catalog(true)}));}
+#include "action_clients.hpp"
+bool canRequest(){return !connections::scope::active&&accessLevel()==2&&setting(runKey,0)==1;}
+string stamp(){
+    auto revisionParts=J::array({utf(stored(modes::storage)),utf(stored(ruleKey)),utf(stored(flow::seqKey)),utf(stored(L"CanvasStudio.v1")),connections::catalog(true)});
+    auto rev=connections::scope::revision();if(!rev.empty())revisionParts.push_back(rev);
+    return modes::token("v",revisionParts);
+}
 void audit(const string& id,const string& status){
     auto historyRows=load(logKey,J::array());
     if(!historyRows.is_array()||historyRows.size()>64)historyRows=J::array();
@@ -117,8 +129,8 @@ J description(){
     auto currentCfg=load(modes::storage,modes::defaults());
     if(modes::valid(currentCfg))cfg=currentCfg;
     result["profileIndex"]=cfg["active"];
-    for(auto& p:cfg["profiles"]){
-        auto index=result["profiles"].size();
+    for(auto& n:modes::importedIds(cfg)){
+        size_t index=n.get<size_t>();const auto& p=cfg.at("profiles").at(index);
         result["profiles"].push_back({{"index",index},{"preset",index<6?modes::defaults()["profiles"][index]["name"]:J(nullptr)},
             {"budget",p["budget"]},{"skipApps",p["apps"]},{"skipOptional",p["optional"]}});
     }
@@ -155,7 +167,7 @@ J tools(int level){
         result.push_back({{"name",name},{"description",desc},{"inputSchema",{{"type","object"},{"properties",props},
             {"required",keys},{"additionalProperties",false}}}});
     };
-    add("pulse_summary","Read local memory, saved profiles, automation codes and ordered startup gates. No paths or arguments.",J::object(),J::array());
+    add("pulse_summary","Read local memory, earlier launch limits, automation codes and ordered startup gates. No paths or arguments.",J::object(),J::array());
     add("pulse_check_optimization","Read live numeric diagnostics and test RAM threshold (%) with duration/cooldown (seconds). Window up to 15 min, 5 point recovery. Memory in MiB, appCpu in hundredths of total CPU. Missing counters are -1. No names, changes or guarantees of savings.",
         {{"threshold",{{"type","integer"},{"minimum",50},{"maximum",99}}},
          {"duration",{{"type","integer"},{"minimum",10},{"maximum",600}}},
@@ -164,9 +176,28 @@ J tools(int level){
         J text={{"type","string"}},flag={{"type","boolean"}},number={{"type","integer"}};
         J common={{"revision",text},{"requestId",text},{"name",text},{"index",number}};
         J keys=J::array({"revision","requestId","name"});
-        auto p=common;p["budgetMiB"]=number;p["skipApps"]=flag;p["skipOptional"]=flag;
-        add("pulse_propose_profile","Draft a profile. Omit index to create. Use summary revision and a unique requestId. Budget 0..65536 MiB. Requires local review.",p,keys);
-        p=common;p["trigger"]={{"type","string"},{"enum",J::array({"login","daily","memory","resume"})}};
+        const J ref={{"type","string"},{"minLength",1},{"maxLength",33},
+                     {"pattern","^(c[0-9a-f]{32}|[A-Za-z][A-Za-z0-9_]{0,23})$"}};
+        auto localOnly=[&](const char* title){
+            result.back()["annotations"]={{"title",title},{"readOnlyHint",true},{"destructiveHint",false},
+                                          {"idempotentHint",true},{"openWorldHint",false}};
+        };
+        add("pulse_interaction_catalog","List only shared website and Windows actions. Filters by kind or connection ID/alias. For the next page, send nextOffset as offset with the same revision and filters. No screen or site access.",
+            {{"kind",{{"type","string"},{"enum",J::array({"browser","desktop"})}}},{"connection",ref},
+             {"offset",{{"type","integer"},{"minimum",0},{"maximum",48}}},{"revision",text}},J::array());
+        localOnly("List shared website and app actions");
+        add("pulse_check_interaction","Build one manual draft from shared IDs or aliases in order. Never connects, runs or queues. Optional out is the last integer read. Use the returned draft with pulse_check_workflow or, after user review, pulse_propose_workflow.",
+            {{"revision",text},{"connection",ref},{"actions",{{"type","array"},{"minItems",1},{"maxItems",20},{"items",ref}}},
+             {"timeout",{{"type","integer"},{"minimum",1},{"maximum",3600},{"description","Seconds for the entire step (default 120)."}}},
+             {"out",{{"type","string"},{"pattern","^[A-Za-z][A-Za-z0-9_]{0,23}$"}}}},
+            J::array({"revision","connection","actions"}));
+        localOnly("Check a proposed sequence without running it");
+        add("pulse_storage_watch","Simulate a daily low-space warning on the Windows system drive. Only queue=true requests a disabled draft for local review. No cleanup or guest actions.",
+            {{"revision",text},{"requestId",text},{"time",{{"type","string"},{"description","Local HH:MM"}}},
+             {"minimumGiB",{{"type","integer"},{"minimum",1},{"maximum",1024}}},
+             {"language",{{"type","string"},{"enum",J::array({"en","ru"})}}},{"queue",flag}},
+            J::array({"revision","requestId","time","minimumGiB"}));
+        auto p=common;p["trigger"]={{"type","string"},{"enum",J::array({"login","daily","memory","resume"})}};
         p["time"]=text;p["threshold"]=number;keys.push_back("trigger");
         add("pulse_propose_rule","Draft a Windows notification or change timing of an existing notification. Daily uses HH:MM, memory uses threshold percent. Requires review.",p,keys);
         p=common;p.erase("index");p["kind"]={{"type","string"},{"enum",J::array({"note","wait"})}};
@@ -186,8 +217,9 @@ J tools(int level){
             {"limit",number},{"delay",number},{"timeout",number},{"okTo",number},{"failTo",number}};
         for(auto keyName:{"sensor","subject","arg","arg2","op","out"})node[keyName]=text;
         node["sensor"]["enum"]=J::array({"number","bool","cpu","memory","free","vm","disk","battery","ac","hour","online","tcp","serviceUp","appUp","distroUp","unitUp","wslFree","uptime","foreground","fullscreen","removable"});
-        node["tune"]={{"type","string"},{"enum",J::array({"pace","profile","awake"})}};node["minutes"]=number;node["level"]=number;
-        node["value"]={{"type",J::array({"integer","boolean"})}};node["format"]=flag;
+        node["tune"]={{"type","string"},{"enum",J::array({"pace","awake"})}};node["minutes"]=number;node["level"]=number;
+        node["value"]={{"type",J::array({"integer","boolean"})}};node["upper"]=number;node["format"]=flag;
+        node["op"]["description"]="Compare gt/ge/lt/le/eq/ne or inclusive between and its complement outside (value through upper). Logic and/or/not.";
         for(auto f:{"connection","payload","method","pointer","severity"})node[f]=text;
         node["channels"]={{"type","array"},{"items",text},{"maxItems",3}};
         node["actions"]={{"type","array"},{"items",text},{"minItems",1},{"maxItems",20}};
@@ -198,9 +230,14 @@ J tools(int level){
         node["parts"]={{"type","array"},{"items",{{"oneOf",J::array({number,partSchema})}}},{"minItems",1},{"maxItems",4}};
         wf["steps"]={{"type","array"},{"minItems",1},{"maxItems",20},{"items",{{"type","object"},
             {"properties",node},{"required",J::array({"name","kind","okTo"})},{"additionalProperties",false}}}};
-        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp, wsl triggerMachine, service triggerService and optional triggerMachine for WSL. System needs event plus eventApp (EXE name for game, foreground or exit) or eventValue (CPU or battery percent, free MiB). Tune needs tune, minutes 5/15/30/60, level (profile index, pace 5/10 seconds, awake 0 sleep or 1 display). Login accepts beforeQueue. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
-        add("pulse_inspect_workflow","Analyze a saved workflow by zero-based rule index. Returns structure without paths, names, message text or arguments.",{{"revision",text},{"index",number}},J::array({"revision","index"}));
-        wf["sample"]={{"type","object"},{"description","Simulation only. Optional cpu, memory percentages, freeMiB, online (boolean), outcome ok/fail/timeout/cancel and zero-based target."}};
+        add("pulse_propose_workflow","Draft a disabled workflow for local review. Zero-based startAt and okTo (-1 ends). Omit failTo to stop on error. All steps reachable, no cycles. Daily needs time HH:MM, memory threshold 1..100, app triggerApp, wsl triggerMachine, service triggerService and optional triggerMachine for WSL. System needs event plus eventApp (EXE name for game, foreground or exit) or eventValue (CPU or battery percent, free MiB). Tune needs tune, minutes 5/15/30/60, level (pace 5/10 seconds, awake 0 sleep or 1 display). Login accepts beforeQueue. Distro requires machine=name, unit requires machine. No shell, paths or arguments. Delay 0..3600, timeout 1..3600 seconds. Gate limit is CPU %, free MiB or TCP port. Probe writes out. Compare arg with integer value using op ge/gt/le/lt/eq/ne into out. Logic and/or/not takes arg, arg2 and writes out. Branch tests boolean arg. Format true expands {id} in note/log. Parts are inline {name,startAt,steps} objects or saved check indices for sub, repeat (loops 1..10, interval seconds) or parallel (2..4). Only sub supports nested groups and host actions. Maximum depth 4. Optional index proposes a replacement.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
+        add("pulse_inspect_workflow","Analyze a saved workflow by zero-based rule index. Returns structure and ordered action IDs only for authorized workflows. No paths, private names, messages or command arguments.",{{"revision",text},{"index",number}},J::array({"revision","index"}));
+        wf["sample"]={{"type","object"},{"description","Dry run only. Supply a zero-based target or a one-based trace targetPath. No commands or real readings."},
+            {"additionalProperties",false},{"properties",{{"cpu",number},{"memory",number},{"diskMiB",number},{"freeMiB",number},
+                {"online",flag},{"portReady",flag},{"target",number},{"targetPath",text},
+                {"outcome",{{"type","string"},{"enum",J::array({"ok","fail","timeout","cancel"})}}},
+                {"inputs",{{"type","object"},{"maxProperties",64},{"description","Sensor output names mapped to an integer, boolean or null for unavailable. No constants."},
+                    {"additionalProperties",{{"type",J::array({"integer","boolean","null"})}}}}}}}};
         add("pulse_check_workflow","Check a proposed workflow without saving or executing. Same input as pulse_propose_workflow. Returns redacted topology and typed outputs.",wf,J::array({"revision","requestId","name","trigger","startAt","steps"}));
         J change={{"index",number},{"branch",number}};
         J edit={{"revision",text},{"requestId",text},{"index",number},{"copyAs",text},
@@ -250,7 +287,7 @@ J wiredCopy(const J& original){
 string stepRef(const J& row){
     return modes::token("s",row.contains("stepId")?row.at("stepId"):row);
 }
-J topology(const J& wf){
+J topology(const J& wf,bool sharedActions=false){
     J outline=J::array();
     int idx=0;
     for(auto& e:wf.at("graph")){
@@ -258,6 +295,12 @@ J topology(const J& wf){
         for(auto prop:{"kind","gate","okTo","failTo","on","delay","timeout","loops","interval"})
             if(e.contains(prop))info[prop]=e.at(prop);
         if(connections::handles(e.at("kind"))&&e.contains("out"))info["output"]="integer";
+        if(sharedActions&&connections::interactiveKind(e.at("kind"))){
+            // Only already authorized opaque IDs can be joined to the shared
+            // catalog. A local-only action keeps the entire plan redacted.
+            info["connection"]=e.at("connection");
+            info["actions"]=e.at("actions");
+        }
         if(e.at("kind")=="tune"){
             info["setting"]=e.at("tune");info["minutes"]=e.at("minutes");
             if(e.at("tune")=="priority")info["preserveOnly"]=true;
@@ -268,7 +311,7 @@ J topology(const J& wf){
         if(flow::graphOps::oneOf(e.at("kind"),{"app","script","builtin"}))info["preserveOnly"]=true;
         if(flow::graphOps::group(e.at("kind"))){
             info["branches"]=e.at("parts").size();
-            for(auto& child:e.at("parts"))info["parts"].push_back(topology(child));
+            for(auto& child:e.at("parts"))info["parts"].push_back(topology(child,sharedActions));
         }
         outline.push_back(info);
     }
@@ -289,7 +332,7 @@ J inspect(const J& args){
     auto support=supported(original);
     if(support=="invalid_or_unsupported")return {{"supported",false},{"reason",support},{"editable",false}};
     auto wf=wiredCopy(original);
-    auto result=topology(wf);
+    auto result=topology(wf,support=="ok");
     result["support"]=support;
     result["editable"]=support=="ok";
     result.update(J{{"trigger",wf.at("t")},{"enabled",original.at("on")},
@@ -311,6 +354,7 @@ J inspect(const J& args){
         }
         result["trace"]=clean;
     }
+    require(accessLevel()==2&&args.at("revision")==stamp());
     return result;
 }
 // Copied branches become distinct objects. Re-evaluating the same pending
@@ -335,7 +379,7 @@ bool permittedField(const string& type,const string& field){
     if(type=="tune")return oneOf(field,{"tune","level","minutes"});
     if(type=="probe")return oneOf(field,{"out","sensor","subject","value"});
     if(type=="logic")return oneOf(field,{"out","arg","arg2","op"});
-    if(type=="compare")return oneOf(field,{"out","arg","op","value"});
+    if(type=="compare")return oneOf(field,{"out","arg","op","value","upper"});
     if(type=="branch")return field=="arg";
     if(type=="repeat")return oneOf(field,{"parts","interval","loops"});
     if(type=="parallel"||type=="sub")return field=="parts";
@@ -364,17 +408,12 @@ J decodeSteps(const J& rowsIn,const J& list,const J& schema,int initialDepth=0){
             item["okTo"]=row.at("okTo");item["delay"]=0;item["gate"]="time";
             for(auto field:{"delay","gate","limit","timeout","failTo"})if(row.contains(field))item[field]=row.at(field);
             if(type=="tune"){
-                require(flow::graphOps::oneOf(row.at("tune"),{"pace","awake","profile"}));
+                require(flow::graphOps::oneOf(row.at("tune"),{"pace","awake"}));
                 for(auto prop:{"tune","minutes","level"})item[prop]=row.at(prop);
-                if(item.at("tune")=="profile"){
-                    auto cfg=load(modes::storage,modes::defaults());
-                    require(modes::valid(cfg)&&modes::integer(row.at("level"),0,int(cfg.at("profiles").size())-1));
-                    item["profileName"]=cfg.at("profiles").at(row.at("level").get<int>()).at("name");
-                }
             }
             if(type=="probe")require(row.at("sensor")!="fileExists");
             if(flow::graphOps::operation(type)){
-                for(auto prop:{"sensor","subject","out","arg","arg2","op","value","loops","interval"})if(row.contains(prop))item[prop]=row.at(prop);
+                for(auto prop:{"sensor","subject","out","arg","arg2","op","value","upper","loops","interval"})if(row.contains(prop))item[prop]=row.at(prop);
                 if(type=="probe"&&row.at("sensor")=="appUp")require(row.contains("subject"));
             }
             if(connections::handles(type)){
@@ -472,15 +511,53 @@ void editBatch(J& wf,const J& edits,const J& list){
     }
     wf.erase("board");
 }
+// Both the desktop and MCP ask for the same constrained, inert graph. Nothing
+// from an approved cleanup (folders, exclusions or permission) can be replayed.
+J storageWatch(const J& args){
+    require(args.is_object()&&args.dump().size()<=900);
+    for(const auto& [fieldName,item]:args.items()){
+        require(flow::graphOps::oneOf(fieldName,{"revision","requestId","time","minimumGiB","language","queue"}));
+        if(fieldName=="queue")require(item.is_boolean());
+    }
+    const auto lang=args.value("language","en");
+    require((lang=="en"||lang=="ru")&&modes::integer(args.at("minimumGiB"),1,1024));
+    require(args.at("time").is_string()&&args.at("time").get<string>().size()==5);
+    const int limitMiB=args.at("minimumGiB").get<int>()*1024;
+    const bool ru=lang=="ru";
+    auto chain=J::array({
+        J{{"name",ru?"Свободно на системном диске":"Free space on the system drive"},{"kind","probe"},
+            {"sensor","disk"},{"out","available"},{"okTo",1}},
+        J{{"name",ru?"Места меньше порога":"Below the free space threshold"},{"kind","compare"},{"arg","available"},
+            {"op","lt"},{"value",limitMiB},{"out","low"},{"okTo",2}},
+        J{{"name",ru?"Нужно предупредить?":"Notify?"},{"kind","branch"},{"arg","low"},{"okTo",3},{"failTo",4}},
+        J{{"name",ru?"Мало места на системном диске · {available} МиБ":"System drive low · {available} MiB free"},
+            {"kind","note"},{"format",true},{"okTo",-1}},
+        J{{"name",ru?"Свободного места достаточно":"Free space is sufficient"},{"kind","log"},{"okTo",-1}}
+    });
+    return {{"name",ru?"Место на системном диске":"System drive space"},{"revision",args.at("revision")},
+        {"requestId",args.at("requestId")},{"trigger","daily"},{"time",args.at("time")},{"startAt",0},{"steps",std::move(chain)}};
+}
 J prepare(const string& kind,const J& args){
+    if(kind=="pulse_storage_watch"){
+        require(args.value("queue",false));
+        return prepare("pulse_propose_workflow",storageWatch(args));
+    }
     if(kind=="pulse_propose_optimization")return diagnosis::proposal(args);
+    if(connections::scope::active){
+        require(kind=="pulse_propose_workflow"&&args.at("trigger")=="manual"&&args.size()==6);
+        for(auto field:{"revision","requestId","name","startAt","steps"})require(args.contains(field));
+        for(auto& step:args.at("steps")){
+            require(connections::interactiveKind(step.at("kind")));
+            for(auto& [field,v]:step.items())require(connections::oneOf(field,{"name","kind","connection","actions","delay","timeout","okTo","failTo","out"}));
+        }
+    }
     if(kind=="pulse_request_action"){
         require(canRequest()&&args.at("revision")==stamp()&&library::validName(args.at("requestId")));
         auto action=args.at("action").get<string>();
         require(flow::graphOps::oneOf(action,{"run","cancel","restore"}));
         J info={{"operation",action},{"id",args.at("requestId")}};
         if(action=="restore"){
-            require(args.size()==3&&vault::present(L"CanvasRestore.v1"));
+            require(!connections::scope::locked()&&args.size()==3&&vault::present(L"CanvasRestore.v1"));
             info["token"]=load(L"CanvasStudio.v1",J::object()).at("token");
         }else{
             auto list=load(ruleKey,J::array());
@@ -501,6 +578,7 @@ J prepare(const string& kind,const J& args){
         }
         auto list=load(ruleKey,J::array());require(list.is_array()&&modes::integer(args.at("index"),0,int(list.size())-1));
         int idx=args.at("index");
+        if(connections::scope::locked())checkTargets(list.at(idx));
         auto draft=wiredCopy(list.at(idx));
         if(list.at(idx).contains("board"))draft["board"]=list.at(idx).at("board");
         if(args.contains("copyAs")){
@@ -533,8 +611,7 @@ J prepare(const string& kind,const J& args){
     }
     const bool component=kind=="pulse_propose_component";
     const bool workflow=kind=="pulse_propose_workflow";
-    require(workflow||component||kind=="pulse_propose_rule"||kind=="pulse_propose_profile");
-    const bool isProfile=kind=="pulse_propose_profile";
+    require(workflow||component||kind=="pulse_propose_rule");
     require(args.is_object()&&args.dump().size()<=(workflow?16384u:2048u)&&args.at("revision")==stamp()&&
         library::validName(args.at("name"))&&library::validName(args.at("requestId")));
     auto schema=schemaFor(kind);
@@ -546,6 +623,7 @@ J prepare(const string& kind,const J& args){
         auto list=load(ruleKey,J::array());require(list.is_array());
         if(args.contains("index"))require(modes::integer(args.at("index"),0,int(list.size())-1)&&
             flow::validChain(list.at(args.at("index").get<size_t>())));
+        if(args.contains("index")&&connections::scope::locked())checkTargets(list.at(args.at("index").get<size_t>()));
         auto& draftSteps=args.at("steps");
         require(!draftSteps.empty()&&draftSteps.size()<=20);
         require(args.contains("trigger"));
@@ -580,22 +658,11 @@ J prepare(const string& kind,const J& args){
         require(flow::valid(step));
         return {{"component",true},{"profile",false},{"index",-1},{"value",step},{"id",args.at("requestId")}};
     }
-    auto cfg=load(modes::storage,modes::defaults());require(modes::valid(cfg));
     auto list=load(ruleKey,J::array());
-    if(args.contains("index"))require(modes::integer(args.at("index"),isProfile?1:0,int(isProfile?cfg["profiles"].size():list.size())-1));
+    if(args.contains("index"))require(modes::integer(args.at("index"),0,int(list.size())-1));
     int pos=args.value("index",-1);
     J candidate;
-    if(isProfile){
-        require(pos>=0||cfg["profiles"].size()<24);
-        candidate=cfg["profiles"].at(pos<0?0:pos);
-        if(pos<0||pos>=6)candidate["name"]=args.at("name");
-        else require(candidate["name"]==args.at("name"));
-        if(args.contains("budgetMiB"))candidate["budget"]=args.at("budgetMiB");
-        if(args.contains("skipApps"))candidate["apps"]=args.at("skipApps");
-        if(args.contains("skipOptional"))candidate["optional"]=args.at("skipOptional");
-        if(pos<0)cfg["profiles"].push_back(candidate);else cfg["profiles"][pos]=candidate;
-        require(modes::valid(cfg));
-    }else{
+    {
         require(pos>=0||list.size()<64);
         if(pos>=0){
             auto& prev=list.at(pos);
@@ -608,13 +675,26 @@ J prepare(const string& kind,const J& args){
             {"limit",args.contains("threshold")?args.at("threshold"):J(85)}};
         require(validRule(candidate));
     }
-    return {{"profile",isProfile},{"index",pos},{"value",candidate},{"id",args.at("requestId")}};
+    return {{"profile",false},{"index",pos},{"value",candidate},{"id",args.at("requestId")}};
 }
+J watchPreview(const J& args,bool desktop=false){
+    auto workflowDraft=prepare("pulse_propose_workflow",storageWatch(args)).at("value");
+    int at=args.at("minimumGiB").get<int>()*1024;
+    J result={{"queued",false},{"applied",false},{"readOnly",true},{"systemDrive",true},
+              {"time",args.at("time")},{"minimumMiB",at},{"workflow",topology(workflowDraft)}};
+    result["low"]=Forecast{}.simulate(workflowDraft,{{"diskMiB",at-1}});
+    result["enough"]=Forecast{}.simulate(workflowDraft,{{"diskMiB",at}});
+    if(desktop)result["draft"]=std::move(workflowDraft);
+    return result;
+}
+#include "agent_interaction.hpp"
 J invoke(const string& name,const J& params,int level){
     require(level>0&&params.is_object());
     if(name=="pulse_summary"){require(params.empty());return description();}
     if(name=="pulse_check_optimization")return diagnosis::check(params);
     require(level==2);
+    if(interactionTool(name))return interactionQuery(name,params);
+    if(name=="pulse_storage_watch"&&!params.value("queue",false))return watchPreview(params);
     if(name=="pulse_inspect_workflow")return inspect(params);
     if(name=="pulse_check_workflow"||name=="pulse_check_revision"){
         J args=params;auto sampleData=J::object();
@@ -636,14 +716,20 @@ J invoke(const string& name,const J& params,int level){
     Guard lock;
     auto proposal=prepare(name,params);
     if(accessLevel()!=2||!stored(boxKey).empty()||stored(lastKey)==wide(proposal.at("id"))||replay(proposal.at("id")))throw std::runtime_error("pending");
-    auto payload=dump({{"name",name},{"params",params}});
+    J envelope={{"name",name},{"params",params}};
+    if(auto* owner=connections::scope::active){
+        require(owner->at("propose")==true);
+        envelope["client"]=owner->at("id");envelope["grant"]=owner->at("revision");
+    }
+    auto payload=dump(envelope);
     storeText(boxKey,payload);require(stored(boxKey)==payload);
     audit(proposal.at("id"),"pending");
-    return {{"queued",true},{"applied",false},{"review","WSL Pulse > Settings > MCP"}};
+    return {{"queued",true},{"applied",false},{"review","Airkeep > Settings > MCP"}};
 }
+#include "action_rpc.hpp"
 struct Session{
-    bool hello{},initializedClient{};
-    string mailHash;
+    bool hello{},initializedClient{},structured{};
+    string mailHash,actionHash;
     J respond(const J& j){
         J id=j.is_object()&&j.contains("id")?j.at("id"):J(nullptr);
         auto error=[&](int code,string message)->J{return {{"jsonrpc","2.0"},{"id",id},{"error",{{"code",code},{"message",message}}}};};
@@ -656,33 +742,113 @@ struct Session{
             return nullptr;
         }
         if(!id.is_number_integer()&&!id.is_string())return error(-32600,"Invalid id");
-        bool messaging=!mailHash.empty();
-        int level=messaging?letterbox::access(mailHash):accessLevel();if(!level)return error(-32001,"MCP disabled in WSL Pulse");
+        const bool messaging=!mailHash.empty(),scoped=!actionHash.empty();
+        J owner;
+        std::optional<Guard> transaction;
+        std::optional<connections::scope::Binding> sessionBinding;
+        if(scoped){
+            try{
+                require(!messaging);
+                transaction.emplace();
+                owner=clients::identity(actionHash);
+                sessionBinding.emplace(owner);
+            }catch(...){return error(-32001,"Action key unavailable");}
+        }
+        auto availableTools=[&](int level){return scoped?actionTools(owner):messaging?letterbox::tools(level):tools(level);};
+        int level=messaging?letterbox::access(mailHash):accessLevel();if(!level)return error(-32001,"MCP disabled in Airkeep");
         J result=J::object();
         try{
-            if(method=="initialize"&&!hello){
+            // Modern clients may start with any method. Client identity is
+            // optional display metadata and can never select an access level.
+            constexpr auto versionField="io.modelcontextprotocol/protocolVersion";
+            constexpr auto capsField="io.modelcontextprotocol/clientCapabilities";
+            constexpr auto infoField="io.modelcontextprotocol/clientInfo";
+            constexpr auto currentVersion="2026-07-28";
+            auto paramsAt=j.find("params");
+            const J* meta=paramsAt!=j.end()&&paramsAt->is_object()&&paramsAt->contains("_meta")?&paramsAt->at("_meta"):nullptr;
+            const bool modern=method=="server/discover"||(!hello&&method!="initialize")||
+                (meta&&(meta->contains(versionField)||meta->contains(capsField)));
+            if(modern){
+                if(!meta||!meta->is_object()||!meta->contains(versionField)||!meta->at(versionField).is_string()||
+                    !meta->contains(capsField)||!meta->at(capsField).is_object())
+                    return error(-32602,"Request metadata must include protocolVersion and clientCapabilities");
+                if(meta->contains(infoField)){
+                    const auto& info=meta->at(infoField);
+                    if(!info.is_object()||!info.contains("name")||!info.at("name").is_string()||
+                       !info.contains("version")||!info.at("version").is_string())return error(-32602,"Invalid clientInfo");
+                }
+                if(meta->at(versionField)!=currentVersion){
+                    auto rejected=error(-32022,"Unsupported protocol version");
+                    rejected["error"]["data"]={{"supported",J::array({currentVersion})},{"requested",meta->at(versionField)}};
+                    return rejected;
+                }
+            }
+            if(modern&&method=="server/discover"){
+                // Only advertise versions that accept per-request metadata.
+                // Older clients keep using initialize on the same transport.
+                result={{"supportedVersions",J::array({currentVersion})},{"capabilities",{{"tools",J::object()}}}};
+            }else if(!modern&&method=="initialize"&&!hello){
                 string ver=j.at("params").at("protocolVersion");
                 if(ver!="2025-03-26"&&ver!="2025-06-18")ver="2025-11-25";
-                result={{"protocolVersion",ver},{"capabilities",{{"tools",J::object()}}},{"serverInfo",{{"name","wsl-pulse"},{"version",PULSE_VERSION}}}};
-                hello=true;
+                result={{"protocolVersion",ver},{"capabilities",{{"tools",J::object()}}},{"serverInfo",{{"name",scoped?"airkeep-actions":"wsl-pulse"},{"version",PULSE_VERSION}}}};
+                if(scoped)result["instructions"]=actionInstructions(owner);
+                structured=ver!="2025-03-26";hello=true;
             }else if(method=="ping"){}
-            else if(!initializedClient)return error(-32002,"Initialize first");
-            else if(method=="tools/list")result["tools"]=messaging?letterbox::tools(level):tools(level);
-            else if(method=="tools/call"){
+            else if(!modern&&!initializedClient)return error(-32602,"Initialize first");
+            else if(method=="tools/list"){
+                if(modern&&paramsAt->contains("cursor"))return error(-32602,"Invalid cursor");
+                result["tools"]=availableTools(level);
+            }else if(method=="tools/call"){
                 auto& p=j.at("params");string name=p.at("name");
+                if(modern){
+                    if((p.contains("arguments")&&!p.at("arguments").is_object())||p.contains("inputResponses")||p.contains("requestState"))
+                        return error(-32602,"Invalid tool request");
+                    const auto available=availableTools(level);
+                    if(std::none_of(available.begin(),available.end(),[&](const auto& t){return t.at("name")==name;}))
+                        return error(-32602,"Unknown tool");
+                }
                 string text;
                 try{auto params=p.value("arguments",J::object());
-                    text=(messaging?letterbox::invoke(mailHash,name,params):invoke(name,params,level)).dump();}
-                catch(...){text=messaging?"Message unavailable. Check access, input, expiry or rate limit.":"Invalid, duplicate, stale or unauthorized proposal. Read pulse_summary and review pending changes.";result["isError"]=true;}
+                    auto value=scoped?scopedInvoke(name,params,level,owner):
+                        messaging?letterbox::invoke(mailHash,name,params):invoke(name,params,level);
+                    text=value.dump();
+                    if(scoped||(!messaging&&interactionTool(name))){
+                        if(value.contains("valid")&&value.at("valid")==false)result["isError"]=true;
+                        if(modern||structured)result["structuredContent"]=std::move(value);
+                    }
+                }
+                catch(...){text=scoped?"Unavailable action, invalid draft or changed permission. Refresh the shared catalog.":messaging?"Message unavailable. Check access, input, expiry or rate limit.":"Invalid, duplicate, stale or unauthorized proposal. Read pulse_summary and review pending changes.";result["isError"]=true;}
                 result["content"]=J::array({{{"type","text"},{"text",text}}});
             }else return error(-32601,"Unknown method");
+            if(modern){
+                result["resultType"]="complete";
+                result["_meta"]={{"io.modelcontextprotocol/serverInfo",{{"name",scoped?"airkeep-actions":messaging?"airkeep-mail":"airkeep"},{"version",PULSE_VERSION}}}};
+            }
         }catch(...){return error(-32602,"Invalid parameters");}
         return {{"jsonrpc","2.0"},{"id",id},{"result",result}};
     }
 };
-int run(bool messaging=false){
+// A broken MCP launch must not enter the GUI path or start the login queue.
+// Preserve the three exact supported command lines and fail closed for mixed
+// or incomplete endpoint switches, including a quoted or mistyped suffix.
+enum class Endpoint { Other, Invalid, General, Inbox, Actions };
+Endpoint endpoint(wstring line){
+    if(line.starts_with(L"--pulse-boot "))return Endpoint::Other;
+    if(line==L"--mcp")return Endpoint::General;
+    if(line==L"--mcp --inbox")return Endpoint::Inbox;
+    if(line==L"--mcp --actions")return Endpoint::Actions;
+    for(auto& c:line)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
+    for(const auto* flag:{L"--mcp",L"--actions",L"--inbox"})
+        if(line.find(flag)!=wstring::npos)return Endpoint::Invalid;
+    return Endpoint::Other;
+}
+int run(bool messaging=false,bool actions=false){
     Session session;
-    if(messaging){
+    if(actions){
+        if(messaging)return 3;
+        try{session.actionHash=clients::fromEnvironment();clients::identity(session.actionHash);}catch(...){return 3;}
+    }else if(GetEnvironmentVariableW(clients::variable,nullptr,0))return 3;
+    else if(messaging){
         try{session.mailHash=letterbox::fromEnvironment();if(!letterbox::access(session.mailHash))return 3;}catch(...){return 3;}
     }else if(!accessLevel())return 3;
     auto input=GetStdHandle(STD_INPUT_HANDLE),output=GetStdHandle(STD_OUTPUT_HANDLE);
@@ -706,9 +872,8 @@ int run(bool messaging=false){
 }
 J pendingDraft(const J& request){
     auto raw=stored(boxKey);
-    require(!raw.empty()&&accessLevel()==2&&request.at("token")==modes::token("d",utf(raw)));
-    auto data=J::parse(utf(raw));
-    return prepare(data.at("name"),data.at("params"));
+    require(!raw.empty()&&draftsEnabled()&&request.at("token")==modes::token("d",utf(raw)));
+    return restoreDraft(J::parse(utf(raw)));
 }
 void consume(const string& id,const string& code){
     storeText(lastKey,wide(id));storeText(boxKey,L"");require(stored(boxKey).empty());
@@ -717,13 +882,14 @@ void consume(const string& id,const string& code){
 }
 void publish(bool review=false){
     wchar_t file[32768]{};GetModuleFileNameW(nullptr,file,32768);
-    J info={{"review",review},{"level",accessLevel()},{"path",utf(file)},{"requests",canRequest()}};
+    J info={{"review",review},{"level",draftsEnabled()?2:accessLevel()},{"personal",configured()==3},{"path",utf(file)},{"requests",canRequest()}};
     try{if(!IsUserAnAdmin())info["mailClients"]=letterbox::info(letterbox::database());}catch(...){}
+    try{if(!IsUserAnAdmin())info["actionClients"]=clients::info(clients::database());}catch(...){info["clientError"]=true;}
     auto raw=stored(boxKey);
-    if(!raw.empty()&&accessLevel()==2){
+    if(!raw.empty()&&draftsEnabled()){
         try{
             auto draftRequest=J::parse(utf(raw));
-            info["draft"]=prepare(draftRequest.at("name"),draftRequest.at("params"));
+            info["draft"]=restoreDraft(draftRequest);
         }catch(...){info["stale"]=true;}
         info["token"]=modes::token("d",utf(raw));
     }
@@ -732,11 +898,18 @@ void publish(bool review=false){
 void handle(const J& request){
     auto op=request.at("op");
     if(op=="access"){
-        require(modes::integer(request.at("level"),0,2));int level=request.at("level");
-        if(level>accessLevel())require(approve(tr(L"Allow local MCP clients to read the summary and use the selected access level?",L"Разрешить локальным MCP-клиентам читать сводку и использовать выбранный уровень доступа?")));
+        require(modes::integer(request.at("level"),0,3));int level=request.at("level");
+        if(level==3&&configured()!=3)require(approve(tr(L"Allow personal action keys only? The general MCP endpoint will be disabled. Every draft requires review.",
+            L"Оставить только личные ключи действий? Общий доступ MCP отключится. Каждый черновик требует проверки.")));
+        else if(level!=3&&level>accessLevel())require(approve(tr(L"Allow local MCP clients to read the summary and use the selected access level?",L"Разрешить локальным MCP-клиентам читать сводку и использовать выбранный уровень доступа?")));
         Guard lock;
-        remember(accessKey,level);require(accessLevel()==level);
-        if(!level)diagnosis::disconnect();
+        remember(accessKey,level);require(configured()==level);
+        if(!level||level==3)diagnosis::disconnect();
+        if(level==3){
+            remember(runKey,0);
+            auto box=load(boxKey,J::object());
+            if(!box.contains("client"))storeText(boxKey,L"");
+        }
         if(level<2){
             remember(runKey,0);
             storeText(boxKey,L"");
@@ -745,7 +918,7 @@ void handle(const J& request){
     }else if(op=="requests"){
         require(accessLevel()==2&&request.at("on").is_boolean());
         const bool on=request.at("on");
-        if(on)require(approve(tr(L"Allow local MCP clients to request a manual run, cancellation, restore or temporary refresh interval? Each request needs your confirmation in Pulse.",L"Разрешить клиентам MCP запрашивать ручной запуск, отмену, восстановление или временное изменение частоты обновления? Каждый запрос нужно подтвердить в Pulse.")));
+        if(on)require(approve(tr(L"Allow local MCP clients to request a manual run, cancellation, restore or temporary refresh interval? Each request needs your confirmation in Airkeep.",L"Разрешить клиентам MCP запрашивать ручной запуск, отмену, восстановление или временное изменение частоты обновления? Каждый запрос нужно подтвердить в Airkeep.")));
         Guard lock;remember(runKey,on?1:0);require(canRequest()==on);
         if(!on&&!stored(boxKey).empty()){
             auto box=load(boxKey,J::object());
@@ -763,9 +936,27 @@ void handle(const J& request){
         recordEvent(L"MCP",tr(L"Draft cleared",L"Черновик удалён"));
     }
     if(op=="review"){
-        require(accessLevel()==2&&request.at("token")==modes::token("d",utf(stored(boxKey))));
+        require(draftsEnabled()&&request.at("token")==modes::token("d",utf(stored(boxKey))));
         modes::publish();
     }
     publish(op=="review");
 }
 } // namespace agent
+
+namespace connections::study {
+J agents(){
+    J list=J::array();
+    if(!agent::draftsEnabled())return list;
+    auto db=agent::clients::database();
+    for(auto& [id,it]:db.at("profiles").items()){
+        if(it.at("explore")!=true)continue;
+        list.push_back({{"id",id},{"name",it.at("name")},{"propose",it.at("propose")},{"navigate",it.value("navigate",false)},{"revision",it.at("revision")}});
+    }
+    return list;
+}
+J owner(const string& id){
+    auto list=agents();
+    for(auto& entry:list)if(entry.at("id")==id)return entry;
+    throw std::invalid_argument("access ended");
+}
+} // namespace connections::study

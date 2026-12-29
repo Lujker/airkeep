@@ -7,6 +7,9 @@ void findingTests(){
     assert(bootField(L"<Data Name='UserLogonWaitDuration'>812</Data>",L"UserLogonWaitDuration")==812);
     assert(bootField(L"<Data Name=\"BootTime\">1034</Data>",L"BootTime")==1034);
     assert(bootField(L"<Data Name='BootTime'>bad</Data>",L"BootTime")==-1);
+    assert(rebootAfterUpdate(L"<Data Name='BootIsRebootAfterInstall'>false</Data>")==0);
+    assert(rebootAfterUpdate(L"<Data Name='BootIsRebootAfterInstall'>TRUE</Data>")==1);
+    assert(rebootAfterUpdate(L"<Data Name='BootTime'>100</Data>")==-1);
     std::deque<Point> h;
     auto read=[&]{return Trend::measure(h,[](auto& p){return p.ram;},85,5);};
     assert(read().at("state")=="missing");

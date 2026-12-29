@@ -186,6 +186,8 @@ document.addEventListener('keydown',e=>{
    else if((next+1)*35>table.scrollTop+table.clientHeight)table.scrollTop=(next+1)*35-table.clientHeight
    S.procScroll=table.scrollTop;procPress(rows[next].id,e)
   }
+ }else if(e.target.closest('#middle')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['ArrowUp','ArrowDown','PageUp','PageDown'].includes(k)){
+  if(!browseFocus(k.endsWith('Down')?1:-1))return
  }else if(e.target.closest('#dock')&&['ArrowLeft','ArrowRight'].includes(k)){
   const n=e.target.closest('button'),list=$$('#dock button:not(:disabled)').filter(b=>b.getClientRects().length),dir=k==='ArrowLeft'?-1:1
   if(e.ctrlKey&&n?.dataset.app)dispatchFrom('moveApp:'+n.dataset.app+':'+dir,n,e)
@@ -207,6 +209,23 @@ document.addEventListener('scroll',e=>{
   if(act?.startsWith('proc:'))focusSoon($$('#processTable button').find(b=>b.dataset.act===act)||el('processTable'))
  }
 },true)
+let wheelDistance=0,wheelLast=0,wheelTurn=-Infinity
+el('desktop').addEventListener('wheel',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey||!e.target.closest('#middle')||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY))return
+ if(privacy()||S.panel&&(!S.hover||S.panel!=='visits')||document.activeElement?.dataset.answer)return
+ if(e.cancelable)e.preventDefault()
+ // Pixel deltas on a trackpad can arrive in a burst for a single notch.
+ if(e.timeStamp-wheelLast>180||wheelDistance*e.deltaY<0)wheelDistance=0
+ wheelLast=e.timeStamp
+ if(e.timeStamp-wheelTurn<105)return
+ wheelDistance+=e.deltaMode===0?e.deltaY:Math.sign(e.deltaY)*48
+ if(Math.abs(wheelDistance)<36)return
+ if(browseFocus(Math.sign(wheelDistance)))wheelTurn=e.timeStamp
+ wheelDistance=0
+},{passive:false})
+el('desktop').addEventListener('focusout',e=>{
+ if(!S.panel&&e.target.isConnected&&e.target.closest('#middle')&&!e.target.matches(':hover'))releaseFocus()
+})
 function tooltip(b){
  if(!b?.isConnected||!b.dataset.tip||b.closest('#middle')||S.panel&&b.closest('#desktop'))return
  const tip=el('tip'),r=b.getBoundingClientRect()
@@ -221,7 +240,7 @@ document.addEventListener('pointerover',e=>{
  if(!b||b===pointing)return
  pointing=b;hush();clearTimeout(hoverId)
  if(b.dataset.tip)tipId=setTimeout(()=>tooltip(b),520)
- if(S.panel&&!S.hover||b.closest('#floater'))return
+ if(S.panel&&!S.hover||b.closest('#floater')||document.activeElement?.dataset.answer)return
  const custom=moduleAction(b,'hover')
  if(custom==='off')return
  if(custom){
@@ -231,7 +250,7 @@ document.addEventListener('pointerover',e=>{
  }
  if(b.closest('#middle')||b.dataset.app&&activeWindows().some(x=>x.app===b.dataset.app)){
   clearTimeout(leaveId)
-  if(b.closest('#middle'))S.floating=currentEvent()?.id
+  if(b.closest('#middle')&&!S.floating)S.floating=currentEvent()?.id
   hoverId=setTimeout(()=>{
    if(!b.isConnected||pointing!==b||S.panel&&!S.hover)return
    if(b.dataset.app){S.group=b.dataset.app;popup('windows',b,true)}
@@ -243,7 +262,10 @@ document.addEventListener('pointerout',e=>{
  const b=e.target.closest('button')
  if(b&&b.contains(e.relatedTarget))return
  if(pointing===b){pointing=null;clearTimeout(hoverId);hush()}
- if(!S.panel&&b?.closest('#middle')){S.floating=null;if(S.refreshDock){S.refreshDock=false;drawDock()}}
+ if(b?.closest('#middle')){
+  wheelDistance=0;wheelTurn=-Infinity
+  if(!S.panel&&document.activeElement!==b)releaseFocus()
+ }
  if(S.hover&&!e.relatedTarget?.closest?.('#floater,#middle,.app,[data-component]')){
   clearTimeout(leaveId)
   leaveId=setTimeout(()=>{if(S.hover)dismiss()},240)
@@ -259,7 +281,7 @@ document.addEventListener('dragstart',e=>{
  dragged=orderData(e.target);clearHover()
  if(!dragged)return e.preventDefault()
  e.dataTransfer.effectAllowed='move'
- e.dataTransfer.setData('text/plain','Pulse')
+ e.dataTransfer.setData('text/plain','Airkeep')
 })
 document.addEventListener('dragover',e=>{if(dragged&&orderData(e.target)?.[0]===dragged[0])e.preventDefault()})
 document.addEventListener('drop',e=>{

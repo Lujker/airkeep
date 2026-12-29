@@ -1,5 +1,5 @@
 // Coordinates are signed physical pixels. Input work areas are snapshots from
-// outside Pulse. Our own simulated overlay is never a system reservation.
+// outside Airkeep. Our own simulated overlay is never a system reservation.
 const DisplayPlan=(()=>{
  const ok=r=>r&&[r.x,r.y,r.w,r.h].every(Number.isSafeInteger)&&r.w>0&&r.h>0
  const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n))
@@ -54,7 +54,7 @@ const DisplayPlan=(()=>{
    const occluded=options.exclusions?.some(r=>!!overlap(r,range))
    const reason=!show?'hidden':w<unit(480)||h<unit(320)?'small':occluded?'busy':''
    const bar=reason?null:range
-   // Only Pulse's simulated window is inset from its own overlay.
+   // Only Airkeep's simulated window is inset from its own overlay.
    const space=bar?{x,y:top?y+height:y,w,h:h-height}:{...s.work}
    out.push({...s,bar,space,reason,reserved:0,compact:w<unit(780)})
   }

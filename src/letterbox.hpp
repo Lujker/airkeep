@@ -1,6 +1,6 @@
 // Separate local stdio endpoint. A cryptographically random key identifies a
 // client. clientInfo is never an authorization input. All records are protected
-// for the Windows user. No workflow / Pulse inbox / OS listener tool is exposed.
+// for the Windows user. No workflow / Airkeep inbox / OS listener tool is exposed.
 namespace letterbox {
 using center::require;
 constexpr auto storeKey=L"AgentMail.v1",revisionKey=L"AgentMailRevision.v1";
@@ -39,7 +39,7 @@ string safe(const string& s,size_t limit,bool allowBlank=false){
     auto low=s;
     for(auto& c:low)if(c>='A'&&c<='Z')c=char(c+32);
     for(auto pattern:{"bearer ","authorization:","api_key","api-key","access_token","password=","secret=",
-                      "private key","wsl_pulse_mail_key","ghp_","sk-proj-","https://","http://","file://","wpm_"})
+                      "private key","wsl_pulse_mail_key","ghp_","sk-proj-","https://","http://","file://","wpm_","aka_","airkeep_action_key"})
         if(low.find(pattern)!=string::npos)return "[hidden]";
     return s;
 }
@@ -86,10 +86,19 @@ int grant(const J& value){
     require(!(m&PublishShared)||(m&Send));
     return m;
 }
+string projectScope(const J& request){
+    auto scope=request.value("project","");
+    require(scope.empty()||(simple(scope,60)&&safe(scope,60)==scope));
+    return scope;
+}
+bool permits(const J& client,const J& n){
+    auto scope=client.value("project","");
+    return scope.empty()||n.at("project")==scope;
+}
 J info(const J& db){
     J result={{"clients",J::array()},{"audit",db.at("audit")}};
     for(auto& [id,it]:db.at("profiles").items())
-        result["clients"].push_back({{"id",id},{"name",it.at("name")},{"mask",it.at("mask")}});
+        result["clients"].push_back({{"id",id},{"name",it.at("name")},{"mask",it.at("mask")},{"project",it.value("project","")}});
     return result;
 }
 J manage(const J& request){
@@ -106,10 +115,13 @@ J manage(const J& request){
         require(name!="[hidden]"&&name.find_first_of("\t\n")==string::npos);
         for(auto& it:profiles)require(it.at("name")!=name);
         id=connections::newId();keyText=issue();
-        profiles[id]={{"hash",verifier(keyText)},{"name",name},{"mask",grant(request.at("mask"))}};
+        profiles[id]={{"hash",verifier(keyText)},{"name",name},{"mask",grant(request.at("mask"))},{"project",projectScope(request)}};
     }else{
         require(profiles.contains(id));
-        if(op=="rights"){profiles[id]["mask"]=grant(request.at("mask"));}
+        if(op=="rights"){
+            profiles[id]["mask"]=grant(request.at("mask"));
+            if(request.contains("project"))profiles[id]["project"]=projectScope(request);
+        }
         else if(op=="revoke"){
             profiles.erase(id);
             mailRows.erase(std::remove_if(mailRows.begin(),mailRows.end(),[&](const auto& n){return n.at("owner")==id;}),mailRows.end());
@@ -180,8 +192,8 @@ J call(J& db,const string& id,const string& name,const J& p,long long now,bool& 
     allowed(name,mask,p);
     auto& mailRows=db.at("rows");
     string project=p.value("project",""),thread=p.value("thread","");
-    if(p.contains("project"))require(simple(project,60));
-    if(p.contains("thread"))require(simple(thread,60));
+    if(p.contains("project"))require(simple(project,60)&&safe(project,60)==project&&permits(client,p));
+    if(p.contains("thread"))require(simple(thread,60)&&safe(thread,60)==thread);
     if(name=="pulse_mail_post"){
         auto tag=p.at("key").get<string>();require(simple(tag,72));
         bool shared=p.value("shared",false),question=p.value("question",false);
@@ -189,10 +201,11 @@ J call(J& db,const string& id,const string& name,const J& p,long long now,bool& 
         for(auto& n:mailRows)if(n.at("owner")==id&&n.at("key")==tag&&n.at("project")==project&&n.at("thread")==thread)
             return {{"id",n.at("id")},{"duplicate",true}};
         require(mailRows.size()<80&&std::count_if(mailRows.begin(),mailRows.end(),[&](auto& n){return n.at("owner")==id;})<32);
+        auto title=safe(p.at("title"),140),text=safe(p.at("text"),1024);
         auto msgSerial=seq(db);
         J letter={{"owner",id},{"id",msgSerial},{"at",now},{"first",now},{"expires",now+60000LL*p.value("minutes",1440)},
             {"key",tag},{"project",project},{"thread",thread},{"shared",shared},{"urgent",p.value("urgent",false)},
-            {"question",question},{"title",safe(p.at("title"),140)},{"text",safe(p.at("text"),1024)},
+            {"question",question},{"title",title},{"text",text},
             {"read",false},{"pin",false},{"later",0},{"cursor",msgSerial}};
         if(p.contains("progress"))letter["progress"]=p.at("progress");
         mailRows.push_back(std::move(letter));changed=true;
@@ -200,10 +213,11 @@ J call(J& db,const string& id,const string& name,const J& p,long long now,bool& 
     }
     if(name=="pulse_mail_update"){
         for(auto& n:mailRows)if(n.at("id")==p.at("id")&&n.at("owner")==id){
-            require(p.at("progress")>=n.value("progress",-1)&&!n.contains("answer"));
+            require(permits(client,n)&&p.at("progress")>=n.value("progress",-1)&&!n.contains("answer"));
             auto next=p.contains("text")?safe(p.at("text"),1024):n.at("text").get<string>();
             if(p.at("progress")!=n.value("progress",-1)||n.at("text")!=next){
-                n["progress"]=p.at("progress");n["text"]=next;n["at"]=now;n["cursor"]=seq(db);changed=true;
+                auto revision=seq(db);
+                n["progress"]=p.at("progress");n["text"]=next;n["at"]=now;n["cursor"]=revision;changed=true;
                 if(n.at("progress")==100)n["read"]=false;
             }
             return {{"updated",changed},{"id",n.at("id")}};
@@ -212,6 +226,7 @@ J call(J& db,const string& id,const string& name,const J& p,long long now,bool& 
     }
     J result=J::array();auto cursor=p.value("after",0LL);
     for(auto& n:mailRows){
+        if(!permits(client,n))continue;
         bool own=n.at("owner")==id;
         if(name=="pulse_mail_replies"){
             if(own&&n.contains("answer")&&n.at("answered")>cursor){
@@ -267,8 +282,9 @@ J projection(const J& db,long long now){
         auto& client=db.at("profiles").at(n.at("owner").get<string>());
         J row={{"id",n.at("id")},{"e",J::array({n.at("at"),mail::agents,chronicle::Ready,"","",1})},
             {"first",n.at("first")},{"cursor",n.at("cursor")},{"back",0},{"later",n.at("later")},{"read",n.at("read")},{"pin",n.at("pin")},
+            {"project",n.at("project")},{"thread",n.at("thread")},{"client",n.at("owner")},
             {"by",client.at("name").get<string>()+" / "+n.at("project").get<string>()+" · "+n.at("thread").get<string>()},
-            {"question",n.at("question")==true&&!n.contains("answer")},{"reply",bool(client.at("mask").get<int>()&Replies)},
+            {"question",n.at("question")==true&&!n.contains("answer")},{"reply",permits(client,n)&&bool(client.at("mask").get<int>()&Replies)},
             {"sent",n.contains("answer")},{"urgent",n.at("urgent")},{"title",n.at("title")},{"text",n.at("text")},
             {"expires",n.at("expires")}};
         if(n.contains("progress"))row["progress"]=n.at("progress");
@@ -280,7 +296,8 @@ void action(J& db,const J& request,long long now){
     auto op=request.at("op").get<string>();
     auto& mailRows=db.at("rows");
     if(op=="clear"){mailRows=J::array();return;}
-    if(op=="seen"){for(auto& n:mailRows)if(n.at("later")<=now)n["read"]=true;return;}
+    if(op=="seen"){for(auto& n:mailRows)if(n.at("later")<=now&&
+        mail::matchesSeen(request,n.at("id"),n.at("cursor")))n["read"]=true;return;}
     auto it=std::find_if(mailRows.begin(),mailRows.end(),[&](auto& x){return request.at("id")==x.at("id");});
     require(it!=mailRows.end());auto& n=*it;
     if(op=="remove"){mailRows.erase(it);return;}
@@ -290,7 +307,7 @@ void action(J& db,const J& request,long long now){
         n[op]=request.at("on").get<bool>();return;
     }
     if(op=="later"){
-        int minutes=request.at("mins");require(minutes==0||minutes==15||minutes==60||minutes==240||minutes==1440);
+        int minutes=request.at("mins");require(request.at("mins").is_number_integer()&&request.at("mins")==minutes&&mail::validDelay(minutes));
         long long resume=minutes?now+minutes*60000LL:0;
         require(!resume||resume+1500<n.at("expires").get<long long>());
         n["later"]=resume;n["read"]=false;return;
@@ -299,7 +316,8 @@ void action(J& db,const J& request,long long now){
     // Accept a reply only for the revision the user actually saw.
     require(op=="reply"&&!n.contains("answer")&&n.at("question")==true&&
         request.at("cursor").is_number_integer()&&request.at("cursor")==n.at("cursor"));
-    require(db.at("profiles").at(n.at("owner").get<string>()).at("mask").get<int>()&Replies);
+    const auto& client=db.at("profiles").at(n.at("owner").get<string>());
+    require(permits(client,n)&&(client.at("mask").get<int>()&Replies));
     auto text=safe(request.at("text"),1500);
     require(text!="[hidden]");
     n["answer"]=text;n["answered"]=seq(db);n["read"]=true;
@@ -337,7 +355,7 @@ void refresh(bool force=false,bool notify=true){
         cached=std::move(summaryRows);++mail::feed.revision;
         if(fresh&&tick>mail::lastBurst+15000&&mail::allowBanner(mail::agents)){
             mail::lastBurst=tick;
-            balloon(tr(L"Agent notification · Open Pulse",L"Сообщение агента · Открыть Pulse"));
+            balloon(tr(L"Agent notification · Open Airkeep",L"Сообщение агента · Открыть Airkeep"));
         }
     }catch(...){if(!cached.empty()){cached.clear();++mail::feed.revision;}watching=true;lastRevision=rev-1;}
 }

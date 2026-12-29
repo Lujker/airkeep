@@ -60,7 +60,7 @@ function aboutPage(){
  const state=S.updateDemo||0
  const msg=[L('Check for updates','Проверить обновления'),L('Checking files','Проверка файлов'),L('Demo complete','Проверка в макете завершена')][state]
  return '<div class="bounded v">'+head(pageName('about'))+
- '<div class="card about"><div class="h">'+pad('pulse',55)+'<div class="v"><h1>WSL Pulse</h1><p>Pulse Desktop · '+L('Design study','Интерактивный макет')+' · 1.14</p></div></div>'+
+ '<div class="card about"><div class="h">'+pad('pulse',55)+'<div class="v"><h1>Airkeep</h1><p>Airkeep Desktop · '+L('Design study','Интерактивный макет')+' · 1.14</p></div></div>'+
  '<p>'+L('Try the panel, Activity and the main window with simulated applications and events. Nothing is installed or saved when you close the page.','Проверьте панель, активность и окно на тестовых приложениях и событиях. После закрытия ничего не устанавливается и не сохраняется.')+'</p>'+
  '<div class="actions">'+btn('pop:help',L('Walkthroughs','Маршруты'),'about','primary')+btn('origin',L('Return to Windows','Вернуть Windows'),'desk')+'</div></div>'+
  '<div class="card">'+titleBar(L('Reference build','Исходная сборка'),pill('1.13.9-preview.1'))+
@@ -71,5 +71,5 @@ function aboutPage(){
  '<div class="card v">'+titleBar(L('Project','Проект'))+
  '<div class="actions">'+btn('aboutLinks:docs',L('Documentation','Документация'),'note')+btn('aboutLinks:fund',L('Support the project','Поддержать проект'),'spark')+
  btn('aboutLinks:source',L('Source code','Код проекта'),'braces')+'</div>'+
- (S.linksDemo?note(L('The live links are in the installed app. This demo stays offline.','Ссылки доступны в установленном Pulse. В макете все действия выполняются без сети.')):'')+'</div></div>'
+ (S.linksDemo?note(L('The live links are in the installed app. This demo stays offline.','Ссылки доступны в установленном Airkeep. В макете все действия выполняются без сети.')):'')+'</div></div>'
 }

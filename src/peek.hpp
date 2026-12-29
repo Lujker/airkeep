@@ -5,6 +5,7 @@ Surface pane;
 enum class Kind { Hidden, Hover, Active };
 Kind kind=Kind::Hidden;
 RECT anchor{};
+bool onBar{};
 ULONGLONG leftAt{},releaseAt{},generation{};
 bool keyAnchor=false,showSettings=false,menuOpen=false;
 unsigned lastSent{};
@@ -30,13 +31,13 @@ struct Visit {
     }
 } entryCycle;
 void release();
-void enter(Kind,bool,bool);
+void enter(Kind,bool,bool,bool fromBar=false);
 void privacyChanged(){
     if(!entryCycle.recycle(mail::feed.prefs.privateText))return;
     const auto state=kind;
-    const bool byKey=keyAnchor,options=showSettings;
+    const bool byKey=keyAnchor,options=showSettings,byBar=onBar;
     release();
-    if(state!=Kind::Hidden)enter(state,byKey,options);
+    if(state!=Kind::Hidden)enter(state,byKey,options,byBar);
 }
 
 #ifdef PULSE_TEST
@@ -54,7 +55,8 @@ bool presentation(){
 bool visible(){return pane.window&&IsWindowVisible(pane.window)&&kind!=Kind::Hidden;}
 bool place(){
     if(!pane.window||kind==Kind::Hidden)return false;
-    if(!keyAnchor){
+    if(onBar){if(!islands::window||!IsWindowVisible(islands::window)||!GetWindowRect(islands::window,&anchor))return false;}
+    else if(!keyAnchor){
         if(!IsWindowVisible(strip)||bell::start<0||!GetWindowRect(strip,&anchor))return false;
         anchor.left+=MulDiv(bell::start,dpi,96);
     }
@@ -64,7 +66,7 @@ bool place(){
     else
 #endif
     if(!GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&m))return false;
-    auto r=bell::placement(anchor,m.rcWork,dpi,kind==Kind::Hover);
+    auto r=onBar?airrow::placeMail(anchor,m.rcWork,dpi,kind==Kind::Hover):bell::placement(anchor,m.rcWork,dpi,kind==Kind::Hover);
     if(IsRectEmpty(&r))return false;
 #ifdef PULSE_TEST
     if(testDisplay&&(kind!=Kind::Hover||MonitorFromRect(&r,MONITOR_DEFAULTTONULL)))return false;
@@ -78,7 +80,7 @@ J snapshot(bool privacy){
     if(privacy){
         for(auto& row:letters){
             auto& e=row.at("e");e[3]="";e[4]="";
-            for(auto k:{"text","title","by","progress"})row.erase(k);
+            for(auto k:{"text","title","by","progress","client","project","thread","urgent"})row.erase(k);
         }
     }
     return snapshot;
@@ -97,7 +99,7 @@ void refresh(bool focus=false,bool rejected=false){
 }
 void hide(bool force){
     if(kind==Kind::Hidden||(!force&&kind==Kind::Active))return;
-    kind=Kind::Hidden;showSettings=false;entryCycle.end();
+    kind=Kind::Hidden;onBar=false;showSettings=false;entryCycle.end();
     if(pane.ready)pane.send({{"suspend",true}});
     if(pane.window){
         KillTimer(pane.window,19);
@@ -199,7 +201,7 @@ void hoverTimer(){
     if(testDisplay&&bell::highlight)return;
 #endif
     POINT pt{};
-    if(!GetCursorPos(&pt)||(!inside(pane.window,pt)&&!(inside(strip,pt)&&bell::highlight))){
+    if(!GetCursorPos(&pt)||(!inside(pane.window,pt)&&!(onBar?inside(islands::window,pt):(inside(strip,pt)&&bell::highlight)))){
         if(!leftAt)leftAt=now;
         if(now-leftAt>=360)hide();
     }else leftAt=0;
@@ -225,7 +227,7 @@ bool create(){
     WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=procedure;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     cls.lpszClassName=L"WslPulseNotificationView";cls.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     RegisterClassW(&cls);
-    auto h=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"WSL Pulse",
+    auto h=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"Airkeep",
        WS_POPUP|WS_CLIPCHILDREN,0,0,200,200,nullptr,nullptr,instance,nullptr);
     if(!h)return false;
     pane.window=h;pane.auxiliary=113;pane.persistView=false;
@@ -253,12 +255,12 @@ bool create(){
     return SUCCEEDED(CreateCoreWebView2EnvironmentWithOptions(nullptr,data.c_str(),nullptr,opened.Get()));
 }
 ULONGLONG launched{};
-void enter(Kind next,bool fromKey,bool settings=false){
+void enter(Kind next,bool fromKey,bool settings=false,bool fromBar){
     if(!awake::unlocked||IsUserAnAdmin()||presentation())return;
     if(next==Kind::Hover&&kind==Kind::Active)return;
-    kind=next;keyAnchor=fromKey;showSettings=settings;
+    kind=next;onBar=fromBar;keyAnchor=fromKey;showSettings=settings;
     leftAt=0;releaseAt=0;
-    if(fromKey){
+    if(fromKey&&!fromBar){
         POINT pt{};GetCursorPos(&pt);MONITORINFO info{sizeof(info)};
         if(GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST),&info))anchor={info.rcWork.right-8,info.rcWork.bottom,info.rcWork.right-8,info.rcWork.bottom};
         else anchor={pt.x,pt.y,pt.x,pt.y};

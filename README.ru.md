@@ -1,36 +1,26 @@
-<p align="center"><img src="docs/banner.svg" width="100%" alt="WSL Pulse — Windows and Linux, one taskbar"></p>
+<p align="center"><img src="docs/airkeep.svg" width="68" height="68" alt=""></p>
+<h1 align="center">Airkeep</h1>
+<p align="center">Ресурсы Windows, среды WSL и автоматизации в одном окне</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://lujker.github.io/wsl-pulse/?lang=ru">Сайт</a> · <a href="docs/guides/preview.ru.md">Переход с WSL Pulse</a> · <a href="https://github.com/Lujker/wsl-pulse/issues">Сообщить о проблеме</a></p>
 
-<p align="center">
-  <a href="https://github.com/Lujker/wsl-pulse/actions/workflows/windows.yml"><img alt="Windows build" src="https://github.com/Lujker/wsl-pulse/actions/workflows/windows.yml/badge.svg"></a>
-  <a href="https://github.com/Lujker/wsl-pulse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lujker/wsl-pulse?color=109f80&amp;label=release"></a>
-  <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1867b8">
-</p>
+**Airkeep 1.14.0** — новое имя WSL Pulse. Следите за расходом памяти и нагрузкой, находите причины замедлений и собирайте сценарии для Windows, WSL и браузера. Приложение работает и без WSL.
 
-<p align="center"><a href="https://lujker.github.io/wsl-pulse/?lang=ru">Сайт</a> · <a href="README.md">English</a> · <a href="https://github.com/Lujker/wsl-pulse/releases">Версии</a> · <a href="https://github.com/Lujker/wsl-pulse/issues">Сообщить о проблеме</a></p>
+[**Скачать для Windows**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Setup-x64.exe) · [Портативная версия](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Portable-x64.zip) · [Открыть демо](https://lujker.github.io/wsl-pulse/demo.html#ru/home) · [SHA-256](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt) · [Что нового](https://github.com/Lujker/wsl-pulse/releases/tag/v1.14.0)
 
-**WSL Pulse** показывает нагрузку Windows и Linux на панели задач. В одном окне можно найти процесс, который занимает память, открыть файлы дистрибутива, запустить терминал и настроить автозагрузку.
+Windows 10/11 x64 · Edge WebView2 · Русский и английский · Сборки без цифровой подписи. WSL и служба администратора подключаются по желанию.
 
-[**Скачать установщик**](https://github.com/Lujker/wsl-pulse/releases/latest/download/WSL-Pulse-Setup-x64.exe) · [Портативная версия](https://github.com/Lujker/wsl-pulse/releases/latest/download/WSL-Pulse-Portable-x64.zip) · [Контрольные суммы](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt)
+<picture>
+ <source media="(prefers-color-scheme: dark)" srcset="docs/airkeep-overview-dark-ru.png">
+ <img src="docs/airkeep-overview-light-ru.png" width="100%" alt="Обзор Windows и трёх сред с тестовыми показателями">
+</picture>
 
-Windows 10/11 x64 · Microsoft Edge WebView2 Runtime · Английский и русский языки. Файлы без цифровой подписи.
+## С чего начать
 
-Для обновления откройте **О программе → Обновления WSL Pulse**. Если используете службу, после установки [обновите её разрешения](docs/guides/install.ru.md).
+- [Первый запуск и откат](docs/guides/preview.ru.md) · [Установка](docs/guides/install.ru.md) · [Резервная копия](docs/guides/recovery.ru.md)
+- [Процессы, графики и панели](docs/guides/monitor.ru.md) · [Диагностика и очистка](docs/guides/diagnostics.ru.md)
+- [WSL и Docker](docs/guides/wsl.ru.md) · [Автозапуск и доска](docs/guides/automation.ru.md)
+- [Уведомления](docs/guides/windows-notifications.ru.md) · [Сообщения агентов через MCP](docs/guides/agent-notifications.ru.md)
+- [Автоматизация сайтов и приложений](docs/guides/connections.ru.md) · [Изучение интерфейса с агентом](docs/guides/discovery.ru.md) · [Навык MCP](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip)
+- [Права и данные](docs/guides/access.ru.md) · [Сборка](docs/guides/build.md) · [Тесты](docs/guides/testing.md) · [Совместимость](docs/guides/airkeep-compatibility.md)
 
-**[Новое в 1.12.4](https://github.com/Lujker/wsl-pulse/releases/tag/v1.12.4)** · В «Обзоре» у каждой модели видеокарты теперь одна карточка. Подробности об адаптерах доступны по ПКМ.
-
-[![Обзор с демонстрационными показателями Windows и WSL](docs/overview-ru.png)](docs/guides/monitor.ru.md)
-
-## Руководства
-
-- [Версия 1.13 и откат](docs/guides/preview.ru.md) · [Уведомления](docs/guides/windows-notifications.ru.md) · [MCP для агентов](docs/guides/agent-notifications.ru.md)
-- [Pulse Desktop · интерактивный макет](docs/guides/desktop-lab.ru.md)
-- [Установка и обновление](docs/guides/install.ru.md)
-- [WSL, файлы и терминал](docs/guides/wsl.ru.md)
-- [Виджеты, процессы и панель задач](docs/guides/monitor.ru.md)
-- [Диагностика, пробный режим и замеры · preview](docs/guides/diagnostics.ru.md)
-- [Автозагрузка и автоматизации](docs/guides/automation.ru.md)
-- [Подключения, веб-сценарии и запись действий Windows · предварительная версия](docs/guides/connections.ru.md)
-- [Разрешения и приватность](docs/guides/access.ru.md)
-- [Сборка и тестирование (EN)](docs/guides/build.md)
-
-<p align="center"><a href="https://web.tribute.tg/d/WsB"><img src="docs/tribute.svg" width="130" height="32" alt="Поддержать проект через Tribute"></a></p>
+<p align="center"><a href="https://web.tribute.tg/d/WsB"><img src="docs/tribute.svg" width="130" height="32" alt="Поддержать Airkeep через Tribute"></a></p>

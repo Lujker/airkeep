@@ -54,6 +54,7 @@ void draw(Capsules& art,int pos,bool hot,int count,int questions,bool quiet){
 }
 }
 namespace desk::fly {
+extern bool onBar;
 void hide(bool force=false);
 void toggle(bool fromKey=false);
 void peek();

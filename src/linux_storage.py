@@ -154,7 +154,7 @@ def rotated(fd, remove=False):
         if not LOG_PATTERN.fullmatch(name):
             continue
         meta = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        if stat.S_ISREG(meta.st_mode) and meta.st_mtime < time.time()-AGE:
+        if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_mtime < time.time()-AGE:
             size += meta.st_blocks * 512
             if remove:
                 os.unlink(name, dir_fd=fd)
@@ -167,10 +167,19 @@ def measure(path):
     return int(data.stdout.split()[0])/1024
 
 
+def linux_free():
+    try:
+        info = os.statvfs("/")
+        return info.f_bavail * info.f_frsize
+    except OSError:
+        return None
+
+
 def cache(action):
     selected = set(action.split(",")) if action else set()
     require(action == "recommended" or selected <= {"journal", "rotated", "apt", "dnf", "zypper"})
     rows = []
+    before_free = linux_free()
     kinds = list(PACKAGES) + [
         ("journal", "/var/log/journal", ["journalctl", "--vacuum-time=14d"]),
         ("rotated", "/var/log", None)]
@@ -185,7 +194,7 @@ def cache(action):
                 if action == "recommended" or key in selected:
                     if command:
                         subprocess.run(command, env=ENV, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=90)
                     else:
                         rotated(fd, True)
                     item["after"] = measure(path) if command else rotated(fd)
@@ -200,7 +209,8 @@ def cache(action):
                 rows.append(dict(key="pacman", path=pacman, size=measure(pacman), readOnly=True))
         except (ValueError, OSError, subprocess.SubprocessError):
             rows.append(dict(key="pacman", path=pacman, failed=True, readOnly=True))
-    return dict(items=rows, cleaned=action)
+    return dict(items=rows, cleaned=action, availableBefore=before_free,
+                availableAfter=linux_free() if action else None)
 
 
 def details(path, preview=False):

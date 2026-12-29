@@ -187,9 +187,9 @@ inline int switchBoot(ITaskService* service,ITaskFolder* folder,const wstring& n
     }
     bool ru=setting(L"Russian",0)!=0;
     wstring msg=task+L"\n"+bootTask(name)+L"\n\n";
-    if(undo) msg+=ru?L"Включить прежнюю задачу и удалить загрузочную задачу Pulse?":L"Enable the previous task and remove the Pulse boot task?";
-    else msg+=ru?L"Создать и проверить задачу Pulse, затем отключить первую задачу без удаления?":L"Create and test the Pulse task, then disable the first task without deleting it?";
-    if(MessageBoxW(nullptr,msg.c_str(),L"WSL Pulse",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDOK) return 17;
+    if(undo) msg+=ru?L"Включить прежнюю задачу и удалить загрузочную задачу Airkeep?":L"Enable the previous task and remove the Airkeep boot task?";
+    else msg+=ru?L"Создать и проверить задачу Airkeep, затем отключить первую задачу без удаления?":L"Create and test the Airkeep task, then disable the first task without deleting it?";
+    if(MessageBoxW(nullptr,msg.c_str(),L"Airkeep",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDOK) return 17;
     if(undo) {
         if(FAILED(previous->put_Enabled(VARIANT_TRUE))) return 18;
         if(FAILED(folder->DeleteTask(id,0))) {previous->put_Enabled(VARIANT_FALSE);return 19;}
@@ -211,7 +211,7 @@ inline int switchBoot(ITaskService* service,ITaskFolder* folder,const wstring& n
     folder->DeleteTask(id,0);
     return 21;
 }
-// Change only this account's exact Pulse boot action. Never adopt a task
+// Change only this account's exact Airkeep boot action. Never adopt a task
 // by display name, or re-enable tasks that were disabled by someone else.
 inline bool setBootHold(const wstring& name,bool hold){
     if(!bootName(name))return true;

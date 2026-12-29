@@ -7,6 +7,8 @@ using Microsoft::WRL::Callback;
 #include "idle.hpp"
 struct Surface {
     IdleView idle;
+    CloseReview closing;
+    void finishClose();
     bool canPark()const;
     void inspectIdle(ULONGLONG);
     void wakeDisplay();
@@ -16,6 +18,7 @@ struct Surface {
     bool ready=false,failed=false,freeze=false,persistView=true,backgrounded=false;
     int auxiliary=0;
     int targetPage=-1,view=1,wslPanel=-1,overviewSensors=0,diagnosticScope=0;
+    bool timelineVisible=false,extendedCounters=false;
     wstring focus,initialUrl;
     string webRuntime;
     std::deque<J> inbox;
@@ -32,8 +35,13 @@ struct Surface {
     void invalidateFrames(){++frameGeneration;++guestGeneration;knownIcons.clear();}
     bool deliver(DashboardFrame&& data){
         if(data.generation!=frameGeneration||data.page!=view||data.message.empty())return false;
-        if(web&&ready&&SUCCEEDED(web->PostWebMessageAsJson(data.message.c_str()))){
-            knownIcons=std::move(data.icons);return true;
+        // The worker has already serialized the process list. Pass the JSON
+        // text straight through the same ordered channel to avoid parsing a
+        // second large object on the UI thread. Other messages stay objects.
+        if(web&&ready){
+            const auto sentFrame=data.page==1?web->PostWebMessageAsString(data.message.c_str())
+                                            :web->PostWebMessageAsJson(data.message.c_str());
+            if(SUCCEEDED(sentFrame)){knownIcons=std::move(data.icons);return true;}
         }
         invalidateFrames();return false;
     }
@@ -42,6 +50,12 @@ struct Surface {
     DWORD incarnation{},probeId{},failures{};
     ULONGLONG lastFailure{};
     bool resumeNotice=false,deferFailure=false,loadingTerminal=false,loadedTerminal=false;
+    bool loadingStudio=false,loadedStudio=false,loadingGuide=false,loadedGuide=false;
+    bool opening=false;
+    static constexpr int openingTimer=409;
+    void beginOpening();
+    void present(DWORD token);
+    void loadStudio(bool guide=false);
     void loadTerminal(bool reconnect=false);
     void detach();
     void retry(bool manual);
@@ -54,6 +68,8 @@ struct Surface {
     void bounds();
     void dispatch(const J&);
     HRESULT attach(HWND,ICoreWebView2Controller*);
+    int pendingChart=-1;
+    void chart(int);
     bool show(int);
     LRESULT message(HWND,UINT,WPARAM,LPARAM);
     bool visible()const{return ready&&window&&IsWindowVisible(window)&&!IsIconic(window);}
@@ -200,6 +216,7 @@ bool available(const wstring& name){
 J options(){
     J o={{"inbox",bell::enabled},{"inboxKey",bell::hotkey},{"inboxConflict",bell::conflict},{"compact",compact},{"fullscreen",display.fullscreen},{"hover",display.hover},{"scan",display.scan},
         {"preview",prefs.preview},{"mask",prefs.mask},{"order",prefs.order}};
+    o["bar"]=islands::options();
     for(int i=0;i<6;i++){
         auto& d=prefs.details[i];
         o["tiles"].push_back({{"name",utf(metricName(i))},{"group",d.group},{"enabled",d.enabled},
@@ -213,6 +230,7 @@ void layout(const J& j){
     string field=j.at("field");int i=j.value("index",0),v=j.value("value",0),pos=j.value("slot",0);
     if(i<0||i>5||pos<0||pos>2)return;
     auto& d=prefs.details[i];
+    if(field.starts_with("bar")){islands::set(field,i,v);return;}
     if(field=="inbox"){
         bell::enabled=!bell::enabled;remember(bell::keyTile,bell::enabled);
         if(!bell::enabled)fly::hide(true);
@@ -284,12 +302,25 @@ J configuration(){
         machines.push_back(m);
     }
     LoginLink link;
+    const auto launchIssue=flow::loginIssue(link);
     J pausedIds=J::array();
     for(auto& h:held)pausedIds.push_back(h.first);
     for(auto& h:suspended)pausedIds.push_back(h.first);
     J out={{"machines",machines},{"known",inventory.known},{"lang",russian?1:0},{"widget",widget},
-        {"login",utf(autoLoginSetting())},{"pulse",link.state==LinkState::Owned},{"history",linesJson(lines(stored(L"StartupHistory")))},
+        {"login",utf(autoLoginSetting())},{"pulse",link.state==LinkState::Owned&&launchIssue.empty()},{"pulseIssue",launchIssue},{"history",linesJson(lines(stored(L"StartupHistory")))},
         {"rules",rules},{"held",pausedIds},{"selected",utf(selected)},{"pressure",sample.memory}};
+    if(!inventory.known&&checked){
+        out["inventoryRetry"]=scanCadence.retrySeconds;
+        out["inventoryStale"]=scanCadence.hadGuests;
+        out["inventoryBusy"]=scanning.valid();
+    }
+    // A drive hint can guide the overview link. Never accept it as a
+    // removal target. scanTemp obtains its own trusted source on each scan.
+    static const string localVolume=[]{
+        auto root=airfiles::tempRoot();
+        return root.size()>2&&root[1]==L':'?utf(root.substr(0,2)):string{};
+    }();
+    out["tempDrive"]=localVolume;
     out["confirmEmergency"]=setting(L"ConfirmEmergency",1)!=0;
     out["manualStop"]=setting(L"ManualStop",1)!=0;
     if(job.valid()&&!serviceJob.empty())out["serviceJob"]={{"machine",utf(jobName)},{"unit",utf(serviceJob)}};
@@ -302,13 +333,35 @@ J configuration(){
     return out;
 }
 int previewTile=-1;
+bool previewBar=false,firstPreview=true;
 // Draw through the real taskbar painters, with independent geometry and hit regions.
-J tileImages(int tileIndex){
+enum class TileSheet { All, Taskbar, Tiles };
+struct StripReadings {
+    Appearance theme;
+    std::vector<Segment> parts;
+    int selection{},bellX{},unread{},waiting{};
+    bool mutedBell{},guestKnown{},guestOn{},language{},cpuHigh{},memoryHigh{};
+    std::array<wstring,6> values;
+    bool operator==(const StripReadings&)const=default;
+};
+std::optional<StripReadings> lastStrip;
+J tileImages(int tileIndex,TileSheet sheet=TileSheet::All,bool changesOnly=false){
     if(tileIndex<0||tileIndex>=6)return nullptr;
+    J out={{"tile",tileIndex}};
+    const bool taskbar=sheet==TileSheet::Taskbar;
+    if(sheet!=TileSheet::Tiles){
+        auto image=islands::preview(changesOnly);
+        if(!image.is_null())out["bar"]=std::move(image);
+    }
     std::vector<Segment> parts;
     int length{};DWORD mask{};
     arrangeMetrics(1024,parts,length,mask);
-    if(!length)return nullptr;
+    if(!length){
+        if(!taskbar)return nullptr;
+        lastStrip.reset();
+        out["strip"]="";out["segments"]=J::array();
+        return out;
+    }
     constexpr int scale=144;
     auto image=[](Capsules& surface,bool opaque){
         auto pixels=static_cast<BYTE*>(surface.bits);
@@ -319,14 +372,28 @@ J tileImages(int tileIndex){
     };
     auto bellAt=bell::enabled?bell::reserve(1024,length):-1;
     if(bellAt>=0)length=bellAt+bell::width;
-    Capsules line(scale,length,false);
-    paintStrip(line,parts,tileIndex);
+    // Both rows are shown in Taskbar settings. Compare exactly the displayed
+    // values independently: a task title cannot invalidate the Windows strip,
+    // a network reading cannot invalidate the floating bar.
+    StripReadings stamp{appearance,parts,tileIndex,bellAt,bell::unread,bell::waiting,
+        bell::muted,inventory.known,inventory.known&&inventory.count()>0,russian,sample.cpu>=90,sample.memory>=88,{}};
+    for(auto& part:parts)stamp.values[part.id]=stripValue(part.id);
+    if(taskbar&&changesOnly&&lastStrip==stamp){
+        if(!out.contains("bar"))return nullptr;
+        out["patch"]=true;
+        return out;
+    }
+    Capsules line(scale,length,false,Capsules::height,false);
+    paintStrip(line,parts,tileIndex,&stamp.values);
     bell::draw(line,bellAt,false,bell::unread,bell::waiting,bell::muted);
-    J out={{"tile",tileIndex},{"strip",image(line,false)},{"width",length},{"light",line.light},
-           {"visible",bool(mask&(1u<<tileIndex))},{"segments",J::array()}};
+    auto stripImage=image(line,false);
+    if(!stripImage.empty()&&taskbar)lastStrip=std::move(stamp);
+    out["strip"]=std::move(stripImage);out["width"]=length;out["light"]=line.light;
+    out["visible"]=bool(mask&(1u<<tileIndex));out["segments"]=J::array();
+    if(taskbar&&changesOnly)out["patch"]=true;
     for(auto& part:parts)out["segments"].push_back({part.id,part.x,lengths[part.id],part.lane});
-    if(prefs.preview&&prefs.details[tileIndex].enabled){
-        Capsules popup(scale,miniWidth(tileIndex),false,miniHeight(tileIndex));
+    if(!taskbar&&prefs.preview&&prefs.details[tileIndex].enabled){
+        Capsules popup(scale,miniWidth(tileIndex),false,miniHeight(tileIndex),false);
         if(popup.bits){
             decltype(miniUI) hit;
             paintMini({popup.dc,scale},tileIndex,hit);
@@ -336,7 +403,9 @@ J tileImages(int tileIndex){
     return out;
 }
 void sendImages(){
-    if(view==4&&previewTile>=0&&primary.visible())send({{"tileImages",tileImages(previewTile)}});
+    if(view!=4||previewTile<0||!primary.visible())return;
+    auto images=tileImages(previewTile,previewBar?TileSheet::Taskbar:TileSheet::Tiles,previewBar&&!firstPreview);
+    if(!images.is_null())firstPreview=!primary.postFrame({{"tileImages",std::move(images)}});
 }
 // Limit slow shell/registry and VHD reads on ordinary graph ticks. Always
 // take a fresh snapshot after a command, a page switch, or a live transition.
@@ -347,7 +416,8 @@ bool stableForDisplay(const J& last){
         last.at("stopping")!=!emergency::stopping.empty()||
         last.contains("serviceJob")!=(job.valid()&&!serviceJob.empty()))return false;
     const auto& machines=last.at("machines");
-    if(!inventory.known)return machines.empty();
+    if(!inventory.known)return machines.empty()&&last.value("inventoryRetry",0u)==scanCadence.retrySeconds&&
+        last.value("inventoryBusy",false)==(checked&&scanning.valid())&&last.value("inventoryStale",false)==scanCadence.hadGuests;
     if(inventory.entries.size()!=machines.size())return false;
     for(size_t i=0;i<machines.size();++i){
         const auto& entry=inventory.entries[i];
@@ -443,10 +513,15 @@ bool policy(const wstring& name,bool keep,bool enabled){
     if(keep){p.keep=p.recover=enabled;}
     else p.login=enabled;
     LoginLink link;
-    if(p.login&&link.state!=LinkState::Owned){
-        if(link.state!=LinkState::Absent||!approve(tr(L"Enable WSL Pulse at sign-in?",L"Включить WSL Pulse при входе?"))||!link.toggle())return false;
+    bool created=false;
+    if(p.login&&!r.config.login&&!flow::loginReady(link)){
+        if(link.state!=LinkState::Absent||!approve(tr(L"Enable Airkeep at sign-in?",L"Включить Airkeep при входе?"))||!link.toggle())return false;
+        created=true;
     }
-    if(!p.save())return false;
+    if((created&&!flow::loginReady(link))||!p.save()){
+        if(created)link.toggle();
+        return false;
+    }
     r.config=p;
     if(keep&&!r.paused()){
         if(enabled)r.resume();
@@ -466,7 +541,7 @@ void runUnit(const wstring& m,Plan steps){
 }
 void balloon(const wstring& text){
     NOTIFYICONDATAW n=tray;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;
-    wcscpy_s(n.szInfoTitle,L"WSL Pulse");wcsncpy_s(n.szInfo,text.c_str(),_TRUNCATE);Shell_NotifyIconW(NIM_MODIFY,&n);
+    wcscpy_s(n.szInfoTitle,L"Airkeep");wcsncpy_s(n.szInfo,text.c_str(),_TRUNCATE);Shell_NotifyIconW(NIM_MODIFY,&n);
 }
 template<class T> bool done(std::future<T>& f){return f.valid()&&f.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;}
 #include "center.hpp"
@@ -494,7 +569,7 @@ namespace inspector {bool finishPriority(bool keep);bool priorityLive();}
 #include "modes.hpp"
 J canvasState(){
     J cfg={{"rules",J::array()},{"hosts",J::array()},{"queue",J::array()},
-        {"draft",!stored(L"AgentDraft.v1").empty()&&setting(L"AgentAccess.v1",0)==2},{"profile",utf(modes::title(modes::active()))}};
+        {"draft",!stored(L"AgentDraft.v1").empty()&&(setting(L"AgentAccess.v1",0)==2||setting(L"AgentAccess.v1",0)==3)},{"profile",utf(modes::title(modes::active()))}};
     for(auto& r:rules){
         try{cfg["rules"].push_back({{"id",flow::routeKey(r)},{"allowed",validRule(r)&&modes::enabled("r",r)}});}
         catch(...){cfg["rules"].push_back({{"allowed",false}});}
@@ -508,6 +583,7 @@ J canvasState(){
 }
 #include "letterbox.hpp"
 #include "agent.hpp"
+#include "observation.hpp"
 #include "timeline.hpp"
 #include "findings.hpp"
 #include "updates.hpp"
@@ -523,6 +599,7 @@ J canvasState(){
 #include "process_batch.hpp"
 #include "inspector.hpp"
 #include "tune.hpp"
+#include "air_storage.hpp"
 // The per-user sequence retains its original storage and transfer metadata.
 // Only login events participate. No other rule or event is reordered.
 std::vector<int> loginOrder(const J& entries){
@@ -578,7 +655,7 @@ void saveLoginOrder(const J& request){
     storeText(ruleKey,data);
     if(stored(ruleKey)!=data)throw std::runtime_error("save");
     rules=std::move(list);
-    record(L"Pulse",tr(L"Sign-in order saved for next sign-in",L"Порядок сохранён для следующего входа"));
+    record(L"Airkeep",tr(L"Sign-in order saved for next sign-in",L"Порядок сохранён для следующего входа"));
     sync();
 }
 // Moving a workflow between visible hosts or expanding a group is not a new
@@ -645,7 +722,7 @@ void schedule(ULONGLONG now){
     if(std::find(rules.begin(),rules.end(),r)==rules.end()||!modes::enabled("r",r))return;
     if(r.contains("graph")){
         bool ok=flow::beginChain(r,now);
-        recordEvent(L"Pulse",summary(r)+(ok?tr(L" · Started",L" · Запущено"):tr(L" · Skipped",L" · Пропущено")));
+        recordEvent(L"Airkeep",summary(r)+(ok?tr(L" · Started",L" · Запущено"):tr(L" · Skipped",L" · Пропущено")));
         return;
     }
     auto m=wide(r["machine"]);auto title=summary(r);int act=r[index?"next":"a"];
@@ -700,12 +777,14 @@ void editStartup(const J& j){
             if(entry!=disabled)throw std::runtime_error("app");
         }
         auto path=wide(entry.at("path"));
-        for(int k=0;k<int(list.size());k++)if(i!=k&&!_wcsicmp(wide(list[k].at("path")).c_str(),path.c_str()))
+        for(int k=0;k<int(list.size());k++)if(i!=k&&sameWindowsPath(wide(list[k].at("path")),path))
             return notice(tr(L"Already in startup",L"Уже в автозапуске"));
         if(entry["on"]==true){
             LoginLink link;
-            if(link.state!=LinkState::Owned)return notice(tr(L"Enable Pulse at sign-in first",L"Сначала включите запуск Pulse при входе"));
+            if(!flow::loginReady(link))return notice(tr(L"Enable Airkeep at sign-in first",L"Сначала включите запуск Airkeep при входе"));
             if(!approve(tr(L"Start at sign-in?",L"Запускать при входе?")+wstring(L"\n\n")+path+L"\n+ "+to_wstring(entry["delay"].get<int>())+L" s"))return;
+            bool existing=i<int(list.size())&&list[i].value("on",false)&&sameWindowsPath(wide(list[i].at("path")),path);
+            if(!existing&&flow::registeredLogin(path))return notice(tr(L"Already in Windows startup",L"Уже есть в автозагрузке Windows"));
         }
         list[i]=entry;
     }else if(i<int(list.size()))list.erase(i);
@@ -740,7 +819,7 @@ bool editProfile(const wstring& m,const J& j,Policy* candidate=nullptr,bool same
     if((!source.empty()&&source!=p.encode())||j.at("revision")!=utf(p.encode()))return false;
     if(candidate){
         p.keep=j.at("keep").get<bool>();p.login=j.at("login").get<bool>();
-        if(p.login&&!rt.config.login&&LoginLink{}.state!=LinkState::Owned)return false;
+        if(p.login&&!rt.config.login&&!flow::loginReady(LoginLink{}))return false;
     }
     p.delay=j.at("delay");p.recover=p.keep&&j.at("recover").get<bool>();
     auto& list=j.at("plan");if(!list.is_array()||list.size()>profileLimit)return false;
@@ -768,9 +847,11 @@ void poll(){
     try{
         auto now=GetTickCount64();
         if(busy)return;
+        housekeeping::poll();
         rescue::expire(now);
         if(primary.deferFailure){primary.deferFailure=false;primary.retry(false);}
         if(!pending.is_null()&&now>=expires){
+            if(pending.value("cmd","")=="guide")connections::setup::reject(pending,"declined");
             pending=nullptr;challenge.clear();send({{"expiredPrompt",serial}});
         }
         if(done(batch::detail)){
@@ -804,6 +885,7 @@ void poll(){
         bool mainActive=primary.visible()&&!primary.freeze;
         if(!primary.visible())return;
         syncActivity();
+        cadence.power(now);
         const int seconds=modes::refresh(interval);
         if(cadence.lastPeriod!=seconds||cadence.lastIdle!=cadence.idle(now)){
             cadence.lastIdle=cadence.idle(now);cadence.lastPeriod=seconds;
@@ -814,13 +896,18 @@ void poll(){
             nextMetrics=now+seconds*1000;sync(true,forced);
             if(mainActive&&view<=1){
                 if(!sampler)sampler=std::make_shared<Sampler>();
-                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,id=primary.frameGeneration,record=chronicle::book.enabled]{
-                    auto data=s->read(pageId==1,pageId==0?widgets:0,keys);
-                    return DashboardFrame::encode(std::move(data),pageId,id,record);
+                snapshot=std::async(std::launch::async,[s=sampler,pageId=view,widgets=primary.overviewSensors,keys=primary.knownIcons,
+                    extended=primary.extendedCounters,id=primary.frameGeneration,record=chronicle::book.enabled]{
+                    ProcessRows stream(record&&pageId==1);
+                    auto data=s->read(pageId==1,pageId==0?widgets:0,keys,extended,&stream);
+                    return DashboardFrame::encode(std::move(data),pageId,id,record,&stream);
                 });
             }
         }
         int period=view==9&&primary.diagnosticScope==1?15000:linuxPeriod(view,primary.wslPanel,!primary.focus.empty());
+        // With only PC widgets on Overview there is no Linux consumer.
+        // Leave the independent inventory, service and schedule clocks alone.
+        if(view==0&&(primary.overviewSensors&4))period=0;
         if(period&&view<=2)period=diagnosis::trial.delay(cadence.passive(period,now)/1000,now)*1000;
         if(mainActive&&period&&now>=nextLinux&&!linuxScan.valid()&&inventory.known&&!busyRuntime()&&!job.valid()&&!center::task.valid()){
             nextLinux=now+period;
@@ -906,7 +993,7 @@ void editRules(const J& request,wstring* preview=nullptr){
 #include "rescue.hpp"
 bool Surface::canPark()const{
     if(!idle.allowed||auxiliary||!window||!backgrounded||!ready||!controller||!web||
-       view!=0||freeze||loadingTerminal||retryButton||deferFailure||resumeNotice)return false;
+       view!=0||freeze||loadingTerminal||loadingStudio||loadingGuide||connections::setup::guide.token||connections::setup::guide.working()||retryButton||deferFailure||resumeNotice)return false;
 #ifdef PULSE_TEST
     // The inert fixture has a hidden parent instead of a minimized live desktop.
     if(persistView&&!IsIconic(window))return false;
@@ -918,12 +1005,14 @@ bool Surface::canPark()const{
         !connections::dock::active()&&!connections::local::recorder.worker.valid()&&
         !connections::local::selection.work.valid()&&!connections::test.valid()&&
         !rescue::stage.until&&!diagnosis::trial.active()&&!workspace::work.valid()&&
+        !housekeeping::worker.valid()&&!housekeeping::picking&&
         !admin::waiting&&!admin::persistent::installer.value&&!job.valid()&&!center::task.valid()&&
         !flow::work.valid()&&!flow::running&&!operation.valid()&&!updates::transfer.valid()&&
         !firstRun::child.value&&!firstRun::checking.valid()&&!firstRun::versionJob.valid()&&
         !batch::detail.valid()&&!batch::worker.valid()&&!busyRuntime()&&!unitBusy();
 }
 void Surface::inspectIdle(ULONGLONG now){
+    if(closing.timeOut(now)&&visible())ShowWindow(window,SW_MINIMIZE);
     if(!idle.allowed||idle.parked)return;
     if(auto id=idle.ask(now,canPark()))send({{"idleCheck",id}});
 }
@@ -944,13 +1033,29 @@ void Surface::dispatch(const J& j){
         if(visible())cadence.engage(now);
         return;
     }
+    if(type=="retryInventory"){
+        if(visible()&&!inventory.known&&checked&&!scanning.valid())refreshInventory();
+        sync();return;
+    }
     if(type=="cancelDownload"){
         if(center::task.valid()&&center::progress.cancel(j.at("transfer").get<ULONGLONG>()))
             send({{"centerProgress",center::progress.snapshot()}});
-        else notice(tr(L"Download finished. Registration cannot be interrupted.",L"Загрузка закончилась. Регистрацию прерывать нельзя."));
+        else notice(tr(L"Too late to cancel. Wait for the operation to finish.",L"Операцию уже нельзя прервать. Дождитесь результата."));
         return;
     }
     if(type=="targetCheck"){center::probe(j);return;}
+    if(type=="guide"&&this==&primary&&ready){
+        try{
+            if(!pending.is_null()&&pending.value("cmd","")=="guide"&&j.value("op","")!="slot"){
+                if(j.value("op","")!="reset")return connections::setup::reject(j,"busy");
+                if(j.value("token",0u)!=pending.value("token",0u))return;
+                pending=nullptr;challenge.clear();send({{"expiredPrompt",serial}});
+            }
+            connections::setup::guide.handle(j,flow::running||connections::test.valid());
+        }catch(const Prompt&){throw;}catch(...){connections::setup::reject(j,"invalid");}
+        return;
+    }
+    if(type=="guideModule"&&this==&primary&&ready){loadStudio(true);return;}
     if(type=="connections"){
         try{
             if(flow::running&&!connections::revoking(j)&&!connections::oneOf(j.at("op"),{"read","recordPause","recordStop","recordCancel","cancelPick"}))return send(connections::state("busy"));
@@ -963,7 +1068,15 @@ void Surface::dispatch(const J& j){
         try{result["result"]=agent::Forecast{}.simulate(j.at("rule"),j.at("options"),true);result["valid"]=true;}catch(...){}
         send({{"forecast",result}});return;
     }
+    if(type=="studioWorking"){
+        try{
+            auto reply=studio::working.update(j);
+            if(!reply.is_null())send({{"workingBoard",reply}});
+        }catch(...){send({{"workingBoard",{{"error",true}}}});}
+        return;
+    }
     if(type=="studioHistory"){send({{"studioHistory",studio::comparisons()}});return;}
+    if(type=="studioModule"&&this==&primary&&ready){loadStudio();return;}
     if(type=="studioLoad"){send(connections::state());send(studio::state());return;}
     if(type=="studio"){
         try{
@@ -983,9 +1096,16 @@ void Surface::dispatch(const J& j){
             {"studioError",utf(tr(L"Check the steps, targets and profile revision.",L"Проверьте шаги, доступность целей и версию профиля."))}});}
         return;
     }
+    if(type=="present"){present(j.value("token",DWORD{}));return;}
     if(type=="ready"){
+        if(ready)return;
+        if(retryButton&&!auxiliary){hideRetry();beginOpening();}
+        if(opening)SetTimer(window,openingTimer,1200,nullptr);
         ready=true;invalidateFrames();lastConfig=nullptr;scmFull=true;
-        send({{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"recovery",rescue::state()},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"page",targetPage},{"restoreOverviewTop",idle.restoring&&targetPage==0?idle.top:0},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        send({{"airTone",{{"dark",!appearance.light()},{"systemDark",!appearance.osLight},
+                {"osGlass",appearance.osGlass},{"osMotion",appearance.osMotion},{"glass",appearance.glass},{"motion",appearance.motion}}},{"version",PULSE_VERSION},{"webRuntime",webRuntime},{"recovery",rescue::state()},{"center",center::state()},{"exports",load(L"Exports.v1",J::array())},{"init",load(L"Desktop.v1",J::object())},{"presentWhenRendered",opening?incarnation:0},{"page",targetPage},{"restoreOverviewTop",idle.restoring&&targetPage==0?idle.top:0},{"pinned",pinned},{"startupPage",targetPage==3},{"config",configuration()}});
+        if(pendingChart>=0&&targetPage==1)send({{"barChart",pendingChart}});
+        pendingChart=-1;
         idle.restoring=false;
         if(resumeNotice){
             resumeNotice=false;
@@ -995,6 +1115,26 @@ void Surface::dispatch(const J& j){
         mail::publish();if(!mail::pendingVisit.empty()){send({{"mailVisit",mail::pendingVisit}});mail::pendingVisit=nullptr;}modes::status();updates::publish();awake::publish();admin::publish();equipment::publish();archive::publish();awake::navigate();nextMetrics=nextLinux=nextInfo=0;return;
     }
     if(!ready)return;
+    if(type=="storageWatch"&&this==&primary){
+        try{
+            J args={{"requestId",connections::newId()},{"revision",agent::stamp()},{"time",j.at("time")},
+                    {"minimumGiB",j.at("minimumGiB")},{"language",russian?"ru":"en"}};
+            auto draft=agent::watchPreview(args,true);
+            send({{"storageWatch",draft}});
+        }catch(...){send({{"storageWatch",{{"error",true}}}});}
+        return;
+    }
+    if(type=="signInTiming"){
+        if(this==&primary)diagnosis::markLogin(j);
+        return;
+    }
+    if(type=="housekeeping"){if(this==&primary)housekeeping::handle(j,window);return;}
+    if(type=="closeState"&&!auxiliary){
+        const auto decision=closing.reply(GetTickCount64(),j.at("token").get<DWORD>(),j.at("choice").get<string>());
+        if(decision==CloseReview::Action::Release)finishClose();
+        else if(decision==CloseReview::Action::Minimize&&visible())ShowWindow(window,SW_MINIMIZE);
+        return;
+    }
     if(type=="idleState"){
         if(idle.accept(GetTickCount64(),j.at("token").get<DWORD>(),j.at("ok")==true,canPark())){
             idle.top=std::clamp(j.value("top",0),0,10000000);targetPage=0;
@@ -1062,7 +1202,8 @@ void Surface::dispatch(const J& j){
         int next=std::clamp(j.at("page").get<int>(),0,9);
         auto now=GetTickCount64();
         int cadenceMode=std::clamp(j.value("pace",0),0,3);
-        if(cadence.mode!=cadenceMode||interval!=j.at("interval").get<int>()){
+        bool manualPaceChange=cadence.mode!=cadenceMode;
+        if(manualPaceChange||interval!=j.at("interval").get<int>()){
             nextMetrics=nextLinux=nextScm=0;
             cadence.previous=-1;
             cadence.lastPeriod=0;
@@ -1071,35 +1212,44 @@ void Surface::dispatch(const J& j){
         cadence.reporting=next==4&&j.value("costs",false);
         if(cadence.reporting)send({{"cadenceCosts",cadence.costs()}});
         bool changed=next!=view;
-        idle.allowed=j.value("idleView",false);
-        if(changed||!idle.allowed)idle.cancel();
+        idle.configure(j.value("idleView",false),j.value("idleMinutes",5));
+        if(changed)idle.cancel();
         if(changed||freeze!=j.at("freeze").get<bool>())invalidateFrames();
         if(persistView&&j.contains("prefs")&&diagnosis::trial.active()&&diagnosis::trial.seconds&&
-           interval!=std::clamp(j.at("interval").get<int>(),1,10))modes::endTrial(true);
+           (manualPaceChange||interval!=std::clamp(j.at("interval").get<int>(),1,10)))modes::endTrial(true);
         auto newScope=next==9?std::clamp(j.value("diagnosticScope",0),0,3):0;
         bool renewScope=newScope!=diagnosticScope||(!j.at("freeze").get<bool>()&&freeze);
         if(renewScope)nextLinux=nextInfo=0;
         diagnosticScope=newScope;
+        timelineVisible=next==9&&newScope==3&&j.value("timelineVisible",false);
         int nextPanel=next==2?j.value("wslPanel",-1):-1;
         if(next!=view||m!=focus||nextPanel!=wslPanel)nextScm=nextMetrics=nextLinux=nextInfo=0;
-        int sensors=next==0?j.value("overviewSensors",0)&3:0;
+        int sensors=next==0?j.value("overviewSensors",0)&7:0;
         if(sensors!=overviewSensors)nextMetrics=0;
         if(renewScope||nextPanel!=wslPanel||m!=focus||sensors!=overviewSensors){
             ++guestGeneration;nextLinux=nextInfo=0;
+        }
+        if(next<=1&&!extendedCounters&&j.value("extendedCounters",false)){
+            extendedCounters=true;
+            nextMetrics=0;
         }
         overviewSensors=sensors;
         wslPanel=nextPanel;
         view=next;
         int tile=j.value("tile",-1);
         previewTile=view==4&&tile>=0&&tile<6?tile:-1;
+        previewBar=previewTile>=0&&j.value("barPreview",false);firstPreview=true;
         sendImages();
         focus=m;interval=std::clamp(j.at("interval").get<int>(),1,10);
         freeze=j.at("freeze").get<bool>();
         if(changed&&view<=1)archive::publish();
-        if(changed&&(view==8||view==9)){modes::publish();modes::status();}
+        if(changed&&(view==3||view==4||view==8||view==9)){modes::publish();modes::status();}
         else if(renewScope&&view==9&&!freeze)modes::status();
         if(persistView&&j.contains("prefs")&&j["prefs"].is_object()){
-            auto prefsText=dump(j["prefs"]);if(prefsText.size()<24000&&stored(L"Desktop.v1")!=prefsText)storeText(L"Desktop.v1",prefsText);
+            auto prefsText=dump(j["prefs"]);if(prefsText.size()<24000&&stored(L"Desktop.v1")!=prefsText){
+                storeText(L"Desktop.v1",prefsText);
+                updateAppearance(j["prefs"]);
+            }
         }
         return;
     }
@@ -1151,6 +1301,10 @@ void Surface::dispatch(const J& j){
         }
         agent::publish();return;
     }
+    if(type=="actionClients"){
+        auto updated=agent::clients::manage(j);
+        agent::publish();send({{"actionClients",std::move(updated)}});return;
+    }
     if(type=="mailClients"){letterbox::preferences(j);return;}
     if(type=="agent"){agent::handle(j);return;}
     if(type=="mode"){modes::handle(j);return;}
@@ -1175,7 +1329,7 @@ void Surface::dispatch(const J& j){
         int i=j.at("index");if(i>=0&&i<5&&m==stored(L"ManagedDistribution"))startOperation(StartProfile+i);
     }else if(type=="check"&&available(m)){
         loginLink.emplace();
-        configCheck(runtimes.at(m).config,loginLink->state==LinkState::Owned,true);
+        configCheck(runtimes.at(m).config,flow::loginReady(*loginLink),true);
     }else if(type=="inspectUnit"&&available(m)&&isUp(m)){
         auto unit=service(j);
         if(!unit.empty()&&!infoJob.valid()&&unitCatalog[m].contains(j.at("unit").get<string>())){
@@ -1243,7 +1397,7 @@ void Surface::dispatch(const J& j){
                 flow::graphOps::paused=true;flow::graphOps::pauseStart=GetTickCount64();
             }
         }
-        recordEvent(L"Pulse",summary(candidate)+tr(L" · Manual start",L" · Запуск вручную"));sync();
+        recordEvent(L"Airkeep",summary(candidate)+tr(L" · Manual start",L" · Запуск вручную"));sync();
     }else if(type=="loginOrder")saveLoginOrder(j);
     else if(type=="rules")editRules(j);
     else if(type=="lang"){if(russian!=j.at("ru").get<bool>())command(Language);}
@@ -1252,9 +1406,15 @@ void Surface::dispatch(const J& j){
     else if(type=="pulse"){
         if(!setup.step){
             loginLink.emplace();
-            if(loginLink->state==LinkState::Owned&&(!flow::steps.empty()||std::any_of(startup.begin(),startup.end(),[](auto& e){return e.value("on",false);})||std::any_of(runtimes.begin(),runtimes.end(),[](auto& pair){return pair.second.config.login;}))){
+            // The UI can be stale after an external Startup Apps edit.
+            // Revalidate the desired direction before and after confirmation.
+            if(!flow::loginIssue(*loginLink).empty()||!j.contains("value")||
+               !j.at("value").is_boolean()||j.at("value")!=(loginLink->state==LinkState::Absent)){
+                notice(tr(L"Startup changed or is controlled by Windows. Review the current status.",
+                          L"Состояние автозапуска изменилось или задано в Windows. Проверьте его ещё раз."));
+            }else if(loginLink->state==LinkState::Owned&&(!flow::steps.empty()||std::any_of(startup.begin(),startup.end(),[](auto& e){return e.value("on",false);})||std::any_of(runtimes.begin(),runtimes.end(),[](auto& pair){return pair.second.config.login;}))){
                 notice(tr(L"Disable startup apps and distribution sign-in first.",L"Сначала отключите автозапуск приложений и дистрибутивов."));
-            }else setupAction(StageLink);
+            }else setupAction(StageLink,j.at("value").get<bool>());
         }
     }
     else if(type=="support")command(Support);
@@ -1276,9 +1436,9 @@ void Surface::dispatch(const J& j){
         if(type=="boot"&&schedulesKnown&&!searching.valid()&&bootName(m)){
             int delay=j.at("delay");
             if(((delay==-1&&hasBoot(m))||((delay==0||delay==15||delay==30||delay==60||delay==120)&&controllable(m)))&&
-               approve(m+(delay<0?tr(L"\nRemove Pulse boot task?",L"\nУдалить задачу Pulse?"):
-                 tr(L"\nStart WSL before sign-in? Requires administrator approval. Remove this task before uninstalling Pulse.",
-                    L"\nЗапускать WSL до входа? Потребуются права администратора. Удалите задачу перед удалением Pulse.")))){
+               approve(m+(delay<0?tr(L"\nRemove Airkeep boot task?",L"\nУдалить задачу Airkeep?"):
+                 tr(L"\nStart WSL before sign-in? Requires administrator approval. Remove this task before uninstalling Airkeep.",
+                    L"\nЗапускать WSL до входа? Потребуются права администратора. Удалите задачу перед удалением Airkeep.")))){
                 ok=changeBoot(window,m,delay);scanScheduler();
             }
         }
@@ -1322,7 +1482,7 @@ void Surface::shutdown(){
     focus.clear();view=1;freeze=false;idle={};
     if(window){auto hwnd=window;window=nullptr;DestroyWindow(hwnd);}
 }
-// Primary UI recovery never terminates Pulse, restarts an automation or replays
+// Primary UI recovery never terminates Airkeep, restarts an automation or replays
 // a WebMessage. An unresponsive renderer can recover by itself, so offer a
 // native inline control and dismiss it when the packaged document replies.
 void Surface::hideRetry(){
@@ -1331,6 +1491,7 @@ void Surface::hideRetry(){
 }
 void Surface::offerRetry(bool waiting){
     if(!window||auxiliary)return;
+    if(opening){KillTimer(window,openingTimer);opening=false;InvalidateRect(window,nullptr,TRUE);}
     const auto text=waiting?tr(L"Not responding · Reload interface (unsaved edits will be lost)",
         L"Нет ответа · Перезагрузить интерфейс (несохранённые правки будут потеряны)"):
         tr(L"Dashboard unavailable · Reload interface",L"Окно недоступно · Перезагрузить интерфейс");
@@ -1355,13 +1516,15 @@ void Surface::placeRetry(){
         SWP_SHOWWINDOW|SWP_NOACTIVATE);
 }
 void Surface::detach(){
-    idle.cancel();backgrounded=false;
-    hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=false;
+    idle.cancel();closing.reset();backgrounded=false;
+    if(opening&&window)KillTimer(window,openingTimer);
+    opening=false;
+    hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=loadingStudio=loadedStudio=loadingGuide=loadedGuide=false;
     // Invalidate all queued commands, approvals and import tokens first.
     inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
     if(this==&primary){
-        mail::open=false;rescue::stage={};pending=nullptr;challenge.clear();accepted.clear();++serial;
-        connections::dock::cancel();connections::local::stop();
+        housekeeping::clear();mail::open=false;rescue::stage={};pending=nullptr;challenge.clear();accepted.clear();++serial;
+        connections::dock::cancel();connections::local::stop();connections::setup::guide.reset();
         if(window)KillTimer(window,console::timer);
     }
     if(controller)controller->Close();
@@ -1376,6 +1539,43 @@ void Surface::retry(bool manual){
     targetPage=view;resumeNotice=true;
     detach();
     if(++failures>2||!connect())offerRetry(false);
+}
+// Load the board only for a visit to the editor. Resolve the factory and
+// translations together, once per document, even if visits overlap. A late
+// callback from a retired WebView must never signal a new window.
+// Views refer to the current process module, valid until process exit.
+static std::string_view embeddedText(int id){
+    auto module=GetModuleHandleW(nullptr);
+    auto r=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);
+    auto p=r?static_cast<const char*>(LockResource(LoadResource(module,r))):nullptr;
+    return p?std::string_view(p,SizeofResource(module,r)):std::string_view{};
+}
+void Surface::loadStudio(bool guide){
+    auto& loading=guide?loadingGuide:loadingStudio;
+    if(auxiliary||!web||!ready||loading)return;
+    const auto birth=incarnation;
+    auto complete=[this,birth,guide](bool ok){
+        if(birth!=incarnation||!ready)return;
+        (guide?loadingGuide:loadingStudio)=false;
+        (guide?loadedGuide:loadedStudio)=ok;
+        send({{guide?"guideModule":"studioModule",ok}});
+    };
+    if(guide?loadedGuide:loadedStudio){complete(true);return;}
+    auto code=embeddedText(guide?115:111);
+    if(code.empty()){complete(false);return;}
+    // No bridge payload, editor text, file path or other input is evaluated.
+    string body="(()=>{\n";
+    if(guide){
+        if(!airkeep::editor::append(body,code)){complete(false);return;}
+    }else body.append(code);
+    body.append(guide?"\n;globalThis.createActionGuide=createActionGuide;return true})()":"\n;Object.assign(globalThis,{createPulseStudio,studioEnglish,studioLocale});return true})()");
+    auto script=wide(body);
+    loading=true;
+    if(FAILED(web->ExecuteScript(script.c_str(),Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+        [complete](HRESULT result,LPCWSTR json)->HRESULT{
+            complete(SUCCEEDED(result)&&json&&!wcscmp(json,L"true"));
+            return S_OK;
+        }).Get())))complete(false);
 }
 // Load the two pinned, local terminal resources only on demand. No bytes from
 // the bridge, user commands or terminal output are evaluated as JavaScript.
@@ -1427,6 +1627,23 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     auto surface=reinterpret_cast<Surface*>(GetWindowLongPtrW(h,GWLP_USERDATA));
     return surface?surface->message(h,msg,wp,lp):DefWindowProcW(h,msg,wp,lp);
 }
+void Surface::finishClose(){
+    // An operation may have started while the renderer was answering. Keep
+    // the controller until the outcome and any pending approval can be seen.
+    if(!auxiliary&&(housekeeping::worker.valid()||housekeeping::picking||!pending.is_null()||
+       console::active()||connections::dock::active())){
+        if(visible())ShowWindow(window,SW_MINIMIZE);
+        return;
+    }
+    if(persistView&&!IsZoomed(window)&&!IsIconic(window)){
+        RECT r{};
+        if(GetWindowRect(window,&r)){
+            remember(L"DeskWidth",r.right-r.left);remember(L"DeskHeight",r.bottom-r.top);
+        }
+    }
+    shutdown();
+}
+#include "air_opening.hpp"
 LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_NCCALCSIZE){
         if(!wp)return 0;
@@ -1441,7 +1658,9 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_NCPAINT)return 0;
     if(msg==WM_ERASEBKGND){
         RECT rc{};GetClientRect(h,&rc);
-        FillRect(reinterpret_cast<HDC>(wp),&rc,reinterpret_cast<HBRUSH>(GetClassLongPtrW(h,GCLP_HBRBACKGROUND)));
+        auto dc=reinterpret_cast<HDC>(wp);
+        SetDCBrushColor(dc,appearance.base());
+        FillRect(dc,&rc,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         return 1;
     }
     if(msg==WM_NCHITTEST){
@@ -1454,14 +1673,22 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(x>=rc.right-12)return t?HTTOPRIGHT:HTBOTTOMRIGHT;
             return t?HTTOP:HTBOTTOM;
         }
+        if(opening&&!l&&!r&&y<rc.top+MulDiv(42,GetDpiForWindow(h),96))return HTCAPTION;
         return l?HTLEFT:r?HTRIGHT:HTCLIENT;
     }
-    if(msg==WM_PAINT&&idle.restoring&&!web){
+    if(msg==WM_PAINT&&opening){
         PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);RECT rc{};GetClientRect(h,&rc);
-        auto font=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
-        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(205,205,214));
-        DrawTextW(dc,tr(L"Resuming WSL Pulse…",L"Возобновление WSL Pulse…"),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-        SelectObject(dc,font);EndPaint(h,&ps);return 0;
+        drawOpening({dc,int(std::max(96u,GetDpiForWindow(h)))},rc.right,rc.bottom,idle.restoring||resumeNotice,
+                    awake::unlocked&&!history.empty());
+        EndPaint(h,&ps);return 0;
+    }
+    if(msg==WM_TIMER&&wp==openingTimer){
+        KillTimer(h,openingTimer);
+        if(opening){
+            if(ready)present(incarnation);
+            else offerRetry(false);
+        }
+        return 0;
     }
     if(msg==WM_SIZE||msg==WM_SHOWWINDOW){
         const bool quiet=msg==WM_SIZE?wp==SIZE_MINIMIZED||!IsWindowVisible(h):!wp||IsIconic(h);
@@ -1470,8 +1697,8 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(controller&&(quiet!=backgrounded||msg==WM_SHOWWINDOW)){
             if(quiet&&!backgrounded)++guestGeneration;
             if(quiet!=backgrounded)cadence.previous=-1;
-            if(!quiet&&ready){nextMetrics=nextLinux=nextInfo=0;cadence.engage(GetTickCount64());}
-            controller->put_IsVisible(!quiet);economize(quiet);
+            if(!quiet&&ready){nextMetrics=nextLinux=nextInfo=0;cadence.checkPower=0;cadence.engage(GetTickCount64());}
+            controller->put_IsVisible(!quiet&&!opening);economize(quiet);
             backgrounded=quiet;
         }
         if(msg==WM_SIZE)return 0;
@@ -1492,10 +1719,13 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             connections::dock::cancel();ShowWindow(h,SW_HIDE);return 0;
         }
         if(console::active()){ShowWindow(h,SW_HIDE);return 0;}
-        if(!IsZoomed(h)&&!IsIconic(h)){
-            RECT r{};GetWindowRect(h,&r);remember(L"DeskWidth",r.right-r.left);remember(L"DeskHeight",r.bottom-r.top);
-        }
-        shutdown();return 0;
+        if(!auxiliary&&ready&&web&&!retryButton){
+            if(!postFrame({{"checkClose",closing.ask(GetTickCount64())}})){
+                closing.reset();
+                if(visible())ShowWindow(h,SW_MINIMIZE);
+            }
+        }else finishClose();
+        return 0;
     }
     if(msg==WM_APP+88){if(wp==incarnation){failed=true;detach();offerRetry(false);}return 0;}
     if(msg==WM_APP+89){
@@ -1511,7 +1741,8 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
                             accepted=challenge;
                             request=std::move(original);
                             dispatch(request);
-                        }else if(original.value("cmd","")=="studio")send({{"studioResult",false}});
+                        }else if(original.value("cmd","")=="guide")connections::setup::reject(original,"declined");
+                        else if(original.value("cmd","")=="studio")send({{"studioResult",false}});
                         else sync();
                     }else {send({{"studioResult",false}});notice(tr(L"Confirmation expired",L"Время подтверждения истекло"));}
                 }else dispatch(request);
@@ -1519,7 +1750,14 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
                 // Keep the validated request in the host. A reply can only replay that request once.
                 pending=std::move(request);challenge=prompt.text;expires=GetTickCount64()+120000;
                 J review={{"prompt",utf(challenge)},{"serial",++serial}};
-                if(pending.value("cmd","")=="center"&&center::installOp(pending.value("op","")))review["installationReview"]=pending;
+                if(pending.value("cmd","")=="center"){
+                    auto op=pending.value("op","");
+                    if(center::installOp(op))review["installationReview"]=pending;
+                    else if(op=="compact"||op=="move"||op=="delete"||op=="export"){
+                        review["diskReview"]={{"op",op},{"machine",pending.value("machine","")},
+                            {"backup",pending.value("backup","")},{"path",pending.value("path","")}};
+                    }
+                }
                 send(review);
             }catch(...){notice(tr(L"Unable to apply changes. Check the selected values.",L"Проверьте выбранные значения."));sync();}
             accepted.clear();if(pending.is_null())challenge.clear();busy=false;
@@ -1530,7 +1768,7 @@ LRESULT Surface::message(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     return DefWindowProcW(h,msg,wp,lp);
 }
 HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
-    controller=c;failed=false;auto hr=c->get_CoreWebView2(&web);if(FAILED(hr))return hr;
+    controller=c;appearance.applyController(c);failed=false;auto hr=c->get_CoreWebView2(&web);if(FAILED(hr))return hr;
     ComPtr<ICoreWebView2Settings> settings;
     if(SUCCEEDED(web->get_Settings(&settings))){
         ComPtr<ICoreWebView2Settings9> frame;
@@ -1551,14 +1789,16 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
                 PostMessageW(h,auxiliary?WM_APP+88:WM_APP+90,birth,kind);
             return S_OK;
         }).Get(),&t);
+    auto navigation=std::make_shared<UINT64>(0);
     if(FAILED(web->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
-        [this,h,birth](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* a)->HRESULT{
+        [this,h,birth,navigation](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* a)->HRESULT{
             if(h!=window||birth!=incarnation){a->put_Cancel(TRUE);return S_OK;}
             LPWSTR u{};a->get_Uri(&u);
 
             // NavigateToString bootstraps the packaged document using a data URI.
             if(u&&initialUrl.empty()&&(!wcscmp(u,L"about:blank")||
-                std::wstring_view(u).starts_with(L"data:text/html;charset=utf-8;base64,")))initialUrl=u;
+                std::wstring_view(u).starts_with(L"data:text/html;charset=utf-8;base64,"))&&
+               SUCCEEDED(a->get_NavigationId(navigation.get())))initialUrl=u;
             else a->put_Cancel(TRUE);
             CoTaskMemFree(u);return S_OK;
         }).Get(),&t)))return E_FAIL;
@@ -1601,27 +1841,87 @@ HRESULT Surface::attach(HWND h,ICoreWebView2Controller* c){
     ComPtr<ICoreWebView2Controller4> drops;
     if(SUCCEEDED(controller.As(&drops)))drops->put_AllowExternalDrop(!auxiliary);
     bounds();backgrounded=IsIconic(h)!=FALSE;
-    c->put_IsVisible(!backgrounded);if(backgrounded)economize(true);
-    auto module=GetModuleHandleW(nullptr);auto res=FindResourceW(module,MAKEINTRESOURCEW(auxiliary?auxiliary:101),RT_RCDATA);
-    auto bytes=LockResource(LoadResource(module,res));if(!bytes)return E_FAIL;
-    auto html=wide(string(static_cast<const char*>(bytes),SizeofResource(module,res)));
-    auto resourceText=[&](int id){
-        auto r=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);
-        auto p=LockResource(LoadResource(module,r));
-        return p?wide(string(static_cast<const char*>(p),SizeofResource(module,r))):wstring{};
+    c->put_IsVisible(!backgrounded&&!opening);if(backgrounded)economize(true);
+    // The executable is already mapped. Slice UTF-8 resources in place,
+    // copy the short document only, and convert the code once for WebView2.
+    const auto doc=embeddedText(auxiliary?auxiliary:101);
+    auto at=doc.find("</head>");
+    if(at==std::string_view::npos)return E_FAIL;
+    auto prepareRoot=[this](string& shell){
+        const auto root=shell.find("<html>");
+        if(root!=string::npos)shell.insert(root+5,utf(appearance.attributes()));
     };
-    auto at=html.find(L"</head>");
-    if(at==wstring::npos)return E_FAIL;
     if(auxiliary){
-        html.insert(at,L"<script>\n"+resourceText(112)+L"\n</script>");
-        return web->NavigateToString(html.c_str());
+        const auto library=embeddedText(112);
+        if(library.empty())return E_FAIL;
+        string shell(doc.substr(0,at));
+        shell.append("<script>\n").append(library).append("\n</script>").append(doc.substr(at));
+        prepareRoot(shell);
+        return web->NavigateToString(wide(shell).c_str());
     }
-    html.insert(at,L"<style>"+resourceText(108)+L"</style>");
-    html.insert(at,L"<script>\n"+resourceText(111)+L"\n;"+resourceText(112)+L"\n;"+resourceText(114)+L"\n</script>");
+    // A data URI also appears in WebView2 navigation and message metadata.
+    // Send only the inert shell there. Keep bundled code out of the URI,
+    // execute once for this exact navigation, then release the source buffer.
+    constexpr std::string_view beginScript="<script>",endScript="</script>";
+    const auto first=doc.find(beginScript),last=doc.rfind(endScript);
+    if(first==std::string_view::npos||last==std::string_view::npos||last<=first+beginScript.size())return E_FAIL;
+    const auto style=doc.find("<style>"),styleEnd=doc.find("</style>");
+    if(style==std::string_view::npos||styleEnd==std::string_view::npos||styleEnd<style+7||styleEnd>=first)return E_FAIL;
+    const auto sharedStyle=embeddedText(108),feed=embeddedText(112),lookup=embeddedText(114);
+    if(sharedStyle.empty()||feed.empty()||lookup.empty())return E_FAIL;
+    auto bundle=std::make_shared<wstring>();
+    {
+        string theme(sharedStyle);
+        theme.append("\n").append(doc.substr(style+7,styleEnd-style-7));
+        string js;
+        js.reserve(doc.size()+sharedStyle.size()+feed.size()+lookup.size()+4096);
+        js+="document.querySelector('style').textContent=";
+        js+=J(std::move(theme)).dump(-1,' ',false,J::error_handler_t::replace);
+        js+=";\nglobalThis.airStudioPack=true;\n";
+        js.append(feed).append("\n;\n").append(lookup).append("\n;\n");
+        js.append(doc.substr(first+beginScript.size(),last-first-beginScript.size())).append("\n;true");
+        *bundle=wide(js);
+    }
+    string shell(doc.substr(0,style+7));
+    if(!appearance.contrast)shell+=appearance.light()?"html{background:#eaf3fb}":"html{background:#131b25}";
+    shell.append(doc.substr(styleEnd,first-styleEnd)).append(doc.substr(last+endScript.size()));
+    prepareRoot(shell);
+    auto html=wide(shell);
+    auto failure=[this,h,birth]{
+        if(window==h&&incarnation==birth)
+            PostMessageW(h,WM_APP+90,birth,COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED);
+    };
+    if(FAILED(web->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+        [this,h,birth,navigation,bundle,failure](ICoreWebView2* sender,ICoreWebView2NavigationCompletedEventArgs* event)->HRESULT{
+            if(h!=window||birth!=incarnation||sender!=web.Get()||bundle->empty())return S_OK;
+            UINT64 id{};
+            if(!event||FAILED(event->get_NavigationId(&id))){failure();return S_OK;}
+            if(initialUrl.empty()||id!=*navigation)return S_OK;
+            wstring source;
+            source.swap(*bundle);
+            BOOL success=FALSE;
+            if(FAILED(event->get_IsSuccess(&success))||!success){failure();return S_OK;}
+            // All bytes are from this executable's embedded resources.
+            // No settings, command arguments, URLs or user strings are code.
+            if(FAILED(sender->ExecuteScript(source.c_str(),Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+                [failure](HRESULT result,LPCWSTR json)->HRESULT{
+                    if(FAILED(result)||!json||wcscmp(json,L"true"))failure();
+                    return S_OK;
+                }).Get())))failure();
+            return S_OK;
+        }).Get(),&t)))return E_FAIL;
     return web->NavigateToString(html.c_str());
+}
+// A taskbar request is a one-shot destination. A fresh controller receives
+// it only after initialization. Later navigation cancels a stale request.
+void Surface::chart(int channel){
+    if(channel<0||channel>1||auxiliary||!show(ready?-1:1))return;
+    if(ready)send({{"barChart",channel}});
+    else pendingChart=channel;
 }
 bool Surface::show(int target){
     if(IsUserAnAdmin())return false;
+    pendingChart=-1;
     targetPage=target<0&&(idle.parked||idle.restoring)?0:target;
     if(window){
         if(!IsWindowVisible(window))ShowWindow(window,SW_SHOW);
@@ -1636,12 +1936,10 @@ bool Surface::show(int target){
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     int w=std::min<int>(setting(L"DeskWidth",MulDiv(1080,dpi,96)),work.right-work.left);
     int h=std::min<int>(setting(L"DeskHeight",MulDiv(850,dpi,96)),work.bottom-work.top);
-    window=CreateWindowExW(0,cls.lpszClassName,L"WSL Pulse",WS_POPUP|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,
+    window=CreateWindowExW(0,cls.lpszClassName,L"Airkeep",WS_POPUP|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,
         (work.left+work.right-w)/2,(work.top+work.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
     if(!window)return false;
-    BOOL dark=TRUE;DwmSetWindowAttribute(window,20,&dark,sizeof(dark));
-    COLORREF gray=RGB(30,30,31);
-    DwmSetWindowAttribute(window,35,&gray,sizeof(gray));
+    appearance.frame(window);
     constexpr COLORREF noBorder=0xfffffffe; // DWMWA_COLOR_NONE
     DwmSetWindowAttribute(window,34,&noBorder,sizeof(noBorder));
     SetWindowPos(window,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER);
@@ -1652,6 +1950,7 @@ bool Surface::show(int target){
 }
 bool Surface::connect(){
     const auto birth=++incarnation;
+    beginOpening();
     PWSTR folder{};
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))return false;
     wstring data=wstring(folder)+L"\\WSL Pulse\\WebView";
@@ -1692,5 +1991,5 @@ void requestControl(int id){
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){if(diagnosis::trial.priority)inspector::finishPriority(false);mail::flush();chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){housekeeping::shutdown();if(diagnosis::trial.priority)inspector::finishPriority(false);mail::flush();chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

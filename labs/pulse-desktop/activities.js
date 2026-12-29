@@ -5,7 +5,7 @@ const answeredLabel=()=>L('Answered','Есть ответ')
 const allLabel=()=>L('All','Все')
 const replyLabel=()=>L('Reply','Ответить')
 const trialClock=()=>trialActive()?'00:'+String(S.left??30).padStart(2,'0'):''
-const eventSource=e=>e.ownerLabel|| (e.src==='agent'?L('Agent','Агент')+(e.id==='ask'?' A':' B'):e.src==='wsl'?'WSL':'Pulse')
+const eventSource=e=>e.ownerLabel|| (e.src==='agent'?L('Agent','Агент')+(e.id==='ask'?' A':' B'):e.src==='wsl'?'WSL':'Airkeep')
 function feedFilter(){
  return split('category',[allLabel(),unreadLabel(),L('Agents','Агенты'),L('Later','Позже')],['all','unread','agent','later'].indexOf(S.feed))
 }
@@ -45,8 +45,23 @@ function eventBody(e,compact=false){
  else actions=btn('guest:ubuntu','Ubuntu-24.04','ubuntu')
  return '<div data-record="'+esc(id)+'" class="eventDetail v '+(compact?'compact':'')+'">'+title+'<div class="eventBody v">'+actions+'</div></div>'
 }
+function focusControls(rows=focusItems()){
+ const i=rows.findIndex(e=>e.id===S.pin)
+ return rows.length>1&&i>=0?'<span class="focusArrows">'+ib('focusStep:-1','left',L('Previous activity','Предыдущее событие'),'smallIb',15)+
+   '<span role="status">'+(i+1)+' / '+rows.length+'</span>'+ib('focusStep:1','right',L('Next activity','Следующее событие'),'smallIb',15)+'</span>':''
+}
+// Refresh just the position when the priority changes while typing.
+function refreshFocusControls(rows){
+ const slot=$('#floater .focusControls')
+ if(!slot)return
+ const i=rows.findIndex(e=>e.id===S.pin),current=slot.querySelector('[role=status]')
+ if(current&&i>=0&&rows.length>1){
+  const pos=(i+1)+' / '+rows.length
+  if(current.textContent!==pos)current.textContent=pos
+ }else slot.innerHTML=focusControls(rows)
+}
 function popupFeed(){
- return popHeading(activityTitle(),btn('page:feed',openLabel(),'right','link'))+
+ return popHeading(activityTitle(),'<span class="focusControls">'+focusControls()+'</span>'+ib('page:feed','openFeed',L('Open activity','Открыть ленту'),'smallIb',16))+
   eventBody(selectedEvent(),true)+'<hr>'+activityCounts()+eventList()+
   '<div class="h footActions">'+flag('quick:quiet','moon',switchNames().quiet,cfg().quiet)+
   cmd('readAll',L('Read all','Прочитать все'),'link')+cmd('page:timeline',L('Timeline','Хронология')+I('clock',15),'link push')+'</div>'
@@ -84,7 +99,7 @@ const stages=['alert','trial','compared','restored']
 const scopes=()=>[
  {title:L('This PC','Компьютер'),n:'79%',k:'ram',c:'violet',desc:L('Memory pressure','Нагрузка на память'),what:L('The browser is the largest Windows process.','В Windows больше всего памяти занимает браузер.'),a:12.6,b:12.2,unit:'GB',test:L('Lower browser priority temporarily','Временно снизить приоритет браузера')},
  {title:'WSL',n:'+820 MB',k:'terminal',c:'amber',desc:'Ubuntu-24.04',what:L('A build in Ubuntu is using memory. Part is file cache. Free memory has fallen to 3.4 GB.','Во время сборки в Ubuntu растёт расход памяти. Часть занимает файловый кэш. В Windows свободно 3,4 ГБ.'),a:3.2,b:2.7,unit:'GB',test:L('Pause sample build','Приостановить тестовую сборку')},
- {title:'WSL Pulse',n:'1.1%',k:'pulse',c:'sky',desc:L('CPU · balanced','CPU · баланс'),what:L('Sampling every 2 seconds. Try less frequent scans.','Опрос раз в 2 секунды. Можно увеличить интервал.'),a:1.1,b:.6,unit:'%',test:L('Try economy mode','Попробовать экономный режим')}]
+ {title:'Airkeep',n:'1.1%',k:'pulse',c:'sky',desc:L('CPU · balanced','CPU · баланс'),what:L('Sampling every 2 seconds. Try less frequent scans.','Опрос раз в 2 секунды. Можно увеличить интервал.'),a:1.1,b:.6,unit:'%',test:L('Try economy mode','Попробовать экономный режим')}]
 function diagnosis(){
  const index=S.scope??1,d=scopes()[index],phase=stages.indexOf(S.stage)
  const full=phase>=2,trial=trialActive(),failed=S.stage==='failed'

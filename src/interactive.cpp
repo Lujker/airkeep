@@ -1,4 +1,9 @@
 #include "interactive.hpp"
+#include "condition_wait.hpp"
+#include "web_actions.hpp"
+#include "repair_match.hpp"
+#include "web_guide.hpp"
+#include <cmath>
 #include "transport.hpp"
 #include <shlobj.h>
 #include <shellapi.h>
@@ -11,6 +16,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace pulse::interactive {
 namespace {
@@ -46,6 +52,7 @@ struct WebSession {
     HWND window{},header{},site{},resume{},stop{};
     HFONT font{};UINT dpi{};
     std::shared_ptr<BrowserHost> host;
+    std::unique_ptr<BrowserPane> pane;
     bool docked=false;
     RECT attached{},rendered{};
     bool hasBounds=false,withBrowser=false;
@@ -63,20 +70,42 @@ struct WebSession {
             docked=true;hasBounds=false;
         }
         if(IsIconic(owner))return true;
-        if(!EqualRect(&attached,&rc)||dpi!=GetDpiForWindow(owner)){
+        if(pane){
+            RECT guide{};
+            {std::lock_guard lock(pane->data->guard);guide=pane->data->slot;}
+            if(!IntersectRect(&rc,&guide,&rc)||rc.right-rc.left<120||rc.bottom-rc.top<86){
+                if(IsWindowVisible(window))ShowWindow(window,SW_HIDE);
+                hasBounds=false;return true;
+            }
+        }
+        if(!hasBounds||!EqualRect(&attached,&rc)||dpi!=GetDpiForWindow(owner)){
             attached=rc;
-            int edge=IsZoomed(owner)?0:4;
+            int edge=(pane||IsZoomed(owner))?0:4;
             int top=edge+MulDiv(48,int(GetDpiForWindow(owner)),96);
-            if(!SetWindowPos(window,HWND_TOP,edge,top,std::max(1L,rc.right-2*edge),std::max(1L,rc.bottom-top-edge),
+            if(pane)top=rc.top;
+            if(!SetWindowPos(window,HWND_TOP,rc.left+edge,top,std::max(1L,rc.right-rc.left-2*edge),std::max(1L,rc.bottom-top-edge),
                    SWP_NOACTIVATE|SWP_FRAMECHANGED))return false;
             size();
             if(!hasBounds)return false;
             if(controller)controller->NotifyParentWindowPositionChanged();
+            if(pane)ShowWindow(window,SW_SHOWNOACTIVATE);
         }
         return true;
     }
     bool closed=false,continued=false,loading=true,blocked=false,failed=false,ru=false,ready=false;
-    std::wstring origin;
+    std::wstring origin,visiting;
+    bool auditing=false;
+    unsigned documentGeneration{};
+    bool startedVisit=false;
+    bool learning()const{return pane&&pane->data->journey.load();}
+    bool restricted()const{return learning()||!visiting.empty();}
+    bool nextAddress(LPCWSTR uri){
+        if(!allows(uri))return false;
+        if(!restricted())return true;
+        if(startedVisit||visiting.empty()||visiting!=uri)return false;
+        startedVisit=true;
+        return true;
+    }
     ComPtr<ICoreWebView2Controller> controller;
     // InPrivate protects site data, but Chromium still allocates a profile
     // directory. Retire only the exact temporary profile this step created.
@@ -114,6 +143,12 @@ struct WebSession {
                 font=next;dpi=currentDpi;
             }
         }
+        if(pane){
+            rendered=rc;withBrowser=bool(controller);
+            if(!pane->layout(site,header,resume,stop,rc,int(currentDpi)))return;
+            if(controller&&FAILED(controller->put_Bounds(rc)))return;
+            hasBounds=true;return;
+        }
         int w=rc.right;
         bool stack=w<scale(690);
         int left=scale(12),gap=scale(8),actionWidth=std::min(scale(128),std::max(1,(w-left*2-gap)/2));
@@ -150,6 +185,24 @@ struct WebSession {
         auto self=reinterpret_cast<WebSession*>(GetWindowLongPtrW(h,GWLP_USERDATA));
         if(self){
             if(msg==WM_SIZE)self->size();
+            BrowserPane* pane=self->pane.get();
+            if(pane){
+                if(msg==WM_COMMAND&&LOWORD(wp)==2){pane->data->finish=true;return 0;}
+                if(msg==WM_COMMAND&&LOWORD(wp)==1&&pane->write){pane->switching=true;return 0;}
+                if(msg==WM_ERASEBKGND){
+                    RECT area{};GetClientRect(h,&area);FillRect(reinterpret_cast<HDC>(wp),&area,pane->bg(pane->light()));return 1;
+                }
+                if(msg==WM_CTLCOLORSTATIC){
+                    if(reinterpret_cast<HWND>(lp)==pane->outline)return reinterpret_cast<LRESULT>(pane->line());
+                    auto dc=reinterpret_cast<HDC>(wp);
+                    COLORREF ink=pane->light()?RGB(23,52,80):RGB(218,236,255);
+                    if(reinterpret_cast<HWND>(lp)==self->site)ink=pane->light()?RGB(0,86,158):RGB(121,208,255);
+                    else if(!pane->picking)ink=pane->light()?RGB(149,66,2):RGB(255,200,125);
+                    SetTextColor(dc,ink);SetBkMode(dc,TRANSPARENT);
+                    return reinterpret_cast<LRESULT>(pane->bg(pane->light()));
+                }
+                if(msg==WM_DPICHANGED){self->hasBounds=false;self->size();return 0;}
+            }
             if(msg==WM_CLOSE||(msg==WM_COMMAND&&LOWORD(wp)==2)){self->closed=true;ShowWindow(h,SW_HIDE);return 0;}
             if(msg==WM_COMMAND&&LOWORD(wp)==1){self->continued=true;return 0;}
             if(msg==WM_DPICHANGED){
@@ -165,12 +218,16 @@ struct WebSession {
             if(msg==WM_DRAWITEM){
                 auto item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
                 if(item->CtlType!=ODT_BUTTON)return FALSE;
-                bool accent=item->CtlID==1,down=(item->itemState&ODS_SELECTED)!=0;
+                bool accent=item->CtlID==(pane?2u:1u),down=(item->itemState&ODS_SELECTED)!=0;
                 auto dc=item->hDC;
                 auto saved=SaveDC(dc);
-                auto brush=CreateSolidBrush(accent?(down?RGB(84,166,203):RGB(105,201,246)):(down?RGB(45,45,46):RGB(60,60,62)));
+                const bool daylight=pane&&pane->light();
+                COLORREF face=accent?(down?RGB(84,166,203):RGB(105,201,246)):(down?RGB(45,45,46):RGB(60,60,62));
+                if(pane)face=daylight?(accent?RGB(0,94,174):RGB(209,231,249)):(accent?RGB(117,205,255):RGB(49,77,105));
+                if(pane&&down)face=RGB(69,142,201);
+                auto brush=CreateSolidBrush(face);
                 SelectObject(dc,brush);SelectObject(dc,GetStockObject(NULL_PEN));SelectObject(dc,self->font);
-                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,accent?RGB(10,25,32):RGB(242,243,244));
+                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,(accent!=daylight)?RGB(10,25,32):RGB(242,247,252));
                 auto r=item->rcItem;int radius=MulDiv(10,int(GetDpiForWindow(h)),96);
                 RoundRect(dc,0,0,r.right,r.bottom,radius,radius);
                 wchar_t text[64]{};GetWindowTextW(item->hwndItem,text,64);
@@ -190,7 +247,7 @@ struct WebSession {
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=background();
         if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
         RECT rc{};SystemParametersInfoW(SPI_GETWORKAREA,0,&rc,0);
-        window=CreateWindowExW(0,name,(L"WSL Pulse · "+origin).c_str(),WS_POPUP|WS_CLIPCHILDREN,
+        window=CreateWindowExW(0,name,(L"Airkeep · "+origin).c_str(),WS_POPUP|WS_CLIPCHILDREN,
            rc.left+12,rc.top+12,std::min(1040L,rc.right-rc.left-24),std::min(800L,rc.bottom-rc.top-24),nullptr,nullptr,h,nullptr);
         if(!window)return false;
         SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
@@ -203,8 +260,9 @@ struct WebSession {
         header=child(L"STATIC",L"",0);
         resume=child(L"BUTTON",ru?L"Продолжить":L"Continue",1);
         stop=child(L"BUTTON",ru?L"Отмена":L"Cancel",2);
+        if(pane&&!pane->create(window))return false;
         size();
-        return header&&site&&resume&&stop;
+        return header&&site&&resume&&stop&&(!pane||hasBounds);
     }
     ~WebSession(){
         events.Reset();
@@ -307,9 +365,22 @@ bool guard(const Web& s,ICoreWebView2Environment* env,bool write){
     if(FAILED(web->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
         [weak](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* a)->HRESULT{
             auto session=weak.lock();WStr uri;
-            if(!session||FAILED(a->get_Uri(&uri.p))||!session->allows(uri.p)){
+            if(session)++session->documentGeneration;
+            if(session&&session->pane)++session->pane->data->epoch;
+            if(!session||FAILED(a->get_Uri(&uri.p))||!session->nextAddress(uri.p)){
                 a->put_Cancel(TRUE);if(session)session->blocked=true;
-            }else session->loading=true;
+            }else{
+                session->loading=true;
+                if(session->pane)session->pane->reset();
+            }
+            return S_OK;
+        }).Get(),&event)))return false;
+    if(FAILED(web->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>(
+        [weak](ICoreWebView2*,ICoreWebView2SourceChangedEventArgs*)->HRESULT{
+            if(auto session=weak.lock()){
+                ++session->documentGeneration;
+                if(session->pane)++session->pane->data->epoch;
+            }
             return S_OK;
         }).Get(),&event)))return false;
     if(FAILED(web->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
@@ -336,7 +407,7 @@ bool guard(const Web& s,ICoreWebView2Environment* env,bool write){
             ComPtr<ICoreWebView2WebResourceRequest> req;
             if(session&&SUCCEEDED(a->get_Request(&req))&&SUCCEEDED(req->get_Uri(&uri.p))&&session->allows(uri.p)&&
               SUCCEEDED(req->get_Method(&method.p))&&method.p&&
-              (write||!wcscmp(method.p,L"GET")||!wcscmp(method.p,L"HEAD")))return S_OK;
+              ((write&&!session->restricted())||!wcscmp(method.p,L"GET")||!wcscmp(method.p,L"HEAD")))return S_OK;
             ComPtr<ICoreWebView2WebResourceResponse> response;
             if(FAILED(environment->CreateWebResourceResponse(nullptr,403,L"Forbidden",L"",&response))){
                 if(session)session->blocked=true;return E_FAIL;
@@ -371,9 +442,11 @@ bool requests(const Web& s,const Alive& alive,bool write){
                 auto url=item.at("url").get<string>();
                 auto raw=url.substr(0,url.find('#'));
                 bool allow=!raw.empty()&&raw.size()<=4096&&window->allows(wstring(raw.begin(),raw.end()).c_str())&&
-                    (write||method=="GET"||method=="HEAD");
+                    ((write&&!window->restricted())||method=="GET"||method=="HEAD");
                 auto status=request.value("responseStatusCode",0);
                 bool redirect=status==301||status==302||status==303||status==307||status==308;
+                if(window->restricted()&&request.value("resourceType","")=="Document"&&
+                   (redirect||window->visiting.empty()||window->visiting!=wstring(raw.begin(),raw.end())))allow=false;
                 if(allow&&redirect){
                     int locations=0;
                     for(auto& h:request.at("responseHeaders")){
@@ -454,93 +527,37 @@ bool start(const Web& s,const Request& req,const Alive& alive){
     if(!requests(s,alive,req.write))return false;
     return SUCCEEDED(s->view->Navigate(req.target.c_str()))&&s->wait(alive,[&]{return !s->loading;});
 }
-std::optional<J> script(const Web& s,const Action& action,const Alive& alive){
+std::optional<J> evaluatePage(const Web& s,const J& data,const Alive& alive,size_t limit=96){
     WStr source;
-    if(FAILED(s->view->get_Source(&source.p))||!s->allows(source.p)){s->blocked=true;return {};}
+    if(s->loading||FAILED(s->view->get_Source(&source.p))||!s->allows(source.p)){s->blocked=true;return {};}
     // No script text is accepted from a workflow, a target, a web page or MCP.
-    // The browser returns a status and, optionally, a single bounded integer.
-    auto data=J::array({action.op,action.selector,action.input}).dump(-1,' ',true);
-    string program=R"js((([op,q,text])=>{
-        try{
-            const safe=e=>{
-              if(e.closest('[hidden],[inert],[aria-hidden=true]')||!e.getClientRects().length)return false
-              const bounds=e.getBoundingClientRect()
-              if(!bounds.width||!bounds.height||getComputedStyle(e).visibility!=='visible')return false
-              for(let p=e;p;p=p.parentElement)if(getComputedStyle(p).opacity==='0')return false
-              return true
-            }
-            const number=el=>{
-              if(el.matches('input,textarea,select')||el.closest('[contenteditable],iframe,object,embed')||
-                 el.querySelector('input,textarea,select,[contenteditable],iframe,object,embed,table'))return null
-              const v=el.innerText.trim()
-              return /^-?\d{1,10}$/.test(v)&&Math.abs(Number(v))<=1000000000?Number(v):null
-            }
-            if(op==='snapshot')return document.querySelector('input,textarea,iframe,[contenteditable],object,embed')?[-1]:[1]
-            const found=document.querySelectorAll(q)
-            if(found.length>5000)return [-1]
-            const matches=[...found].filter(safe)
-            if(!matches.length)return [0]
-            if(['sum','minimum','maximum'].includes(op)){
-               // Keep the cells in the renderer. Only the aggregate leaves it.
-               const first=matches[0], table=first.closest('table')
-               if(!table)return [-1]
-               let result
-               for(const cell of matches){
-                  if(!cell.matches('tbody > tr > td')||cell.closest('table')!==table||
-                     cell.cellIndex!==first.cellIndex||cell.colSpan!==1||cell.rowSpan!==1)return [-2]
-                  const v=number(cell)
-                  if(v===null)return [-1]
-                  result=result===undefined?v:op==='sum'?result+v:op==='minimum'?Math.min(v,result):Math.max(v,result)
-               }
-               return Math.abs(result)<=1000000000?[1,result]:[-1]
-            }
-            if(matches.length!==1)return [-2]
-            const el=matches[0]
-            if(el.matches('input[type=password],[autocomplete*="password"],[autocomplete="one-time-code"]')||
-               el.closest('[contenteditable],iframe,object,embed'))return [-1]
-            if(op==='wait')return [1]
-            if(op==='file'){
-               if(!el.matches('input[type=file]'))return [-1]
-               el.scrollIntoView({block:'center'});el.focus()
-               return [1,el.files.length?1:0]
-            }
-            if(el.matches('input[type=file]'))return [-1]
-            if(op==='rows'){
-               if(!el.matches('table'))return [-1]
-               const rows=el.querySelectorAll(':scope > tbody > tr')
-               return rows.length<=5000?[1,[...rows].filter(safe).length]:[-1]
-            }
-            if(op==='read'){
-               const v=number(el)
-               return v===null?[-1]:[1,v]
-            }
-            if(el.matches(':disabled,[aria-disabled=true]'))return [0]
-            if(op==='fill'){
-               if(!(el instanceof HTMLInputElement)||!['text','number','search'].includes(el.type)||el.readOnly||
-                  /pass|secret|token|key|otp|cc-|one-time|credit|pin|cvc|password|парол/i.test([el.name,el.id,el.autocomplete,el.placeholder].join(' ')))return [-1]
-               const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
-               set.call(el,text)
-               el.dispatchEvent(new Event('input',{bubbles:true}))
-               el.dispatchEvent(new Event('change',{bubbles:true}))
-               return [el.value===text?1:-1]
-            }
-            if(op==='click'&&el.matches('button,a[href],input[type=button],input[type=submit],[role=button]')){
-               if(el.matches('a[href]')&&new URL(el.href,location.href).origin!==location.origin)return [-1]
-               el.click();return [1]
-            }
-            return [-1]
-        }catch(e){return [-1]}
-    })()js"+data+")";
+    // Always use ASCII JSON escapes for the argument literal, including U+2028.
+    const string args=data.dump(-1,' ',true);
+    wstring code=siteProgram;
+    code.append(args.begin(),args.end()).append(L")");
     auto pending=std::make_shared<std::optional<J>>();
     auto result=Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
-        [pending](HRESULT code,LPCWSTR json)->HRESULT{
-            if(FAILED(code)||!json||wcsnlen_s(json,97)>96)*pending=J(nullptr);
-            else *pending=J::parse(wstring(json),nullptr,false);
+        [pending,limit](HRESULT hr,LPCWSTR json)->HRESULT{
+            try{
+                if(FAILED(hr)||!json||wcsnlen_s(json,limit+1)>limit)*pending=J(nullptr);
+                else *pending=J::parse(wstring(json),[](int depth,J::parse_event_t,const J&){
+                    if(depth>4)throw std::invalid_argument("page");
+                    return true;
+                },false);
+            }catch(...){*pending=J(nullptr);}
             return S_OK;
         });
-    wstring code(program.begin(),program.end());
-    if(FAILED(s->view->ExecuteScript(code.c_str(),result.Get()))||!s->wait(alive,[&]{return pending->has_value();}))return {};
+    if(!alive()||FAILED(s->view->ExecuteScript(code.c_str(),result.Get()))||!s->wait(alive,[&]{return pending->has_value();}))return {};
     return *pending;
+}
+std::optional<J> script(const Web& s,const Action& action,const Alive& alive,bool probe=false){
+    if(action.op=="navigate"){
+        if(!sectionPath(action.route)||action.match.empty())return J::array({-1});
+        return evaluatePage(s,J::array({action.op,action.selector,"","probe",J::array({action.route,action.match})}),alive);
+    }
+    // No field value needs to be sent back to the page to probe a text box.
+    return evaluatePage(s,J::array({action.op,action.selector,probe&&(action.op!="select"||s->auditing)?string{}:action.input,
+                                  probe?"probe":"run",J::array({action.match,s->auditing?"target":"",!probe&&!action.condition.empty()})}),alive);
 }
 bool snapshot(const Web& s,const Alive& alive){
     ComPtr<IStream> stream;
@@ -563,7 +580,7 @@ bool snapshot(const Web& s,const Alive& alive){
         FAILED(GetHGlobalFromStream(stream.Get(),&memory))||FAILED(SHGetKnownFolderPath(FOLDERID_Pictures,0,nullptr,&pictures.p)))return false;
     SYSTEMTIME now{};GetLocalTime(&now);
     wchar_t file[64]{};
-    swprintf_s(file,L"\\WSL Pulse %04u-%02u-%02u %02u%02u%02u-%03u.png",now.wYear,now.wMonth,now.wDay,
+    swprintf_s(file,L"\\Airkeep %04u-%02u-%02u %02u%02u%02u-%03u.png",now.wYear,now.wMonth,now.wDay,
                now.wHour,now.wMinute,now.wSecond,now.wMilliseconds);
     auto path=wstring(pictures.p)+file;
     auto data=GlobalLock(memory);
@@ -578,6 +595,352 @@ bool snapshot(const Web& s,const Alive& alive){
 #endif
 }
 } // namespace
+namespace {
+// Block input inside the private engine too. This covers keyboard focus and
+// races in child-window hit testing. Never change the system's input state.
+bool selectionMode(const Web& s,bool pick,const Alive& alive){
+    auto ready=std::make_shared<std::optional<bool>>();
+    auto cb=Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+       [ready](HRESULT code,LPCWSTR){
+            *ready=SUCCEEDED(code);return S_OK;
+       });
+    auto args=pick?LR"({"ignore":true})":LR"({"ignore":false})";
+    auto limit=GetTickCount64()+4000;
+    if(FAILED(s->view->CallDevToolsProtocolMethod(L"Input.setIgnoreInputEvents",args,cb.Get()))||
+        !s->wait([&]{return alive()&&GetTickCount64()<limit;},[&]{return ready->has_value();})||!**ready)return false;
+    s->pane->mode(pick);
+    s->pane->switching=false;
+    return true;
+}
+std::string checkedWebAction(const Web& s,const Action& which,const Alive& alive){
+    auto r=script(s,which,alive,true);
+    if(!r||!r->is_array()||r->size()!=1||!r->at(0).is_number_integer())return "blocked";
+    const auto& code=r->at(0);
+    if(code==1)return "ready";
+    if(code==2)return "manual";
+    if(code==-2)return "ambiguous";
+    if(code==-3)return "covered";
+    if(code==-1)return "protected";
+    return code==0?"missing":"blocked";
+}
+bool guideBounds(const J& box,RECT client,RECT& bounds){
+    if(!box.is_array()||box.size()!=4||client.right<=0||client.bottom<=0)return false;
+    auto coord=[&](size_t k,LONG size){
+        const auto v=box.at(k).get<double>();
+        if(!std::isfinite(v))throw std::invalid_argument("bounds");
+        return LONG(std::round(std::clamp(v,0.,1.)*size));
+    };
+    bounds={coord(0,client.right),coord(1,client.bottom),coord(2,client.right),coord(3,client.bottom)};
+    return !IsRectEmpty(&bounds);
+}
+// Editor-only requests. The page never drives a menu, an operation, a
+// permission, or a button ID. Plain option labels stay in the current editor.
+Update guideHelp(const Web& s,const Checklist& task,const Alive& alive){
+    auto& pane=*s->pane;
+    const bool options=task.query==GuideQuery::Options;
+    Update out{options?"options":"located",{},task.revision};
+    out.status="blocked";
+    const auto generation=pane.generation;
+    if(task.actions.size()!=1||!pane.picking||!s->hasBounds||pane.switching||s->loading||
+       (options&&!pane.write)||!alive())return out;
+    RECT rc{};
+    if(!GetClientRect(pane.shield,&rc))return out;
+    auto r=evaluatePage(s,J::array({"",task.actions.front().selector,"",options?"options":"locate"}),alive,options?12288:512);
+    if(!r||!r->is_array()||r->empty()||generation!=pane.generation||pane.switching||s->loading||!alive())return out;
+    if(*r==J::array({-2})){out.status="ambiguous";return out;}
+    if(*r==J::array({-3})){out.status="covered";return out;}
+    if(*r==J::array({-1})){out.status="protected";return out;}
+    if(*r==J::array({0})){out.status="missing";return out;}
+    try{
+        if(r->size()!=2||r->at(0)!=1||!r->at(1).is_array())return out;
+        const auto& data=r->at(1);
+        if(options){
+            if(data.size()>24)return out;
+            std::vector<string> labels;
+            for(const auto& item:data){
+                if(!item.is_string())return out;
+                auto label=item.get<string>();
+                if(label.empty()||label.size()>256||std::find(labels.begin(),labels.end(),label)!=labels.end()||
+                    std::any_of(label.begin(),label.end(),[](unsigned char c){return c<32||c==127||c=='<'||c=='>';})||
+                    label.find("\xe2\x80\xae")!=string::npos)return out;
+                labels.push_back(std::move(label));
+            }
+            out.options=std::move(labels);
+        }else{
+            RECT bounds{};
+            if(!guideBounds(data,rc,bounds))return out;
+            pane.highlight(bounds);
+        }
+        out.status="ready";
+    }catch(...){out.status="blocked";out.options.clear();}
+    return out;
+}
+Update surveyPage(const Web& s,const Checklist& task,const Alive& alive){
+    auto* pane=s->pane.get();
+    Update out{"survey",{},task.revision};
+    out.status="blocked";out.pageEpoch=pane?pane->data->epoch.load():0;
+    if((!pane&&!s->auditing)||(pane&&(!pane->picking||pane->switching))||s->loading)return out;
+    const bool first=task.query==GuideQuery::Survey;
+    auto r=evaluatePage(s,J::array({"","","",first?"inventory":"journey"}),alive,32768);
+    if(!r||!r->is_array()||r->size()!=(first?4u:3u)||r->at(0)!=1||!r->at(1).is_array()||r->at(1).size()>40||
+       !r->at(2).is_boolean()||!alive()||s->loading||(pane&&(pane->switching||pane->data->epoch!=out.pageEpoch)))return out;
+    try{
+        size_t inView=r->at(1).size(),position=0;
+        if(first){
+            if(!r->at(3).is_number_unsigned()||r->at(3)>inView)return out;
+            inView=r->at(3).get<size_t>();
+            WStr source;
+            if(FAILED(s->view->get_Source(&source.p))||!source.p)return out;
+            std::wstring path(source.p);
+            if(!path.starts_with(s->origin))return out;
+            path.erase(0,s->origin.size());
+            path=path.substr(0,path.find_first_of(L"?#"));
+            if(path.size()<=180&&path.find_first_not_of(L"/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==wstring::npos)
+                for(auto ch:path)out.startRoute.push_back(static_cast<char>(ch));
+        }
+        std::set<string> seen;
+        for(auto& row:r->at(1)){
+            const bool beyond=position++>=inView;
+            if(!row.is_array()||(row.size()!=4&&row.size()!=5))continue;
+            WebTarget target{row.at(0),row.at(1),row.at(2),row.at(3)};
+            target.beyond=beyond;
+            static constexpr std::array kinds={"check","select","input","button","table","number","link"};
+            if(target.kind=="link"){
+                if(row.size()!=5||!row.at(4).is_string()||!sectionPath(row.at(4))||target.hint.empty())continue;
+                target.route=row.at(4);
+            }
+            const auto plain=[](const string& x,size_t max){return x.size()<=max&&
+                std::none_of(x.begin(),x.end(),[](unsigned char c){return c<32||c==127;});};
+            if(target.selector.empty()||!plain(target.selector,320)||!plain(target.hint,96)||
+                std::find(kinds.begin(),kinds.end(),target.kind)==kinds.end()||
+                (target.stability!="stable"&&target.stability!="tag"&&target.stability!="path")||
+                !seen.insert(target.selector).second)continue;
+            out.survey.push_back(std::move(target));
+        }
+        out.status=out.survey.empty()?"empty":r->at(2)==true?"limited":"ok";
+    }catch(...){out.survey.clear();out.status="blocked";}
+    return out;
+}
+// Resolve the same accessible name and route again in the current document.
+// Only the local, validated path is joined to the original origin. No arbitrary
+// address or script crosses the agent protocol.
+Result followSection(const Web& s,const Action& which,const Alive& alive,const Alive& consent={}){
+    const auto epoch=s->pane?s->pane->data->epoch.load():0;
+    auto check=checkedWebAction(s,which,alive);
+    if(check!="ready")return {false,check};
+    if(which.op!="navigate"||!sectionPath(which.route)||s->loading||
+        (s->pane&&(!consent||!s->learning()||epoch!=s->pane->data->epoch)))return {};
+    s->visiting=s->origin+wstring(which.route.begin(),which.route.end());
+    s->startedVisit=false;
+    if(!alive()||(consent&&!consent()))return {false,"cancelled"};
+    s->loading=true;
+    if(FAILED(s->view->Navigate(s->visiting.c_str()))||
+       !s->wait(alive,[&]{return s->startedVisit&&!s->loading;}))return s->error();
+    WStr actual;
+    if(FAILED(s->view->get_Source(&actual.p))||!actual.p||s->visiting!=actual.p)return {false,"navigation"};
+    s->visiting.clear();
+    return {true,"ok"};
+}
+Update visitSection(const Web& s,const Checklist& task,const Alive& running){
+    Update out{"visited",{},task.revision};
+    out.status="blocked";
+    auto& pane=*s->pane;
+    if(task.actions.size()!=1||!pane.picking||pane.switching||task.pageEpoch!=pane.data->epoch)return out;
+    auto until=GetTickCount64()+10500;
+    auto alive=[&]{return running()&&s->learning()&&!pane.switching&&GetTickCount64()<until;};
+    if(!alive())return out;
+    if(!followSection(s,task.actions.front(),alive,task.consent).ok){
+        // A cancelled or timed-out navigation must never outlive its grant.
+        if(!s->visiting.empty()){s->view->Stop();s->failed=true;}
+        return out;
+    }
+    const auto epoch=pane.data->epoch.load();
+    auto settle=GetTickCount64()+1500;
+    do{
+        if(!s->rest(alive,135)||epoch!=pane.data->epoch)return out;
+        auto found=surveyPage(s,task,alive);
+        if(found.status!="empty"){
+            if(found.pageEpoch!=epoch||!alive()||!task.consent())return out;
+            found.code="visited";return found;
+        }
+    }while(GetTickCount64()<settle);
+    out.status="empty";return out;
+}
+void guidePoint(const Web& s,const Alive& alive){
+    auto& pane=*s->pane;
+    const bool pick=pane.pressed;
+    const POINT point=pick?pane.selection:pane.pointer;
+    const auto generation=pane.generation;
+    int amount=pick?0:pane.wheel;
+    pane.pressed=false;pane.wheel=0;pane.hover=amount!=0;
+    RECT rc{};
+    if(!GetClientRect(pane.shield,&rc)||!PtInRect(&rc,point))return;
+    if(amount)ShowWindow(pane.outline,SW_HIDE);
+    const auto data=J::array({"","","",amount?"wheel":"point",J::array({double(point.x)/rc.right,double(point.y)/rc.bottom,amount})});
+    auto r=evaluatePage(s,data,alive,4096);
+    if(!alive()||generation!=pane.generation||!pane.picking||amount||s->loading)return;
+    const auto denied=[&](const char* why){
+        ShowWindow(pane.outline,SW_HIDE);
+        if(pick){
+            pane.data->publish({why});
+            pane.hint(L"Choose a different element",L"Выберите другой элемент");
+        }
+    };
+    if(!r||!r->is_array()||r->empty()||r->at(0)!=1)
+        return denied(r&&*r==J::array({-2})?"ambiguous":"protected");
+    // All return data (including dimensions) is untrusted. No page-provided
+    // names or arbitrary keys are propagated to the bridge or to the agent.
+    try{
+        const auto text=[&](size_t k,size_t max){
+            auto v=r->at(k).get<string>();
+            if(v.size()>max||std::any_of(v.begin(),v.end(),[](unsigned char c){return c<32||c==127;}))
+                throw std::invalid_argument("target");
+            return v;
+        };
+        if(r->size()!=9)return denied("blocked");
+        WebTarget target{text(1,12),text(2,320),text(3,8),text(4,120),text(5,320),text(6,320)};
+        target.caption=text(8,120);
+        static constexpr std::array kinds={"check","select","input","button","table","cell","number","element","file"};
+        if(target.selector.empty()||std::find(kinds.begin(),kinds.end(),target.kind)==kinds.end()||
+           (target.stability!="stable"&&target.stability!="tag"&&target.stability!="path"))return denied("blocked");
+        RECT bounds{};
+        if(!guideBounds(r->at(7),rc,bounds))return denied("blocked");
+        if(pick||pane.hot)pane.highlight(bounds);
+        if(pick){
+            pane.hint(L"Selected · edit the step in Airkeep",L"Выбрано · настройте шаг");
+            pane.data->publish({"picked",std::move(target)});
+        }
+    }catch(...){denied("blocked");}
+}
+}
+// Fresh, read-only WebView. Never replay a command, a sign-in or a file
+// selection just to diagnose a broken target. Saved link steps may be followed
+// after local confirmation, with the same boundary checks as execution.
+Audit auditSite(const Request& req,const Alive& alive){
+    Apartment apt;
+    if(FAILED(apt.code)||IsUserAnAdmin()||!alive()||req.actions.empty()||req.actions.size()>20)return {};
+    http::Endpoint dest;
+    if(!http::parse(req.target,dest))return {};
+#ifdef PULSE_WEB_FIXTURE
+    if(dest.host!=L"127.0.0.1")return {};
+#endif
+    Request readonly{req.target,{},false,req.ru};
+    auto s=std::make_shared<WebSession>();
+    s->origin=dest.origin();s->ru=req.ru;s->auditing=true;
+    if(!s->create())return {"window"};
+    if(!start(s,readonly,alive))return {s->error().code};
+    Audit report{"ok"};
+    bool incomplete=false,command=false;
+    std::optional<Update> candidates;
+    wstring expected=req.target;
+    if(expected==s->origin)expected+=L"/";
+    auto current=[&]{
+        WStr source;
+        return alive()&&!s->loading&&!s->blocked&&!s->failed&&
+            SUCCEEDED(s->view->get_Source(&source.p))&&source.p&&expected==source.p;
+    };
+    if(!s->rest(alive,210)||!current())return {"navigation"};
+    for(auto& step:req.actions){
+        if(!current())return {"navigation"};
+        if(incomplete){report.steps.push_back({"unverified"});continue;}
+        if(step.op=="navigate"){
+            if(command){report.steps.push_back({"unverified"});incomplete=true;continue;}
+            auto result=followSection(s,step,alive);
+            if(!result.ok)return {result.code};
+            expected=s->origin+wstring(step.route.begin(),step.route.end());
+            if(!s->rest(alive,210)||!current())return {"navigation"};
+            candidates.reset();report.steps.push_back({"ready"});continue;
+        }
+        auto status=checkedWebAction(s,step,alive);
+        Finding issue{status};
+        if(status=="missing"&&!command&&repairable(step.op)&&!recoveryKey(step).empty()){
+            // A disabled, covered or hidden original must never be treated as absent.
+            auto absent=evaluatePage(s,J::array({"",step.selector,"","absent"}),alive);
+            if(!absent||*absent!=J::array({1}))issue={"protected"};
+            else{
+                if(!candidates)candidates=surveyPage(s,{1,{},GuideQuery::Repair},alive);
+                if(candidates->status=="ok"){
+                    Replacement pick(step);
+                    for(auto& c:candidates->survey){
+                        if(!fits(step,c.kind)||c.selector==step.selector)continue;
+                        pick.consider(c.selector,c.hint);
+                    }
+                    issue=pick.match;
+                    if(issue.status=="suggest"){
+                        auto next=step;next.selector=issue.selector;next.match=issue.caption;next.repaired=true;
+                        if(checkedWebAction(s,next,alive)!="ready")issue={"protected"};
+                    }
+                }else if(candidates->status=="limited")issue={"limited"};
+            }
+        }
+        report.steps.push_back(issue);
+        if(step.op=="assist"||step.op=="file")incomplete=true;
+        if(step.op=="click"||step.op=="fill"||step.op=="select"||step.op=="check"||step.op=="uncheck")command=true;
+    }
+    if(!current())return {"navigation"};
+    return report;
+}
+Result guideBrowser(const Request& req,const std::shared_ptr<WebGuide>& state,const Alive& running){
+    if(!state||!req.host||IsUserAnAdmin())return {};
+    Apartment apt;
+    if(FAILED(apt.code))return {};
+    http::Endpoint dest;
+    if(!http::parse(req.target,dest))return {};
+#ifdef PULSE_WEB_FIXTURE
+    if(dest.host!=L"127.0.0.1")return {};
+#endif
+    const auto expiry=GetTickCount64()+600000;
+    auto alive=[&]{
+        return !req.host->cancelled&&!state->finish&&GetTickCount64()<expiry&&running();
+    };
+    if(!alive())return {false,"cancelled"};
+    auto s=std::make_shared<WebSession>();
+    s->origin=dest.origin();s->ru=req.ru;s->host=req.host;
+    s->pane=std::make_unique<BrowserPane>();
+    auto& pane=*s->pane;
+    pane.data=state;pane.write=req.write;pane.ru=req.ru;
+    if(!s->create())return {false,"window"};
+    s->host->requested=true;
+    if(!s->wait(alive,[&]{return s->host->parent.load()!=nullptr;}))return {false,"cancelled"};
+    if(!start(s,req,alive))return alive()?s->error():Result{false,"cancelled"};
+    if(!selectionMode(s,true,alive))return {false,"blocked"};
+    if(!s->arrange())return {false,"window"};
+    state->publish({"picking"});
+    ULONGLONG next=0;
+    while(s->pump(alive)){
+        if(!s->arrange())return {false,"window"};
+        if(!s->loading){
+            if(pane.switching){
+                ++state->epoch;
+                if(!selectionMode(s,!pane.picking,alive))return {false,"blocked"};
+                state->publish({pane.picking?"picking":"manual"});
+            }
+            std::optional<Checklist> task;
+            {std::lock_guard lock(state->guard);task.swap(state->next);}
+            if(task&&task->query!=GuideQuery::Probe){
+                auto update=task->query==GuideQuery::Visit?visitSection(s,*task,alive):
+                    task->query==GuideQuery::Survey||task->query==GuideQuery::Repair?surveyPage(s,*task,alive):guideHelp(s,*task,alive);
+                if(alive())state->publish(std::move(update));
+            }else if(task&&task->actions.size()<=20){
+                Update update{"checked",{},task->revision,{}};
+                for(auto& action:task->actions){
+                    if(!alive())break;
+                    update.results.push_back(action.op=="navigate"?"route":s->loading?"missing":checkedWebAction(s,action,alive));
+                }
+                if(alive())state->publish(std::move(update));
+            }
+            if(pane.picking&&s->hasBounds&&(pane.pressed||(pane.hover&&GetTickCount64()>=next))){
+                guidePoint(s,alive);next=GetTickCount64()+38;
+            }
+        }
+        MsgWaitForMultipleObjectsEx(0,nullptr,pane.hover?24:78,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    }
+    s->host->requested=false;
+    if(req.host->cancelled||s->closed||!running())return {false,"cancelled"};
+    if(state->finish)return {true,"finished"};
+    return s->error();
+}
+
 Result browser(const Request& req,const Alive& alive,const Trace& trace){
     Apartment apt;
     if(!alive())return {false,"cancelled"};
@@ -588,9 +951,11 @@ Result browser(const Request& req,const Alive& alive,const Trace& trace){
     if(dest.host!=L"127.0.0.1")return {};
 #endif
     for(auto& step:req.actions){
+        if(step.delay>60||!allowedCondition(step.op,step.condition,step.waitSeconds))return {};
         auto& op=step.op;
-        if(op=="wait"||op=="read"||op=="rows"||op=="sum"||op=="minimum"||op=="maximum"||op=="open"||op=="snapshot")continue;
-        if(!req.write||(op!="fill"&&op!="click"&&op!="file"&&op!="assist"))return {};
+        if(op=="wait"||op=="read"||op=="rows"||op=="sum"||op=="minimum"||op=="maximum"||op=="checked"||op=="open"||op=="snapshot")continue;
+        if(op=="navigate"&&req.write&&sectionPath(step.route)&&!step.match.empty())continue;
+        if(!req.write||(op!="fill"&&op!="click"&&op!="select"&&op!="check"&&op!="uncheck"&&op!="file"&&op!="assist"))return {};
     }
     auto s=std::make_shared<WebSession>();
     s->origin=dest.origin();s->ru=req.ru;s->host=req.host;
@@ -602,13 +967,54 @@ Result browser(const Request& req,const Alive& alive,const Trace& trace){
 #endif
         return s->prompt(alive,op);
     };
-    int index=0,output=0;
-    for(const auto& step:req.actions){
+    int output=0;
+    std::optional<int> baseline;
+    unsigned watchedDocument=0;
+    auto readOnce=[&](const Action& step,const Alive& running)->Result{
+        if(!alive()||!running())return {false,"cancelled"};
+        if(s->documentGeneration!=watchedDocument||s->loading)return {false,"waitTarget"};
+        if(step.condition.empty()||!allowedCondition(step.op,step.condition,step.waitSeconds))return {};
+        auto data=script(s,step,running);
+        if(s->documentGeneration!=watchedDocument||s->loading)return {false,"waitTarget"};
+        if(!data||!data->is_array()||data->empty()||!data->at(0).is_number_integer())return {};
+        int code=data->at(0).get<int>();
+        if(code==0)return {false,"missing"};
+        if(code!=1)return {false,code==-2?"ambiguous":"protected"};
+        if(step.op=="wait")return {true,"ok"};
+        if(data->size()!=2||!data->at(1).is_number_integer()||data->at(1)<-1000000000||data->at(1)>1000000000)return {};
+        return {true,"ok",data->at(1).get<int>()};
+    };
+    for(size_t at=0;at<req.actions.size();++at){
+        const auto& step=req.actions[at];
         auto op=step.op;
-        if(trace)trace(++index,op);
+        if(trace)trace(int(at)+1,op);
         if(!alive())return {false,"cancelled"};
         if(!s->wait(alive,[&]{return !s->loading;}))return s->error();
+        if(step.delay&&(!s->rest(alive,step.delay*1000u)||!s->wait(alive,[&]{return !s->loading;})))return s->error();
+        if(takeBeforeCommand(req.actions,at)){
+            watchedDocument=s->documentGeneration;
+            auto sample=readOnce(req.actions[at+1],alive);
+            if(!sample.ok){
+                if(trace)trace(int(at)+2,"baseline");
+                return {false,alive()?"waitBaseline":"cancelled"};
+            }
+            baseline=sample.value;
+        }
+        if(!step.condition.empty()){
+            if(!baseline)watchedDocument=s->documentGeneration;
+            auto result=observe(step,baseline,alive,[&](const Alive& pending){return readOnce(step,pending);},
+                [&](const Alive& pending){return s->rest(pending,135);});
+            if(!result.ok)return result;
+            if(op!="wait")output=result.value;
+            baseline.reset();
+            continue;
+        }
         if(op=="open")continue;
+        if(op=="navigate"){
+            auto moved=followSection(s,step,alive);
+            if(!moved.ok)return moved;
+            continue;
+        }
         if(op=="assist"){
             if(!prompt(op))return {false,"cancelled"};
             continue;
@@ -625,7 +1031,7 @@ Result browser(const Request& req,const Alive& alive,const Trace& trace){
                 continue;
             }
             if(code!=1)return {};
-            if(op=="rows"||op=="read"||op=="sum"||op=="minimum"||op=="maximum"){
+            if(op=="rows"||op=="checked"||op=="read"||op=="sum"||op=="minimum"||op=="maximum"){
                 if(r->size()!=2||!r->at(1).is_number_integer()||r->at(1)<-1000000000||r->at(1)>1000000000)return {};
                 output=r->at(1).get<int>();
             }
@@ -635,7 +1041,7 @@ Result browser(const Request& req,const Alive& alive,const Trace& trace){
                 if(!state||*state!=J::array({1,1}))return {false,"file"};
             }
             if(op=="snapshot"&&!snapshot(s,alive))return {false,"snapshot"};
-            if((op=="click"||op=="fill")&&!s->rest(alive,180))return s->error();
+            if((op=="click"||op=="fill"||op=="select"||op=="check"||op=="uncheck")&&!s->rest(alive,180))return s->error();
             break;
         }
     }

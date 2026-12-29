@@ -22,7 +22,7 @@ try {
     if (!$BrowserOnly -and !(Test-Path -LiteralPath 'build/widget.exe')) {
         throw 'Use build.cmd qa first, or select -BrowserOnly to skip the isolated MCP exchange.'
     }
-    $suites = @('windows','geometry','lifetime','lab','lookup','sources','builder','modes','recovery','access','screens','census')
+    $suites = @('windows','geometry','lifetime','lab','lookup','sources','builder','modes','focus','recovery','access','screens','census')
     if (!$BrowserOnly) { $suites += 'agents' }
     if ($Measure) { $suites += 'cost' }
     foreach ($suite in $suites) {

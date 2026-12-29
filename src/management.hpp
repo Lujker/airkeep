@@ -153,7 +153,7 @@ inline J appCatalog(bool startupOnly=false,const J& managed=J::array()){
         auto path=executableOf(command);
         if(!path.empty()){
             row["png"]=appIcon(path);row["publisher"]=appName(path,L"CompanyName");
-            row["exe"]=utf(std::filesystem::path(path).filename().wstring());
+            row["exe"]=utf(std::filesystem::path(path).filename().wstring());row["image"]=utf(path);
         }
         external.push_back(std::move(row));
     };

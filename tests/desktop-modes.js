@@ -22,7 +22,7 @@ async function fixture(b,lang){
  const state=()=>p.evaluate(()=>[S.screen,S.panel,S.dist,S.sub])
  const reset=async()=>{await click('reset','#lab');if(!ru)await click('theme','#lab')}
  try{
-  await p.goto(pathToFileURL(path.join(dir,'Pulse-Desktop'+(ru?'-RU':'')+'.html')).href)
+  await p.goto(pathToFileURL(path.join(dir,'Airkeep-Desktop'+(ru?'-RU':'')+'.html')).href)
   await reset()
   const graph=require('../labs/pulse-desktop/drafts')
   const s=graph.frame(['a','b','c','d','e'].map((k,i)=>[k,'clock',k,'sky',i*16,10]),[['a','b'],['b','c','failure',42],['c','d'],['d','e']])

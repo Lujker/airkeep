@@ -10,6 +10,8 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <string_view>
+#include <unordered_map>
 #include <memory>
 #include <utility>
 #include <atomic>
@@ -219,26 +221,47 @@ struct Processes {
         }
         items.push_back(std::move(row));
     }
-    std::vector<App> ranked(bool grouped,bool cpu) const {
+    std::vector<App> groupedItems()const{
+        // Keys borrow the original snapshot only for the duration of this call.
+        std::unordered_map<std::wstring_view,size_t> index;
         std::vector<App> result;
-        std::map<std::wstring,size_t> index;
-        for(auto& row:items) {
-            if(grouped) {
-                auto [it,first]=index.emplace(row.name,result.size());
-                if(!first) {
-                    auto& app=result[it->second];
-                    ++app.count;
-                    app.ram+=row.ram;
-                    if(row.cpu>=0) app.cpu=std::max(0.,app.cpu)+row.cpu;
-                    continue;
-                }
-            }
-            result.push_back(row);
+        for(const auto& row:items){
+            auto [it,first]=index.try_emplace(row.name,result.size());
+            if(first){result.push_back(row);continue;}
+            auto& app=result[it->second];
+            ++app.count;
+            app.ram+=row.ram;
+            if(row.cpu>=0)app.cpu=std::max(0.,app.cpu)+row.cpu;
         }
-        std::stable_sort(result.begin(),result.end(),[cpu](const App& a,const App& b){
-            if(cpu && a.cpu!=b.cpu) return a.cpu>b.cpu;
-            return a.ram>b.ram;
-        });
+        return result;
+    }
+    static bool precedes(const App& a,const App& b,bool cpu){
+        return cpu&&a.cpu!=b.cpu?a.cpu>b.cpu:a.ram>b.ram;
+    }
+    std::vector<App> ranked(bool grouped,bool cpu) const {
+        auto result=grouped?groupedItems():items;
+        std::stable_sort(result.begin(),result.end(),[cpu](const App& a,const App& b){return precedes(a,b,cpu);});
+        return result;
+    }
+    // Dashboard, history and diagnostics all need both short lists.
+    // Group once, then keep the first K in stable order without two full sorts.
+    auto leaders(size_t limit,bool omitVm)const{
+        std::array<std::vector<App>,2> result;
+        if(!limit)return result;
+        auto grouped=groupedItems();
+        for(size_t k=0;k<2;++k){
+            std::vector<const App*> best;
+            best.reserve(std::min(limit,grouped.size())+1);
+            for(const auto& app:grouped){
+                if(omitVm&&(app.name.empty()||!_wcsicmp(app.name.c_str(),L"vmmemWSL")||!_wcsicmp(app.name.c_str(),L"vmmem")))continue;
+                if(best.size()==limit&&!precedes(app,*best.back(),k!=0))continue;
+                auto pos=best.begin();
+                while(pos!=best.end()&&!precedes(app,**pos,k!=0))++pos;
+                best.insert(pos,&app);
+                if(best.size()>limit)best.pop_back();
+            }
+            for(const auto* item:best)result[k].push_back(*item);
+        }
         return result;
     }
 };

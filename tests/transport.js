@@ -26,6 +26,10 @@ const server = http.createServer(async (req, res) => {
       assert.deepEqual(JSON.parse(body), {number:14,ok:true});
       res.statusCode = 503;
       break;
+    case '/custom':
+      assert.equal(req.method,'POST');
+      assert.deepEqual(JSON.parse(body),{message:'Airkeep · Test'});
+      break;
     case '/first': case '/second': case '/message':
       assert.equal(req.method, 'POST');
       assert.deepEqual(JSON.parse(body), {text:path==='/message'?'Pulse 14':'Batch', severity:'silent'});
@@ -42,7 +46,7 @@ server.listen(0,'127.0.0.1',() => {
     server.close();
     assert.equal(code,0);
     assert.deepEqual(requests, {'/ok':2,'/bad':1,'/redirect':1,'/too-big':1,'/retry':2,'/limit':1,'/missing':1,
-      '/timeout':1,'/cancel':1,'/revoke':1,'/unavailable':1,'/post':1,'/message':1,'/concurrent':1,'/first':1,'/second':1});
+      '/timeout':1,'/cancel':1,'/revoke':1,'/unavailable':1,'/post':1,'/message':1,'/concurrent':1,'/first':1,'/second':1,'/custom':1});
     console.log('Exact request counts verified. No I/O during validation, no redirect, no repeated write.');
   });
 });

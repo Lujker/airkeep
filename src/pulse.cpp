@@ -1,6 +1,7 @@
 #include "notifications.hpp"
 #include "metrics.hpp"
 #include "capsules.hpp"
+#include "island_layout.hpp"
 #include "runtime.hpp"
 #include <cwctype>
 #include <shellapi.h>
@@ -22,6 +23,8 @@
 #include <bcrypt.h>
 #include "transport.hpp"
 #include "interactive.hpp"
+#include "condition_wait.hpp"
+#include "editor_resource.hpp"
 #include <wininet.h>
 #include <wincrypt.h>
 #pragma comment(lib,"crypt32.lib")
@@ -36,6 +39,8 @@
 #pragma comment(lib,"wevtapi.lib")
 #include <dxgi1_2.h>
 #include "graph_ring.hpp"
+#include "air_files.hpp"
+#include "priority_return.hpp"
 #pragma comment(lib,"wbemuuid.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"powrprof.lib")
@@ -53,6 +58,7 @@ constexpr UINT trayCallback=WM_APP+10, showPanel=WM_APP+11;
 constexpr COLORREF navy=RGB(32,32,32), paper=RGB(29,29,29), white=RGB(247,247,247),
     muted=RGB(178,178,178), blue=RGB(96,201,235), mint=RGB(79,211,162), teal=RGB(179,154,245),
     orange=RGB(249,183,102), faint=RGB(49,49,49), card=RGB(39,39,39);
+#include "appearance.hpp"
 constexpr int miniW=367,miniH=289;
 constexpr int width=444, height=534;
 constexpr int rows=4;
@@ -89,6 +95,14 @@ bool widget=false, checked=false;
 int scroll=0;
 int dpi=96;
 ULONGLONG nextScan=0;
+InventoryCadence scanCadence;
+bool registeredGuest(){
+    HKEY registry{};
+    if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Lxss",0,KEY_READ,&registry))return false;
+    wchar_t entry[256]{};DWORD len=256;
+    bool any=RegEnumKeyExW(registry,0,entry,&len,nullptr,nullptr,nullptr,nullptr)==ERROR_SUCCESS;
+    RegCloseKey(registry);return any;
+}
 wstring controllerPath;
 
 const wchar_t* tr(const wchar_t* en, const wchar_t* ru) { return russian ? ru : en; }
@@ -113,7 +127,7 @@ struct Canvas {
     int scale;
     int p(int n) const { return MulDiv(n,scale,96); }
     void box(int x,int y,int w,int h,COLORREF color,int radius=0) const {
-        auto brush=CreateSolidBrush(color);
+        auto brush=CreateSolidBrush(appearance.color(color));
         auto old=SelectObject(dc,brush);
         auto pen=SelectObject(dc,GetStockObject(NULL_PEN));
         if (radius) RoundRect(dc,p(x),p(y),p(x+w)+1,p(y+h)+1,p(radius*2),p(radius*2));
@@ -125,14 +139,14 @@ struct Canvas {
         auto font=CreateFontW(-p(size),0,0,0,bold?600:400,0,0,0,DEFAULT_CHARSET,0,0,
                              CLEARTYPE_QUALITY,0,L"Segoe UI");
         auto old=SelectObject(dc,font);
-        SetTextColor(dc,color); SetBkMode(dc,TRANSPARENT);
+        SetTextColor(dc,appearance.color(color,true)); SetBkMode(dc,TRANSPARENT);
         RECT r{p(x),p(y),p(x+w),p(y+h)};
         DrawTextW(dc,str.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS|align);
         SelectObject(dc,old); DeleteObject(font);
     }
     void graph(int x,int y,int w,int h,bool cpu,COLORREF color) const {
         box(x,y+h,w,1,faint);
-        auto pen=CreatePen(PS_SOLID,p(2),color);
+        auto pen=CreatePen(PS_SOLID,p(2),appearance.color(color,true));
         auto old=SelectObject(dc,pen);
         int i=60-int(history.size());
         bool connected=false;
@@ -291,7 +305,7 @@ wstring runtimeText(Run state) {
     case Run::Running:return tr(L"Running",L"Работает");
     case Run::Starting:return tr(L"Starting…",L"Запуск…");
     case Run::Pending:return tr(L"Waiting",L"Ожидание");
-    case Run::Paused:return tr(L"Pulse auto-start on hold",L"Автозапуск Pulse приостановлен");
+    case Run::Paused:return tr(L"Airkeep auto-start on hold",L"Автозапуск Airkeep приостановлен");
     case Run::Stopped:return tr(L"Stopped",L"Остановлен");
     case Run::Failed:return tr(L"Launch failed",L"Ошибка запуска");
     case Run::Unhealthy:return tr(L"Check services",L"Проверьте службы");
@@ -301,6 +315,10 @@ wstring runtimeText(Run state) {
     }
 }
 namespace desk {
+    namespace flow {
+        std::string loginIssue(const LoginLink&,HKEY=HKEY_CURRENT_USER);
+        bool loginReady(const LoginLink&);
+    }
     namespace emergency {void scheduleBoot(const wstring&,bool);extern std::set<wstring> stopping;}
     bool autoMachine(const Policy&);
     std::set<wstring> omitted(const Policy&);
@@ -337,8 +355,8 @@ namespace desk {bool working();}
 void updateLogin() {
     if(microsoft.valid() && microsoft.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
         auto ok=microsoft.get();
-        if(!ok) info(tr(L"Could not download, verify or open Microsoft Autologon. No sign-in change was requested by Pulse.",
-            L"Не удалось загрузить, проверить или открыть Microsoft Autologon. Pulse не изменял вход в Windows."));
+        if(!ok) info(tr(L"Could not download, verify or open Microsoft Autologon. No sign-in change was requested by Airkeep.",
+            L"Не удалось загрузить, проверить или открыть Microsoft Autologon. Airkeep не изменял вход в Windows."));
         InvalidateRect(panel,nullptr,FALSE);
     }
     if(probing.valid() && probing.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
@@ -429,7 +447,7 @@ void settingsHome(const Canvas& c) {
     if(hasController()) rowOption(c,300,Controls,tr(L"Local service profile",L"Локальный профиль служб"));
     sectionTitle(c,359,tr(L"PROJECT",L"ПРОЕКТ"));
     rowOption(c,389,Support,tr(L"Support via Tribute",L"Поддержать через Tribute"),L"↗");
-    c.text(19,483,402,26,L"WSL Pulse    0.7.0",12,muted);
+    c.text(19,483,402,26,L"Airkeep",12,muted);
 }
 void monitorSettings(const Canvas& c) {
     sectionTitle(c,92,tr(L"PREVIEW",L"СВОДКА"));
@@ -467,7 +485,7 @@ void startupPage(const Canvas& c) {
         ui.button(c,290,480,138,38,setup.step==4?SaveSetup:NextSetup,setup.step==4?tr(L"Apply",L"Применить"):tr(L"Continue",L"Далее"),true);
     };
     if(setup.step==1) {
-        title(tr(L"Welcome to WSL Pulse",L"Добро пожаловать в WSL Pulse"));
+        title(tr(L"Welcome to Airkeep",L"Добро пожаловать в Airkeep"));
         note(147,tr(L"Choose a starting point for one distribution.",L"Выберите режим для одного дистрибутива."));
         auto names=std::array{tr(L"Monitor only",L"Наблюдение"),tr(L"Personal",L"Личный"),tr(L"Server",L"Сервер"),tr(L"Custom",L"Свой режим")};
         auto desc=std::array{tr(L"Leave Linux startup off",L"Без автозапуска Linux"),tr(L"Start once after sign-in",L"Запуск после входа"),
@@ -491,7 +509,7 @@ void startupPage(const Canvas& c) {
         if(!p.link.empty()) {
             rowOption(c,202,ImportTask,tr(L"Linked task",L"Связанная задача"),p.link);
             note(254,tr(L"The linked task manages this distribution.",L"Запуском управляет связанная задача."),mint);
-            note(282,tr(L"Pulse will not start a second copy.",L"Pulse не запустит второй экземпляр."));
+            note(282,tr(L"Airkeep will not start a second copy.",L"Airkeep не запустит второй экземпляр."));
             if(hasController() && selected==stored(L"ManagedDistribution")) {
                 rowOption(c,325,Controls,tr(L"Service profile",L"Профиль служб"));
                 rowOption(c,372,ConvertProfile,tr(L"Prepare migration",L"Подготовить перенос"));
@@ -499,7 +517,7 @@ void startupPage(const Canvas& c) {
         } else {
             rowOption(c,196,StartOn,tr(L"Start at sign-in",L"Запуск при входе"),L"",p.login);
             rowOption(c,241,DelayTime,tr(L"Delay",L"Задержка"),to_wstring(p.delay)+tr(L" s",L" с"));
-            rowOption(c,286,KeepOn,tr(L"Keep running while Pulse is open",L"Поддерживать при открытом Pulse"),L"",p.keep);
+            rowOption(c,286,KeepOn,tr(L"Keep running while Airkeep is open",L"Поддерживать при открытом Airkeep"),L"",p.keep);
             rowOption(c,331,RepairOn,tr(L"Recover WSL and selected services",L"Восстанавливать WSL и службы"),L"",p.recover);
             rowOption(c,376,ImportTask,tr(L"Link existing task",L"Подключить задачу"),searching.valid()?L"…":to_wstring(schedules.size()));
             note(427,p.keep?tr(L"Use Pause before manually stopping WSL.",L"Перед остановкой WSL нажмите «Пауза»."):
@@ -533,7 +551,7 @@ void startupPage(const Canvas& c) {
     }
     if(setup.step==4) {
         title(tr(L"Windows and taskbar",L"Windows и панель задач"));
-        rowOption(c,148,StageLink,tr(L"Launch Pulse at sign-in",L"Запускать Pulse при входе"),L"",setup.link);
+        rowOption(c,148,StageLink,tr(L"Launch Airkeep at sign-in",L"Запускать Airkeep при входе"),L"",setup.link);
         rowOption(c,192,StageTray,tr(L"Start minimized to tray",L"Запускать в трее"),L"",setup.tray);
         rowOption(c,236,StageWidget,tr(L"Show taskbar widget",L"Виджет на панели задач"),L"",setup.band);
         rowOption(c,280,AccountInfo,tr(L"Automatic sign-in",L"Автоматический вход"),microsoft.valid()?L"…":autoLoginSetting());
@@ -567,7 +585,7 @@ void startupPage(const Canvas& c) {
     }
     rowOption(c,265,Configure,tr(L"Distribution settings",L"Настройки запуска"),linked?tr(L"Linked",L"Подключено"):r && r->config.keep?tr(L"Keep running",L"Поддержание"):r && r->config.login?tr(L"At sign-in",L"При входе"):tr(L"Manual",L"Вручную"));
     rowOption(c,308,Schedule,tr(L"Before Windows sign-in",L"До входа в Windows"),linked?tr(L"External task",L"Внешняя задача"):hasBoot(selected)?tr(L"Boot task",L"Загрузка"):tr(L"Off",L"Выкл."));
-    rowOption(c,351,StageLink,tr(L"Launch Pulse at sign-in",L"Запускать Pulse при входе"),L"",loginLink && loginLink->state==LinkState::Owned);
+    rowOption(c,351,StageLink,tr(L"Launch Airkeep at sign-in",L"Запускать Airkeep при входе"),L"",loginLink && loginLink->state==LinkState::Owned);
     rowOption(c,394,AccountInfo,tr(L"Automatic sign-in",L"Автоматический вход"),microsoft.valid()?L"…":autoLoginSetting());
     ui.button(c,16,450,132,38,Wizard,tr(L"Setup wizard",L"Мастер"));
     ui.button(c,156,450,132,38,History,tr(L"History",L"Журнал"));
@@ -691,7 +709,7 @@ COLORREF unitColor(const Unit& u) {
 enum { Inspect=200, ReturnList=210, Logs, Stats, Scenarios, RunPlan, ReadDetail, StartOne=220,
        ScenarioSlot=230, AddStep=240, RemoveStep=250 };
 enum class View { List, Details, Journal, Plans };
-View view=View::List;
+View serviceView=View::List;
 int slot=0,logScroll=0;
 Plan plan;
 Unit chosen;
@@ -704,16 +722,16 @@ bool readingLogs=false,reload=false;
 ULONGLONG nextSample=0;
 wstring submittedMachine;
 void clearDetails() {
-    view=View::List;reading={};chosen={};logLines.clear();logScroll=0;reload=false;plan.clear();
+    serviceView=View::List;reading={};chosen={};logLines.clear();logScroll=0;reload=false;plan.clear();
 }
 void loadPlan() {
     plan=parsePlan(stored(planKey(watch.machine,slot)));
 }
 void serviceRead() {
-    if((view!=View::Details && view!=View::Journal) || !isUp(watch.machine) ||
+    if((serviceView!=View::Details && serviceView!=View::Journal) || !isUp(watch.machine) ||
        executing.valid() || operation.valid() || !addressable(chosen)) return;
     if(sampling.valid()) {reload=true;return;}
-    readingLogs=view==View::Journal;
+    readingLogs=serviceView==View::Journal;
     reload=false;
     sampling=std::async(std::launch::async,sampleUnit,watch.machine,chosen,readingLogs);
 }
@@ -721,7 +739,7 @@ void pollOperations() {
     if(sampling.valid() && sampling.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
         auto result=sampling.get();
         if(result.machine==watch.machine && result.id==chosen.id() && !executing.valid() && !reload) {
-            if(view==View::Journal && readingLogs) {
+            if(serviceView==View::Journal && readingLogs) {
                 logLines.clear();logScroll=0;
                 if(!result.journal) logLines.push_back(tr(L"Journal unavailable",L"Журнал недоступен"));
                 else if(result.journal->empty()) logLines.push_back(tr(L"No visible errors",L"Доступных ошибок нет"));
@@ -729,7 +747,7 @@ void pollOperations() {
                     for(size_t p=0;p<line.size() && logLines.size()<1000;p+=43)
                         logLines.push_back(line.substr(p,43));
                 }
-            } else if(view==View::Details && !readingLogs) {
+            } else if(serviceView==View::Details && !readingLogs) {
                 result.compare(reading);
                 reading=std::move(result);
                 nextSample=GetTickCount64()+4000;
@@ -746,11 +764,11 @@ void pollOperations() {
         if(!result.failed.empty()) msg+=tr(L"\nCheck the state of ",L"\nПроверьте состояние ")+result.failed+
             tr(L"\nRemaining steps skipped. A timed-out job may still finish.",
                L"\nОстальные шаги пропущены. После тайм-аута служба ещё может завершить операцию.");
-        MessageBoxW(panel,msg.c_str(),L"WSL Pulse",MB_OK|(result.failed.empty()?MB_ICONINFORMATION:MB_ICONWARNING));
+        MessageBoxW(panel,msg.c_str(),L"Airkeep",MB_OK|(result.failed.empty()?MB_ICONINFORMATION:MB_ICONWARNING));
         InvalidateRect(panel,nullptr,FALSE);
     }
     if(page==Machines && IsWindowVisible(panel) && !sampling.valid() &&
-        (reload || (view==View::Details && GetTickCount64()>=nextSample))) serviceRead();
+        (reload || (serviceView==View::Details && GetTickCount64()>=nextSample))) serviceRead();
 }
 wstring actionTitle(int i) {
     return std::array{tr(L"Start",L"Запустить"),tr(L"Stop",L"Остановить"),tr(L"Restart",L"Перезапуск")}[i];
@@ -763,7 +781,7 @@ void confirmPlan(Plan steps) {
     for(auto& step:steps) {
         if(!isUp(machine) || catalog.machine!=machine || !listed(catalog,step.unit)) {
             MessageBoxW(panel,tr(L"Refresh the service list first.",L"Проверьте список служб и обновите его."),
-                L"WSL Pulse",MB_OK|MB_ICONWARNING);
+                L"Airkeep",MB_OK|MB_ICONWARNING);
             return;
         }
         system|=!step.unit.user;
@@ -773,22 +791,22 @@ void confirmPlan(Plan steps) {
         L"\n\nКоманды системных служб будут выполнены от root в Linux.");
     msg+=tr(L"\n\nWork may be interrupted. Completed steps are not rolled back. Continue?",
         L"\n\nРабота приложений может прерваться. Выполненные шаги не откатываются. Продолжить?");
-    if(MessageBoxW(panel,msg.c_str(),L"WSL Pulse",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK) return;
+    if(MessageBoxW(panel,msg.c_str(),L"Airkeep",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK) return;
     submittedMachine=machine;
     executing=std::async(std::launch::async,executePlan,machine,std::move(steps));
 }
 void serviceAction(int id) {
     if(id>=Inspect && id<Inspect+7 && unitScroll+id-Inspect<int(visibleUnits.size())) {
         clearDetails();chosen=visibleUnits[unitScroll+id-Inspect];
-        view=View::Details;serviceRead();
+        serviceView=View::Details;serviceRead();
     }
     if(id==ReturnList) {clearDetails();if(pendingRead) readServices();}
     if(id==Logs || id==Stats) {
-        view=id==Logs?View::Journal:View::Details;
+        serviceView=id==Logs?View::Journal:View::Details;
         logScroll=0;logLines.clear();serviceRead();
     }
     if(id==ReadDetail) serviceRead();
-    if(id==Scenarios) {view=View::Plans;loadPlan();}
+    if(id==Scenarios) {serviceView=View::Plans;loadPlan();}
     if(id>=ScenarioSlot && id<ScenarioSlot+3) {slot=id-ScenarioSlot;loadPlan();}
     if(id>=RemoveStep && id<RemoveStep+int(plan.size())) {
         plan.erase(plan.begin()+(id-RemoveStep));
@@ -798,7 +816,7 @@ void serviceAction(int id) {
         auto it=std::find_if(plan.begin(),plan.end(),[](auto& step){return step.unit.id()==chosen.id();});
         if(it!=plan.end()) it->action=Change(id-AddStep);
         else if(plan.size()<8) plan.push_back({chosen,Change(id-AddStep)});
-        else MessageBoxW(panel,tr(L"Maximum eight steps",L"Максимум восемь шагов"),L"WSL Pulse",MB_OK);
+        else MessageBoxW(panel,tr(L"Maximum eight steps",L"Максимум восемь шагов"),L"Airkeep",MB_OK);
         storeText(planKey(watch.machine,slot),serialize(plan));
     }
     if(id==RunPlan) confirmPlan(plan);
@@ -831,7 +849,7 @@ void detailPage(const Canvas& c) {
     mainUI.button(c,16,98,89,32,ReturnList,tr(L"Services",L"К списку"));
     c.text(115,98,312,32,watch.machine+L"    ·    "+(chosen.user?tr(L"User",L"Личная"):tr(L"System",L"Системная")),13,muted,false,DT_RIGHT);
     c.text(18,136,410,33,chosen.name,17,white,true);
-    bool logs=view==View::Journal;
+    bool logs=serviceView==View::Journal;
     mainUI.button(c,16,178,132,31,Stats,tr(L"Status",L"Состояние"),!logs);
     mainUI.button(c,156,178,132,31,Logs,tr(L"Errors",L"Ошибки"),logs);
     mainUI.button(c,296,178,132,31,ReadDetail,sampling.valid()?L"…":tr(L"Refresh",L"Обновить"));
@@ -873,8 +891,8 @@ void detailPage(const Canvas& c) {
         L"Замер каждые 4 секунды • CPU появится со второго замера"),12,muted);
 }
 void unitList(const Canvas& c) {
-    if(view==View::Plans) return scenarioPage(c);
-    if(view!=View::List) return detailPage(c);
+    if(serviceView==View::Plans) return scenarioPage(c);
+    if(serviceView!=View::List) return detailPage(c);
     bool up=isUp(watch.machine);
     bool ready=up && catalog.running && watch.machine==catalog.machine;
     if(picker==SelectMachine) {
@@ -1227,7 +1245,7 @@ void paintPanel(const Canvas& c) {
         int h=std::array{8,14,24,16,9}[i];
         c.box(19+5*i,26-h/2,3,h,white,1);
     }
-    c.text(54,5,170,41,L"WSL Pulse",19,white,true);
+    c.text(54,5,170,41,L"Airkeep",19,white,true);
     c.text(207,6,132,40,state(),14,muted,true,DT_RIGHT);
     mainUI.button(c,355,10,32,31,Settings,L"⚙",page==Settings || page==MonitorPage || page==WidgetPage,18);
     mainUI.button(c,396,10,32,31,Close,L"×",false,20);
@@ -1328,7 +1346,7 @@ bool fullScreen(HWND bar) {
 bool stripHot=false;
 DWORD shown=3;
 int bandWidth=168;
-struct Segment { int id,x; bool left,right; int lane=0; };
+struct Segment { int id,x; bool left,right; int lane=0; bool operator==(const Segment&)const=default; };
 std::vector<Segment> band;
 void arrangeMetrics(int room,std::vector<Segment>& segments,int& widthUsed,DWORD& visibleMask) {
     segments.clear();visibleMask=0;widthUsed=0;
@@ -1373,8 +1391,12 @@ wstring compactSpeed(Number bytes) {
     auto suffix=std::array{L"B",L"K",L"M",L"G"}[unit];
     return (unit && v<10?std::format(L"{:.1f}",v):std::format(L"{:.0f}",v))+suffix+L"/s";
 }
-void paintStrip(Capsules& art,const std::vector<Segment>& segments,int highlight) {
+wstring stripValue(int i){
+    return (i==4||i==5)&&sample.network?compactSpeed(i==4?sample.network->down:sample.network->up):metricValue(i);
+}
+void paintStrip(Capsules& art,const std::vector<Segment>& segments,int highlight,const std::array<wstring,6>* values=nullptr) {
     using Gdiplus::Color;
+    art.light=appearance.light();art.opaque=!appearance.glass;
     auto status=!inventory.known?Color(255,176,50):
         inventory.count()?Color(41,219,177):Color(151,168,190);
     std::array dots{status,Color(98,181,255),Color(45,205,238),Color(156,130,247),
@@ -1383,7 +1405,7 @@ void paintStrip(Capsules& art,const std::vector<Segment>& segments,int highlight
     for(auto s:segments) {
         int i=s.id;
         bool net=i==4 || i==5;
-        auto val=net && sample.network?compactSpeed(i==4?sample.network->down:sample.network->up):metricValue(i);
+        auto val=values?(*values)[i]:stripValue(i);
         art.hover=i==highlight;
         art.pill(float(s.x),float(lengths[i]),dots[i],names[i],val,
             (i==2 && sample.cpu>=90)||(i==3 && sample.memory>=88),s.left,s.right,net,s.lane);
@@ -1424,7 +1446,7 @@ void preview() {
 }
 // Read geometry only. The optional strip never resizes or subclasses Explorer.
 void locateStripOn(HWND bar,HWND argus,HWND notifyArea) {
-    auto hide=[] {dismiss();desk::fly::hide();stripHot=bell::highlight=false;bell::start=-1;if (IsWindowVisible(strip)) ShowWindow(strip,SW_HIDE);};
+    auto hide=[] {dismiss();if(!desk::fly::onBar)desk::fly::hide();stripHot=bell::highlight=false;bell::start=-1;if (IsWindowVisible(strip)) ShowWindow(strip,SW_HIDE);};
     if (!widget) {limited=false;return hide();}
     if (!bar || !IsWindowVisible(bar) || (display.fullscreen && fullScreen(bar))) return hide();
     RECT bounds{},edge{};bool found=false;
@@ -1467,6 +1489,9 @@ void locateStrip(){
 }
 
 HICON makeIcon() {
+    if(auto icon=LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1),IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR))
+        return static_cast<HICON>(icon);
     HDC screen=GetDC(nullptr),dc=CreateCompatibleDC(screen);
     auto bitmap=CreateCompatibleBitmap(screen,32,32);
     auto old=SelectObject(dc,bitmap);
@@ -1484,7 +1509,7 @@ HICON makeIcon() {
 }
 
 void tooltip(DWORD op) {
-    auto title=L"WSL Pulse  ·  "+state()+L"  ·  "+vmText()+L"\nCPU "+percent(sample.cpu)+
+    auto title=L"Airkeep  ·  "+state()+L"  ·  "+vmText()+L"\nCPU "+percent(sample.cpu)+
                L"   RAM "+percent(sample.memory);
     wcsncpy_s(tray.szTip,title.c_str(),_TRUNCATE);
     Shell_NotifyIconW(op,&tray);
@@ -1515,12 +1540,12 @@ void tick() {
 namespace desk {bool show(int target=-1);void poll();void shutdown();void wake();bool working();}
 void present() {
     dismiss();
-    if(!desk::show())MessageBoxW(nullptr,L"Microsoft Edge WebView2 Runtime is required.",L"WSL Pulse",MB_ICONERROR);
+    if(!desk::show())MessageBoxW(nullptr,L"Microsoft Edge WebView2 Runtime is required.",L"Airkeep",MB_ICONERROR);
 }
 void launch(const wstring& path) {
     if (path.empty() || INT_PTR(ShellExecuteW(panel,L"open",path.c_str(),nullptr,nullptr,SW_SHOW))<=32)
         MessageBoxW(panel,tr(L"Could not open the application.",L"Не удалось открыть приложение."),
-                    L"WSL Pulse",MB_OK|MB_ICONWARNING);
+                    L"Airkeep",MB_OK|MB_ICONWARNING);
 }
 void startOperation(int id) {
     if((discovery.valid() || unitBusy() || sampling.valid()) && id!=Status) {
@@ -1598,7 +1623,7 @@ wstring describe(const Policy& p) {
     wstring text=p.name+L"\n";
     if(!p.link.empty()) return text+tr(L"External task: ",L"Внешняя задача: ")+p.link;
     if(p.login) text+=tr(L"Start at sign-in\n",L"Запуск при входе\n");
-    if(p.keep) text+=tr(L"Keep running while Pulse is open\n",L"Поддерживать при открытом Pulse\n");
+    if(p.keep) text+=tr(L"Keep running while Airkeep is open\n",L"Поддерживать при открытом Airkeep\n");
     if(p.recover) text+=tr(L"Restore stopped WSL and selected services\n",L"Восстанавливать WSL и выбранные службы\n");
     if(!p.active()) text+=tr(L"Manual start only\n",L"Только ручной запуск\n");
     for(auto& step:p.services) text+=(step.optional?L"\n◇ ":L"\n+ ")+step.unit.id();
@@ -1613,7 +1638,7 @@ bool configCheck(const Policy& p,bool link,bool dialog) {
     else if(p.name.empty() && setup.step!=0 && setup.mode!=0)
         problem=tr(L"Select a distribution first.",L"Сначала выберите дистрибутив.");
     else if(!p.name.empty() && !p.valid()) problem=tr(L"Invalid policy.",L"Ошибка параметров.");
-    else if(p.login && !link) problem=tr(L"Enable Pulse at sign-in.",L"Включите запуск Pulse при входе.");
+    else if(p.login && !link) problem=tr(L"Enable Airkeep at sign-in.",L"Включите запуск Airkeep при входе.");
     else if((p.active() || !p.link.empty()) && (!schedulesKnown || searching.valid()))
         problem=tr(L"Wait for Task Scheduler or reopen Startup.",L"Дождитесь поиска задач или откройте раздел заново.");
     else if((p.active() || (p.name==stored(L"ManagedDistribution") && p.link.empty())) && conflicts(p.name) &&
@@ -1624,7 +1649,7 @@ bool configCheck(const Policy& p,bool link,bool dialog) {
         problem=tr(L"Linked task is missing or disabled.",L"Связанная задача отсутствует или отключена.");
     else if(!p.name.empty() && std::none_of(inventory.entries.begin(),inventory.entries.end(),[&](auto& d){return d.name==p.name;}))
         problem=tr(L"Distribution is unavailable.",L"Дистрибутив недоступен.");
-    else if(!p.link.empty() && hasBoot(p.name)) problem=tr(L"Remove the Pulse boot task first.",L"Сначала удалите загрузочную задачу Pulse.");
+    else if(!p.link.empty() && hasBoot(p.name)) problem=tr(L"Remove the Airkeep boot task first.",L"Сначала удалите загрузочную задачу Airkeep.");
     if(!problem.empty()) {info(problem);return false;}
     if(dialog) {
         auto summary=describe(p)+tr(L"\n\nConfiguration checked without starting WSL.\n",L"\n\nНастройки проверены без запуска WSL.\n");
@@ -1635,7 +1660,7 @@ bool configCheck(const Policy& p,bool link,bool dialog) {
     }
     return true;
 }
-void setupAction(int id) {
+void setupAction(int id,std::optional<bool> requestedLaunch={}) {
     auto r=activeRuntime();
     auto& p=setup.draft;
     if(id==ServiceBoot && reading.ok && reading.id==chosen.id() && reading.machine==watch.machine &&
@@ -1679,20 +1704,29 @@ void setupAction(int id) {
         if(setup.step) setup.link=!setup.link;
         else {
             loginLink.emplace();
+            if((requestedLaunch&&*requestedLaunch!=(loginLink->state==LinkState::Absent))||
+                !desk::flow::loginIssue(*loginLink).empty()){
+                info(tr(L"Check the Startup shortcut and its status in Task Manager.",
+                        L"Проверьте ярлык автозапуска и его статус в Диспетчере задач."));
+                return;
+            }
             if(loginLink->state==LinkState::Owned &&
-               !confirm(tr(L"Turn off Pulse at sign-in for this account? Boot tasks stay enabled.",
-                    L"Отключить запуск Pulse при входе? Загрузочные задачи сохранятся."))) return;
+               !confirm(tr(L"Turn off Airkeep at sign-in for this account? Boot tasks stay enabled.",
+                    L"Отключить запуск Airkeep при входе? Загрузочные задачи сохранятся."))) return;
             if(!loginLink->toggle()) info(tr(L"Check the Startup shortcut.",L"Проверьте ярлык автозапуска."));
+            else if(loginLink->state==LinkState::Owned&&!desk::flow::loginReady(*loginLink))
+                info(tr(L"Shortcut created. Check its startup permission in Task Manager.",
+                        L"Ярлык создан. Проверьте разрешение на автозапуск в Диспетчере задач."));
         }
         return;
     }
     if(id==AccountInfo && !microsoft.valid()) {
-        if(confirm(tr(L"Set up automatic Windows sign-in?\n\nPulse will download and verify Microsoft Sysinternals Autologon. Check the account, enter your Windows password (not a PIN) in Microsoft's window and choose Enable. Choose Disable to undo.\n\nAnyone at this PC can access your session. Administrators can recover the stored password. Pulse never receives it.",
-            L"Настроить автоматический вход в Windows?\n\nPulse загрузит и проверит Microsoft Sysinternals Autologon. Проверьте учётную запись, введите пароль Windows (не ПИН) в окне Microsoft и нажмите Enable. Для отмены нажмите Disable.\n\nЛюбой человек за ПК получит доступ к сеансу. Администраторы могут извлечь сохранённый пароль. Pulse его не получает.")))
+        if(confirm(tr(L"Set up automatic Windows sign-in?\n\nAirkeep will download and verify Microsoft Sysinternals Autologon. Check the account, enter your Windows password (not a PIN) in Microsoft's window and choose Enable. Choose Disable to undo.\n\nAnyone at this PC can access your session. Administrators can recover the stored password. Airkeep never receives it.",
+            L"Настроить автоматический вход в Windows?\n\nAirkeep загрузит и проверит Microsoft Sysinternals Autologon. Проверьте учётную запись, введите пароль Windows (не ПИН) в окне Microsoft и нажмите Enable. Для отмены нажмите Disable.\n\nЛюбой человек за ПК получит доступ к сеансу. Администраторы могут извлечь сохранённый пароль. Airkeep его не получает.")))
             microsoft=std::async(std::launch::async,autologon,panel,false);
         return;
     }
-    if(id==TestConfig) {configCheck(setup.step?p:r?r->config:Policy{},setup.step?setup.link:loginLink && loginLink->state==LinkState::Owned,true);return;}
+    if(id==TestConfig) {configCheck(setup.step?p:r?r->config:Policy{},setup.step?setup.link:loginLink && desk::flow::loginReady(*loginLink),true);return;}
     if(id==PickMachine) {
         std::vector<wstring> names;
         for(auto& d:inventory.entries) if(eligible(d.name)) names.push_back(d.name);
@@ -1727,6 +1761,11 @@ void setupAction(int id) {
         if(change && !setup.link && !confirm(tr(L"This also turns off sign-in launch for other distributions. Continue?",
             L"Запуск при входе отключится и для других дистрибутивов. Продолжить?"))) return;
         if(change && !loginLink->toggle()) {info(tr(L"Shortcut update failed.",L"Ошибка записи ярлыка."));return;}
+        if(setup.link&&!desk::flow::loginReady(*loginLink)){
+            if(change)loginLink->toggle();
+            info(tr(L"Check the sign-in permission in Task Manager.",L"Проверьте разрешение на запуск в Диспетчере задач."));
+            return;
+        }
         if(setup.transfer) {
             if(!r || !setup.link || !p.keep || !p.recover || !p.login || p.services.empty() ||
                 !p.link.empty() || !p.valid() || p.name!=selected || p.name!=stored(L"ManagedDistribution") ||
@@ -1744,8 +1783,8 @@ void setupAction(int id) {
             }
             if(!p.save() || !changeBoot(panel,selected,-2)) {
                 if(change) loginLink->toggle();
-                scanScheduler();info(tr(L"Switch cancelled or failed. Check Task Scheduler. No Pulse recovery enabled.",
-                    L"Переход отменён или не выполнен. Проверьте планировщик. Восстановление Pulse не включено."));return;
+                scanScheduler();info(tr(L"Switch cancelled or failed. Check Task Scheduler. No Airkeep recovery enabled.",
+                    L"Переход отменён или не выполнен. Проверьте планировщик. Восстановление Airkeep не включено."));return;
             }
             storeText(L"Retired/"+selected,stored(L"ManagedTask"));
             remember(L"PreviousLocalProfile",setting(L"LocalProfile",0));
@@ -1774,8 +1813,8 @@ void setupAction(int id) {
         auto saved=parsePlan(stored(L"Import/"+selected),true);
         if(saved.empty()) {info(tr(L"No compatible local service list.",L"Нет совместимого списка служб."));return;}
         Policy draft;draft.name=selected;draft.login=draft.keep=draft.recover=true;draft.services=saved;
-        if(!confirm(describe(draft)+tr(L"\n\nReview the imported units? Apply will request administrator consent, test a Pulse boot task and disable the idle original task. Keep it for rollback.",
-            L"\n\nПроверить профиль? При применении Pulse запросит права администратора, проверит загрузочную задачу и отключит прежнюю, если она не запущена. Сохраните её для отката."))) return;
+        if(!confirm(describe(draft)+tr(L"\n\nReview the imported units? Apply will request administrator consent, test an Airkeep boot task and disable the idle original task. Keep it for rollback.",
+            L"\n\nПроверить профиль? При применении Airkeep запросит права администратора, проверит загрузочную задачу и отключит прежнюю, если она не запущена. Сохраните её для отката."))) return;
         p=draft;setup.mode=3;setup.link=true;setup.transfer=true;setup.step=3;
         setup.first=0;setup.scan.units.clear();
         for(auto& item:p.services) setup.scan.units.push_back(item.unit);
@@ -1824,9 +1863,9 @@ void setupAction(int id) {
         if(delay>=0 && (conflicts(selected) || !r->config.link.empty())) {
             info(tr(L"Conflicting task. Only removal is available.",L"Есть конфликт задач. Доступно только удаление."));return;
         }
-        if(!confirm(selected+wstring(delay<0?tr(L"\nRemove only the Pulse boot task? A running session may continue.",L"\nУдалить задачу Pulse? Активный сеанс может продолжить работу."):
+        if(!confirm(selected+wstring(delay<0?tr(L"\nRemove only the Airkeep boot task? A running session may continue.",L"\nУдалить задачу Airkeep? Активный сеанс может продолжить работу."):
             tr(L"\nCreate or update a Windows boot task? It runs WSL as this account before sign-in and keeps it open. It persists after uninstall. Remove it here before uninstalling. Administrator approval required.",
-               L"\nСоздать или обновить задачу Windows? Она запустит WSL от этой учётной записи до входа и продолжит работу после удаления Pulse. Перед удалением отключите задачу здесь. Требуются права администратора.")))) return;
+               L"\nСоздать или обновить задачу Windows? Она запустит WSL от этой учётной записи до входа и продолжит работу после удаления Airkeep. Перед удалением отключите задачу здесь. Требуются права администратора.")))) return;
         bool ok=changeBoot(panel,selected,delay);
         recordEvent(selected,ok?tr(L"Boot settings changed",L"Задача изменена"):tr(L"Boot change failed",L"Ошибка настройки загрузки"));
         if(!ok) info(tr(L"Windows did not apply the task. Check administrator consent and account policy.",L"Windows не применила задачу. Проверьте права и политику учётной записи."));
@@ -2011,11 +2050,31 @@ void command(int id) {
     InvalidateRect(panel,nullptr,FALSE);
 }
 namespace desk {void emergencyMenu(int);void openMail();}
+namespace islands {
+constexpr UINT shortcut=5134;
+bool enabled{},shortcutEnabled{},conflict{},upper{},apps=true;
+int density=1,order=0,displayIndex=0;
+HWND window{};
+dashboard::J options();
+dashboard::J preview(bool changesOnly=false);
+bool set(const std::string&,int,int);
+void tick(bool force=false);
+void refreshScreens();
+void bind();
+void init();
+void off();
+void shutdown();
+void focus();
+}
 void menu() {
     dismiss();
     auto m=CreatePopupMenu();
-    AppendMenuW(m,MF_STRING,4,tr(L"Open WSL Pulse",L"Открыть WSL Pulse"));
+    AppendMenuW(m,MF_STRING,4,tr(L"Open Airkeep",L"Открыть Airkeep"));
     AppendMenuW(m,MF_STRING,5233,tr(L"Notifications",L"Уведомления"));
+    if(islands::enabled){
+        AppendMenuW(m,MF_STRING,5234,tr(L"Focus Airkeep bar",L"Перейти на панель Airkeep"));
+        AppendMenuW(m,MF_STRING,5235,tr(L"Turn off Airkeep bar",L"Выключить панель Airkeep"));
+    }
     AppendMenuW(m,MF_STRING,Startup,tr(L"Startup and automation",L"Запуск и автоматизация"));
     AppendMenuW(m,MF_STRING,Settings,label(Settings).c_str());
     auto stops=CreatePopupMenu();
@@ -2045,11 +2104,30 @@ void menu() {
     }
     else if(picked==5232)desk::emergencyMenu(picked);
     else if(picked==5233)desk::openMail();
+    else if(picked==5234)islands::focus();
+    else if(picked==5235)islands::off();
     else if(picked>=5200&&picked<5220)desk::awake::picked(picked);
     else if(picked>=5000&&picked<5032)desk::chooseMode(picked-5000);else command(picked);
 }
 #include "desktop.hpp"
 #include "peek.hpp"
+#include "air_islands.hpp"
+void updateAppearance(const dashboard::J& values){
+    const auto next=Appearance::from(values);
+    if(appearance==next)return;
+    appearance=next;
+    appearance.frame(desk::window);
+    for(auto surface:{&desk::primary,&desk::fly::pane}){
+        if(!surface->window)continue;
+        appearance.applyController(surface->controller.Get());
+        InvalidateRect(surface->window,nullptr,TRUE);
+        if(surface->ready)surface->send({{"airTone",{{"dark",!appearance.light()},{"systemDark",!appearance.osLight},
+            {"osGlass",appearance.osGlass},{"osMotion",appearance.osMotion},{"glass",appearance.glass},{"motion",appearance.motion}}}});
+    }
+    if(mini)InvalidateRect(mini,nullptr,TRUE);
+    if(strip)drawStrip();
+    islands::tick(true);
+}
 LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if (hwnd==strip) {
         switch (msg) {
@@ -2152,13 +2230,17 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(msg==WM_RBUTTONUP) {menu();return 0;}
         return DefWindowProcW(hwnd,msg,wp,lp);
     }
-    if (taskbarCreated && msg==taskbarCreated) {desk::fly::hide(true);tooltip(NIM_ADD);dismiss();locateStrip();drawStrip();return 0;}
+    if (taskbarCreated && msg==taskbarCreated) {desk::fly::hide(true);tooltip(NIM_ADD);dismiss();locateStrip();drawStrip();islands::refreshScreens();islands::tick(true);return 0;}
     switch (msg) {
-    case WM_HOTKEY:if(wp==bell::shortcut){desk::fly::toggle(true);return 0;}if(wp>=5000&&wp<=5009)desk::chooseMode(int(wp)-5000);return 0;
+    case WM_HOTKEY:if(wp==islands::shortcut){islands::focus();return 0;}if(wp==bell::shortcut){desk::fly::toggle(true);return 0;}if(wp>=5000&&wp<=5009)desk::chooseMode(int(wp)-5000);return 0;
+    case WM_DISPLAYCHANGE:islands::refreshScreens();islands::tick(true);return 0;
+    case WM_THEMECHANGED:case WM_SETTINGCHANGE:
+        islands::refreshScreens();
+        updateAppearance(desk::load(L"Desktop.v1",dashboard::J::object()));break;
     case showPanel: present();return 0;
     case WM_WTSSESSION_CHANGE:
         if(wp==WTS_SESSION_LOCK||wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT){
-            desk::fly::release();desk::awake::session(false);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();
+            desk::fly::release();desk::awake::session(false);islands::tick(true);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();desk::connections::setup::lockSession();
         }
         else if(wp==WTS_SESSION_UNLOCK)desk::awake::session(true);
         else if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT||wp==WTS_SESSION_LOGON)desk::awake::session(desk::awake::sessionUnlocked());
@@ -2171,11 +2253,15 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         }
         return TRUE;
     case WM_TIMER:
-        if(wp==2) {desk::awake::tick();desk::awake::updateMenu();updateLogin();pollOperations();discoveryTick();desk::poll();desk::fly::tick();}
+        if(wp==2) {desk::awake::tick();desk::awake::updateMenu();updateLogin();pollOperations();discoveryTick();desk::poll();desk::fly::tick();if(islands::enabled)islands::tick();}
         if (wp==1) tick();
         if (wp==2 && scanning.valid() &&
             scanning.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
-            inventory=scanning.get();checked=true;registerRuntimes();
+            inventory=scanning.get();checked=true;
+            scanCadence.complete(inventory.known,inventory.known?!inventory.entries.empty():
+                (!scanCadence.hadGuests&&registeredGuest()),scanTimes[display.scan]);
+            nextScan=scanCadence.next(GetTickCount64(),nextScan);
+            registerRuntimes();
             if(inventory.known && !inventory.entries.empty() &&
                std::none_of(inventory.entries.begin(),inventory.entries.end(),[](auto& d){return d.name==watch.machine;})) {
                 selectMachine(inventory.entries.front().name);
@@ -2213,11 +2299,11 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             InvalidateRect(panel,nullptr,FALSE);return 0;
         }
         if(page==Machines) {
-            if(view==View::Journal) {
+            if(serviceView==View::Journal) {
                 logScroll=std::max(0,logScroll+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));
                 InvalidateRect(panel,nullptr,FALSE);return 0;
             }
-            if(view!=View::List) return 0;
+            if(serviceView!=View::List) return 0;
             int& pos=picker==SelectMachine?menuScroll:unitScroll;
             pos=std::max(0,pos+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));
             InvalidateRect(panel,nullptr,FALSE);return 0;
@@ -2235,14 +2321,14 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         }
         return 0;
     case WM_CHAR:
-        if(page==Machines && !picker && view==View::List) {
+        if(page==Machines && !picker && serviceView==View::List) {
             if(wp==VK_BACK && !search.empty()) search.pop_back();
             if(wp>=32 && wp<127 && search.size()<128) search+=wchar_t(wp);
             unitScroll=0;InvalidateRect(panel,nullptr,FALSE);
         }
         return 0;
     case WM_KEYDOWN:
-        if(page==Machines && view!=View::List) {
+        if(page==Machines && serviceView!=View::List) {
             if(wp==VK_ESCAPE) {command(ReturnList);return 0;}
             if(wp==VK_F5) {command(ReadDetail);return 0;}
         }
@@ -2258,7 +2344,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DESTROY:
         desk::admin::close();desk::awake::stop();
         desk::resumeProcesses();
-        desk::shutdown();
+        islands::shutdown();desk::shutdown();
         Shell_NotifyIconW(NIM_DELETE,&tray);DestroyIcon(tray.hIcon);
         bell::bind(0);desk::fly::release();DestroyWindow(mini);DestroyWindow(strip);PostQuitMessage(0);return 0;
     }
@@ -2267,11 +2353,20 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
+    if(wstring(options).starts_with(L"--setup-private-copy"))
+        return wstring(options)==L"--setup-private-copy"?int(desk::rescue::installation::run()):int(desk::rescue::installation::Invalid);
+    if(wstring(options).starts_with(airtrial::verb))return airtrial::watch(options+wcslen(airtrial::verb));
     if(wstring(options)==L"--pulse-uninstall-service")return int(desk::admin::persistent::uninstall());
     if(wstring(options).starts_with(L"--pulse-service "))return int(desk::admin::persistent::setup(options));
     if(wstring(options).starts_with(L"--pulse-admin "))return desk::admin::worker(options);
-    if(wstring(options)==L"--mcp --inbox")return desk::agent::run(true);
-    if(wstring(options)==L"--mcp")return desk::agent::run();
+    using Endpoint=desk::agent::Endpoint;
+    switch(desk::agent::endpoint(options)){
+        case Endpoint::Inbox:return desk::agent::run(true);
+        case Endpoint::Actions:return desk::agent::run(false,true);
+        case Endpoint::General:return desk::agent::run();
+        case Endpoint::Invalid:return 3;
+        case Endpoint::Other:break;
+    }
     allowGuest=[](const wstring& name){return !guestBlocked(name);};
     if(wstring(options).starts_with(L"--pulse-boot ")) return bootHelper(options);
     SetProcessDPIAware();
@@ -2300,9 +2395,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     panel=CreateWindowExW(WS_EX_TOOLWINDOW,panelClass,L"WSL Pulse",WS_POPUP,
         0,0,1,1,nullptr,nullptr,instance,nullptr);
     strip=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_NOACTIVATE,
-        bandClass,L"WSL Pulse widget",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
+        bandClass,L"Airkeep widget",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
     mini=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,panelClass,
-        L"WSL Pulse preview",WS_POPUP,0,0,1,1,panel,nullptr,instance,nullptr);
+        L"Airkeep preview",WS_POPUP,0,0,1,1,panel,nullptr,instance,nullptr);
     if (!panel || !strip || !mini) return 1;
     // Per-pixel alpha is supplied by UpdateLayeredWindow.
     tray.cbSize=sizeof(tray);tray.hWnd=panel;tray.uID=1;tray.uFlags=NIF_TIP|NIF_ICON|NIF_MESSAGE;
@@ -2312,6 +2407,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     if (!tray.hIcon) tray.hIcon=makeIcon();
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     desk::rescue::recover();
+    appearance=Appearance::from(desk::load(L"Desktop.v1",dashboard::J::object()));
     prefs.read(hasController(),profile);
     selectMachine(stored(L"Distribution"));
     russian=setting(L"Russian",0)!=0;
@@ -2322,7 +2418,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     desk::registerModes();
     desk::admin::persistent::init();
     desk::awake::start();
-    desk::mail::init();bell::init();
+    desk::mail::init();bell::init();islands::init();
     scanScheduler();
     tooltip(NIM_ADD);
     tick();
@@ -2333,7 +2429,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     if(widget) {SetTimer(panel,3,200,nullptr);locateStrip();}
     if(!(login && silent) && !wcsstr(options,L"--tray")) {
         bool welcome=!setting(L"WelcomeSeen",0) && !profile && !setting(L"LoginWSL",0) && !setting(L"Metrics",0);
-        if(welcome&&desk::show(3))remember(L"WelcomeSeen",1);
+        // An ordinary launch honors the saved home page, including on upgrade
+        // from a profile with no WelcomeSeen marker. Setup is available inline.
+        if(welcome&&desk::show())remember(L"WelcomeSeen",1);
         else present();
     }
     MSG msg{};
