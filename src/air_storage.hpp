@@ -60,7 +60,7 @@ void poll(){
         reply(currentOp,std::move(data.result));
     }catch(...){
         progress.reset();
-        if(!discard)reply(currentOp,{{"error",currentOp=="remove"?"unknownResult":"denied"}});
+        if(!discard)reply(currentOp,{{"error",currentOp=="remove"||currentOp=="compress"||currentOp=="expand"?"unknownResult":"denied"}});
     }
 }
 HRESULT choose(HWND owner,wstring& path){
@@ -82,10 +82,14 @@ HRESULT choose(HWND owner,wstring& path){
 }
 void locate(const J& j){
     wstring path;std::vector<airfiles::File> directoryLocks;
-    if(locationsKey.empty()||locationsKey!=j.value("token","")||!j.at("id").is_number_integer()||
-        j.at("id")<1||j.at("id")>32000||!locations.live(GetTickCount64()))
+    const auto token=j.value("token","");
+    bool cleanup=!token.empty()&&token==inventoryKey;
+    if(!j.at("id").is_number_integer()||j.at("id")<1||j.at("id")>32000||
+        !(cleanup?inventory.live(GetTickCount64()):!token.empty()&&token==locationsKey&&locations.live(GetTickCount64())))
         return reply("locate",{{"error","expired"}});
-    if(!locations.validate(j.at("id").get<int>(),path,directoryLocks))return reply("locate",{{"error","changed"}});
+    const auto id=j.at("id").get<int>();
+    if(!(cleanup?airfiles::locate(inventory,id,path,directoryLocks):locations.validate(id,path,directoryLocks)))
+        return reply("locate",{{"error","changed"}});
     // Select the item in Explorer. Never invoke a file or its default handler.
     auto pidl=ILCreateFromPathW(path.c_str());
     if(!pidl)return reply("locate",{{"error","denied"}});
@@ -100,22 +104,25 @@ void handle(const J& j,HWND owner){
         if(op=="cancel"){if(progress)progress->cancel=true;return;}
         if(op=="locate")return locate(j);
         if(worker.valid()||picking)return reply(op,{{"error","busy"}});
-        wstring dir;
+        wstring dir,dumps;
+        unsigned flags=airfiles::Basic;
         airfiles::Review reviewed;
         airfiles::Stamp previous;
         Inventory approved;
-        if(op=="prepare"||op=="remove"){
+        if(op=="prepare"||op=="remove"||op=="compress"||op=="expand"){
             if(inventoryKey.empty()||j.at("token")!=inventoryKey)return reply(op,{{"error","expired"}});
             if(IsUserAnAdmin())return reply(op,{{"error","elevated"}});
-            if(op=="prepare")return reply(op,confirmation.prepare(inventory,j.at("ids")));
-            if(!confirmation.take(inventory,j.at("ids"),j.value("proof",""),reviewed))
+            if(op=="prepare")return reply(op,confirmation.prepare(inventory,j.at("ids"),j.value("mode","delete")));
+            if(!confirmation.take(inventory,j.at("ids"),j.value("proof",""),reviewed,op=="remove"?"delete":op))
                 return reply(op,{{"error","expired"}});
             inventoryKey.clear();
             approved=std::move(inventory);inventory={};
         }else if(op=="scan"){
             inventoryKey.clear();inventory={};confirmation={};
+            if(j.contains("groups")&&!(flags=airfiles::groups(j.at("groups"))))return reply(op,{{"error","unsupported"}});
             dir=airfiles::tempRoot();
             if(dir.empty())return reply(op,{{"error","denied"}});
+            if(flags&airfiles::Crash)dumps=airfiles::join(dir.substr(0,dir.find_last_of(L'\\')),L"CrashDumps");
         }else if(op=="compare"){
             if(locationsKey.empty()||j.at("token")!=locationsKey||!locations.live(GetTickCount64()))
                 return reply(op,{{"error","expired"}});
@@ -133,11 +140,11 @@ void handle(const J& j,HWND owner){
             locationsKey.clear();locations={};
         }else return reply(op,{{"error","unsupported"}});
         progress=std::make_unique<Progress>();discard=false;currentOp=op;nextSignal=0;
-        worker=std::async(std::launch::async,[op,p=progress.get(),previous,dir=std::move(dir),
+        worker=std::async(std::launch::async,[op,p=progress.get(),previous,dir=std::move(dir),dumps=std::move(dumps),flags,
                         files=std::move(approved),reviewed=std::move(reviewed)]{
             Outcome data;
-            if(op=="scan")data.result=airfiles::scanTemp(dir,data.inventory,*p);
-            else if(op=="remove")data.result=airfiles::removeSelected(files,reviewed,*p);
+            if(op=="scan")data.result=airfiles::scanTemp(dir,data.inventory,*p,flags,dumps);
+            else if(op=="remove"||op=="compress"||op=="expand")data.result=airfiles::applySelection(files,reviewed,*p);
             else if(op=="folder"||op=="compare")data.result=airfiles::analyze(dir,data.locations,*p,op=="compare"?&previous:nullptr);
             else if(op=="apps")data.result=airfiles::applications(*p);
             p->finish(data.result);

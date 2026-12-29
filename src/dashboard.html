@@ -1855,6 +1855,15 @@ html[data-flat] #wpulse .center>aside.labRail{background:var(--soft)}
 #wpulse .akProgressBar{display:block;height:6px;width:100%;border:0;accent-color:var(--accent);margin-top:19px;border-radius:3px;overflow:hidden}
 #wpulse .akBlock{padding:12px 14px}
 #wpulse .akBlock h3{margin:4px 10px 12px}
+#wpulse #akCleanSearch{min-width:0;width:min(100%,235px);height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:16px;background:var(--panel)}
+#wpulse .akGroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:7px;margin:12px 0}
+#wpulse .akGroups button.akFile{border:1px solid var(--edge);background:var(--panel);border-radius:11px}
+#wpulse .akGroups button.akFile[aria-pressed=true]{border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--selected)}
+#wpulse .akKeep[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+#wpulse .akPairs{max-height:300px;overflow:auto;scrollbar-gutter:stable}
+#wpulse .akPairs>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));border-block-start:1px solid var(--edge)}
+#wpulse .akPairs>div>.akLine{background:var(--selected);align-self:start}
+#wpulse .akPairs .grow{min-width:0;overflow-wrap:anywhere}
 #wpulse .akFilter{padding:0 0 10px;gap:5px}
 #wpulse .akFilter>button:not(.action){display:flex;align-items:center;padding:7px 10px;color:var(--sub)}
 #wpulse .akFilter>button[aria-pressed=true]{color:var(--accent);background:var(--selected)}
@@ -11397,7 +11406,7 @@ function openPage(page){
 const airDisk=(()=>{
  let task=null,reports=[],lastDrive=null
  const state={clean:fresh(),space:fresh()}
- function fresh(){return {error:'',partial:false,beyondBudget:0,files:null,links:0,bytes:0,compared:false,report:null,read:0,comparedCount:0,root:'',phase:'start',rows:[],picked:new Set(),page:0,kind:'all',count:0,ignored:0,filter:'',focus:0,scannedAt:0,tile:-1,listOnly:false,folded:new Set(),excluded:new Set(),older:0,olderBytes:0,sortBy:'size',threshold:0}}
+ function fresh(){return {error:'',partial:false,beyondBudget:0,files:null,links:0,bytes:0,compared:false,report:null,read:0,comparedCount:0,root:'',phase:'start',rows:[],picked:new Set(),page:0,kind:'all',count:0,ignored:0,filter:'',focus:0,scannedAt:0,tile:-1,listOnly:false,folded:new Set(),excluded:new Set(),kept:new Map(),listPlan:false,compression:0,missing:[],dumps:'',mode:'delete',older:0,olderBytes:0,sortBy:'size',threshold:0}}
  const fmt=n=>Number(n||0).toLocaleString(s.lang?'ru-RU':'en-US'),exact=n=>fmt(n)+T(' bytes',' байт')
  const size=n=>{
    if(n<1024)return exact(n)
@@ -11537,6 +11546,20 @@ const airDisk=(()=>{
  function checkpointLink(){
    return before?'<div class="h wrap akPath">'+I('time',15)+T('Storage baseline · ','Замер места · ')+clockAt(before.at)+'<span class="push"></span>'+b('check','right',T('Compare storage','Сравнить место'))+'</div>':''
  }
+ const categories=['tmp','log','nested','trace','crash'],enabled=new Set(categories.slice(0,2))
+ function labelOf(k){
+   return ({tmp:T('Temporary','Временные'),log:T('Logs','Журналы'),nested:T('Subfolders','Подпапки'),trace:T('Traces','Трассировки'),crash:T('Crash dumps','Дампы сбоев')})[k]||''
+ }
+ function actionName(mode){
+   return mode==='compress'?T('Compress','Сжать'):mode==='expand'?T('Decompress','Распаковать'):T('Delete permanently','Удалить навсегда')
+ }
+ function scope(){
+   const note=['Temp · .tmp','Temp · .log',T('Temp · .tmp / .log · 2 levels','Temp · .tmp / .log · 2 уровня'),'Temp · .etl / .blg','CrashDumps · .exe.*.dmp']
+   return '<section class="akBlock"><h3>'+T('Where to look','Где искать')+'</h3><div class="akGroups">'+categories.map((k,i)=>{
+     const on=enabled.has(k)
+     return btn('disk:group:'+k,'<span class="akBox">'+(on?I('tick',13):'')+'</span>'+line(labelOf(k)+' · '+(i<2?7:30)+T('+ days','+ дней'),note[i]),'akFile','aria-pressed="'+on+'"')
+   }).join('')+'</div><small>'+T('Crash dumps may be needed for diagnostics. Nothing is selected for changes after scanning.','Дампы могут понадобиться для диагностики сбоев. После поиска файлы нужно выбрать вручную.')+'</small></section>'
+ }
  function opening(space){
    const volumes=live.volumes||[]
    const v=space?(lastDrive||caution()||volumes[0]):volumes.find(v=>v.drive===tempDrive)
@@ -11544,19 +11567,19 @@ const airDisk=(()=>{
    const dial=ratio!=null?'<div class="akDial" style="--pct:'+Math.max(0,Math.min(100,ratio))+'%"><div><b>'+ratio+'%</b>'+esc(v.drive)+'</div></div>':glyph(space?'folder':'brush')
    return '<article class="akHero h wrap">'+dial+'<div class="grow"><h2>'+(space?T('Find what takes up space','Что занимает место'):T('Check temporary files','Проверка временных файлов'))+'</h2>'+
     '<small>'+(ratio!=null?esc(v.drive)+' · '+size(Math.round(v.free*1048576))+T(' free of ',' свободно из ')+size(Math.round(v.total*1048576))+'<br>':'')+(space?T('Compare file contents and folder sizes or review installed apps. Read-only.','Сравните содержимое файлов, размеры папок и установленных программ. Только просмотр.'):
-     T('Only .tmp and .log files in your temporary folder, last modified at least 7 days ago. Nothing is selected automatically.','Только файлы .tmp и .log во временной папке пользователя, без изменений 7 дней и дольше. Вы сами выбираете файлы.'))+'</small></div>'+
-     b(space?'folder':'scan',space?'folder':'search',space?T('Choose a folder','Выбрать папку'):T('Scan files','Найти файлы'),'accent',task?'disabled':'')+'</article>'+
+     T('Choose categories, then review each file. You can compress or remove selected files.','Выберите категории и проверьте найденные файлы. Отмеченные файлы можно сжать или удалить.'))+'</small></div>'+
+     b(space?'folder':'scan',space?'folder':'search',space?T('Choose a folder','Выбрать папку'):T('Scan files','Найти файлы'),'accent',task||!space&&!enabled.size?'disabled':'')+'</article>'+(space?'':scope())+
     '<div class="akCards">'+(space?
       card('copies',T('Duplicates','Дубликаты'),T('Match size, then check every byte. Count hard links only once.','После совпадения размеров сравним каждый байт. Жёсткие ссылки считаем один раз.'))+
       card('appWindow',T('Installed applications','Установленные приложения'),T('Estimates from installers, shown separately from your documents.','Оценки установщиков отдельно от личных документов.'),b('apps','list',T('View list','Открыть список'),'',task?'disabled':'')):
-      card('shield',T('Excluded from cleanup','Что исключено'),T('Personal folders, downloads, links, hidden or locked files and unknown formats. Only the top level of the temporary folder is checked.','Личные папки, загрузки, ссылки, скрытые и занятые файлы, неизвестные форматы. Проверяем только верхний уровень временной папки.'))+
+      card('shield',T('Excluded from cleanup','Что исключено'),T('Personal folders, downloads, links, hidden or locked files and unknown formats.','Личные папки, загрузки, ссылки, скрытые и занятые файлы, неизвестные форматы.'))+
       card('folder',T('Looking for larger files?','Ищете крупные файлы?'),T('Inspect any local folder without deleting anything.','Проверьте выбранную папку на локальном диске без удаления.'),b('space','drive',T('Explore storage','Анализ места'))))+'</div>'+history()
  }
  function glyph(k){return '<span class="akDisc">'+I(k,24)+'</span>'}
  function card(k,t,sub,extra=''){return '<article class="akCard">'+glyph(k)+'<div><b>'+t+'</b><small>'+sub+'</small>'+extra+'</div></article>'}
  function history(){
    if(!reports.length)return ''
-   return '<div class="akBlock"><h3>'+T('This session','За сеанс')+'</h3>'+reports.slice(0,5).map(r=>'<div class="akLine h wrap">'+I('time',16)+esc(r.when)+'<b>'+exact(r.bytes)+'</b><small>'+fmt(r.removed)+T(' removed · ',' удалено · ')+fmt(r.skipped)+T(' skipped',' пропущено')+'</small></div>').join('')+'</div>'
+   return '<div class="akBlock"><h3>'+T('This session','За сеанс')+'</h3>'+reports.slice(0,5).map(r=>'<div class="akLine h wrap">'+I('time',16)+esc(r.when)+'<b>'+exact(r.bytes)+'</b><small>'+(r.mode&&r.mode!=='delete'?actionName(r.mode)+' · '+fmt(r.changed)+' · ':fmt(r.removed)+T(' removed · ',' удалено · '))+fmt(r.skipped)+T(' skipped',' пропущено')+'</small></div>').join('')+'</div>'
  }
  function launchers(){
    return '<div class="akDisk akShort"><div class="akCards">'+
@@ -11565,7 +11588,7 @@ const airDisk=(()=>{
  }
  function pending(x){
    const stopping=x.phase==='stopping'
-   return '<div class="akBlock"><div class="akProgress h wrap" role="status" aria-live="polite">'+glyph(x.deleting?'trash':'search')+line(stopping?T('Stopping after the current file…','Остановка после текущего файла…'):x.deleting?T('Checking and removing selected files…','Проверяем и удаляем выбранные файлы…'):x.op==='prepare'?T('Checking the selection…','Проверяем выбор…'):x.op==='compare'?T('Looking for identical files…','Ищем одинаковые файлы…'):x.op==='apps'?T('Reading installed apps…','Получаем список программ…'):T('Scanning…','Проверяем файлы…'),'<span id="akProgressText">'+counts(x)+'</span>')+b('cancel','stop',tr('Cancel'),'',stopping?'disabled':'')+'</div><progress class="akProgressBar" aria-label="'+T('In progress','Выполняется')+'"></progress></div>'
+   return '<div class="akBlock"><div class="akProgress h wrap" role="status" aria-live="polite">'+glyph(x.deleting?x.op==='remove'?'trash':'drive':'search')+line(stopping?T('Stopping after the current file…','Остановка после текущего файла…'):x.deleting&&x.op!=='remove'?actionName(x.op)+' · NTFS…':x.deleting?T('Checking and removing selected files…','Проверяем и удаляем выбранные файлы…'):x.op==='prepare'?T('Checking the selection…','Проверяем выбор…'):x.op==='compare'?T('Looking for identical files…','Ищем одинаковые файлы…'):x.op==='apps'?T('Reading installed apps…','Получаем список программ…'):T('Scanning…','Проверяем файлы…'),'<span id="akProgressText">'+counts(x)+'</span>')+b('cancel','stop',tr('Cancel'),'',stopping?'disabled':'')+'</div><progress class="akProgressBar" aria-label="'+T('In progress','Выполняется')+'"></progress></div>'
  }
  function counts(x){
    const comparing=x.stage==='compare'
@@ -11578,44 +11601,64 @@ const airDisk=(()=>{
  }
  function eligibleRows(x,kind=x.kind){
    return x.rows.filter(r=>!x.excluded.has(r.id)&&(kind==='all'||kind===r.kind)&&
+     (!x.filter||r.name.toLowerCase().includes(x.filter.toLowerCase()))&&
+     (!x.compression||r.packable&&!!r.compressed===(x.compression===2))&&
      (!x.threshold||Number.isFinite(r.modified)&&r.modified<=x.scannedAt-x.threshold*86400000))
  }
  function cleanFilters(x,all,marks){
-   const filters=['all','tmp','log'].map((k,i)=>btn('disk:kind:'+k,[T('All','Все'),T('Temporary','Временные'),T('Logs','Журналы')][i]+
+   const filters=['all',...enabled].map(k=>btn('disk:kind:'+k,(k==='all'?T('All','Все'):labelOf(k))+
      ' · '+eligibleRows(x,k).length,'','aria-pressed="'+(x.kind===k)+'"')).join('')
-   const ages=[0,30,90].map(days=>btn('disk:age:'+days,(days||7)+T('+ days','+ дней'),'','aria-pressed="'+(x.threshold===days)+'"')).join('')
+   const ages=[0,30,90].map(days=>btn('disk:age:'+days,days?days+T('+ days','+ дней'):T('Any age','Все сроки'),'','aria-pressed="'+(x.threshold===days)+'"')).join('')
+   const tool=x.rows.some(r=>r.packable)?[1,2].filter(v=>x.rows.some(r=>r.packable&&!!r.compressed===(v===2))).map(v=>btn('disk:packFilter:'+v,v===1?T('Can compress','Можно сжать'):T('Can decompress','Можно распаковать'),'','aria-pressed="'+(x.compression===v)+'"')).join(''):''
+   const search='<input id="akCleanSearch" type="search" maxlength="128" placeholder="'+esc(T('File or folder','Файл или папка'))+'" aria-label="'+esc(T('Search results','Поиск по результатам'))+'" value="'+esc(x.filter)+'">'
    const order=b('sort','down',x.sortBy==='size'?T('Largest first','Крупные сверху'):T('Oldest first','Старые сверху'))
    return '<div class="h wrap akFilter">'+filters+'<span class="push"></span>'+b('select','',marks===all.length&&marks?T('Deselect shown','Снять выбор в фильтре'):T('Select filtered','Выбрать по фильтру'),'',!all.length?'disabled':'')+
     '</div><div class="h wrap akFilter">'+ages+'<span class="push"></span>'+(x.excluded.size?b('include','refresh',T('Excluded · ','Исключено · ')+x.excluded.size):'')+order+'</div>'+
+    '<div class="h wrap akFilter">'+search+tool+'<span class="push"></span>'+(x.picked.size?b('clearPicks','close',T('Clear selection','Снять весь выбор')):'')+'</div>'+
     '<div class="akNote">'+T('Applies to all pages in the current filter. Exclusions last until the next scan.','Выбор действует на все страницы по фильтру. Исключения сохраняются до нового поиска.')+'</div>'
  }
- function selectionReport(rows){
-   const groups=['tmp','log'].map((kind,i)=>{
+ function selectionReport(rows,mode){
+   const parts=categories.map(kind=>{
      const files=rows.filter(r=>r.kind===kind)
-     return files.length?[[T('Scratch files','Временные файлы'),T('Logs','Журналы')][i]+' · '+files.length,
-       size(files.reduce((a,r)=>a+r.bytes,0)),i?T('Diagnostic evidence will be lost','Будет потерян журнал диагностики'):T('May include recovery data','Возможны данные восстановления')]:null
+     return files.length?[labelOf(kind)+' · '+files.length,size(files.reduce((a,r)=>a+r.bytes,0)),
+       mode!=='delete'?T('Contents retained','Содержимое сохраняется'):kind==='tmp'||kind==='nested'?T('May include recovery data','Возможны данные восстановления'):T('Diagnostic evidence will be lost','Будут потеряны данные диагностики')]:null
    }).filter(Boolean)
-   return stats(groups)+cautionLine(T('Check every selected file, including those outside the last filter. Close installers and keep files you do not recognize.','Проверьте все отмеченные файлы, включая скрытые фильтром. Закройте установщики и оставьте незнакомые файлы.'))
+   return stats(parts)+cautionLine(T('Check every selected file, including those outside the last filter. Close installers and keep files you do not recognize.','Проверьте все отмеченные файлы, включая скрытые фильтром. Закройте установщики и оставьте незнакомые файлы.'))
+ }
+ function packing(rows,total){
+   if(!rows.length||total>1073741824||rows.some(r=>!r.packable||!!r.compressed!==!!rows[0].compressed))return ''
+   return rows[0].compressed?'expand':'compress'
+ }
+ function missingSources(x){
+   return x.missing?.length?cautionLine(T('Unavailable or missing · ','Нет доступа или папка отсутствует · ')+x.missing.map(t=>t==='crash'?'CrashDumps':'Temp').join(', ')):''
  }
  function clean(x){
    const review=x.phase==='review',chosen=x.rows.filter(r=>x.picked.has(r.id)),sum=chosen.reduce((a,r)=>a+r.bytes,0)
    const all=review?chosen:eligibleRows(x).sort((a,b)=>x.sortBy==='size'?b.bytes-a.bytes:a.modified-b.modified)
    const marks=all.filter(r=>x.picked.has(r.id)).length
-   const badge=review?glyph('shield'):glyph('file')
-   const summary='<article class="akHero h wrap">'+badge+line(review?T('Confirm permanent deletion','Подтвердите безвозвратное удаление'):T('Files found · ','Найдено файлов · ')+fmt(x.rows.length),review?
-     T('These files will bypass the Recycle Bin. This action cannot be undone. Changed or locked files will be skipped.','Файлы будут удалены без корзины. Отменить удаление нельзя. Изменённые и занятые файлы будут пропущены.'):
-     esc(x.root||'')+' · '+counts(x)+(x.partial?' · '+T('Scan limit reached','Достигнут предел проверки'):''))+
-     '<div class="akAmount">'+exact(sum)+'<small>'+T('Selected ','Выбрано ')+fmt(chosen.length)+'</small></div></article>'
-   const filters=review?selectionReport(chosen):cleanFilters(x,all,marks)
-   const controls='<div class="akFoot h wrap">'+b(review?'back':'scan',review?'left':'refresh',review?T('Change selection','Изменить выбор'):T('Rescan','Проверить снова'),'',!review&&task?'disabled':'')+
-    '<small>'+T('File sizes, not guaranteed free space','Размер файлов может отличаться от места на диске')+'</small><span class="push"></span>'+
-    b(review?'apply':'review',review?'trash':'right',review?T('Delete permanently','Удалить навсегда'):T('Review selection','Проверить выбор'),review?'akDanger':'accent',!chosen.length||task?'disabled':'')+'</div>'
+   const pack=packing(chosen,sum),change=review&&x.mode!=='delete',danger=review&&!change
+   const title=danger?T('Confirm permanent deletion','Подтвердите безвозвратное удаление'):change?actionName(x.mode)+' · NTFS':T('Files found · ','Найдено файлов · ')+fmt(x.rows.length)
+   const detail=danger?T('These files will bypass the Recycle Bin. This action cannot be undone. Changed or locked files will be skipped.','Файлы будут удалены без корзины. Отменить удаление нельзя. Изменённые и занятые файлы будут пропущены.'):
+     change?(x.mode==='expand'?T('Keep the files and remove compression. This takes additional disk space.','Файлы останутся на месте без сжатия. Потребуется больше места на диске.'):
+       T('Keep the files in place. Savings vary. To undo, scan again and choose Decompress.','Файлы останутся на месте. Экономия зависит от содержимого. Для отмены повторите поиск и нажмите «Распаковать».')):
+     counts(x)+(x.partial?' · '+T('Partial results','Неполные данные'):'')
+   const summary='<article class="akHero h wrap">'+glyph(review?'shield':'file')+line(title,detail)+'<div class="akAmount">'+exact(sum)+'<small>'+T('Selected ','Выбрано ')+fmt(chosen.length)+'</small></div></article>'
+   const filters=review?selectionReport(chosen,x.mode):missingSources(x)+cleanFilters(x,all,marks)
+   const mode=review?x.mode:pack
+   const controls='<div class="akFoot h wrap">'+b(review?'back':'reset','left',review?T('Change selection','Изменить выбор'):T('Categories','Категории'))+
+    (review?'':ib('disk:scan','refresh',T('Rescan','Проверить снова')))+'<span class="push"></span>'+
+    (!review&&pack?b('review:'+pack,'drive',actionName(pack)+' · NTFS','accent',task?'disabled':''):'')+
+    b(review?'apply':'review',change?'drive':'trash',review?actionName(mode):T('Review deletion','К удалению'),danger?'akDanger':!review&&pack?'':'accent',!chosen.length||task?'disabled':'')+'</div>'
+   const why=review?'':'<div class="akNote">'+T('Compression is optional on NTFS for files of 64 KiB to 256 MiB. Select up to 1 GiB in the same compression state.','На NTFS можно сжать файлы от 64 КиБ до 256 МиБ. Выберите до 1 ГиБ только сжатых или только несжатых файлов.')+'</div>'
    return summary+'<section class="akBlock">'+filters+pageRows(x,all,r=>{
-     const title='<bdi>'+esc(r.name)+'</bdi>',sel=x.picked.has(r.id)
-     const body=I('file',17)+line(title,esc(x.root)+'\\'+title)+'<span class="akNum">'+(review?exact(r.bytes):size(r.bytes))+'<small>'+fileDate(r.modified)+'</small></span>'
-     return review?'<div class="akFile">'+body+'</div>':'<div class="akData h">'+btn('disk:pick:'+r.id,'<span class="akBox">'+(sel?I('tick',13):'')+'</span>'+body,'akFile','aria-pressed="'+sel+'"')+
-       ib('disk:exclude:'+r.id,'close',T('Exclude until the next scan','Исключить до нового поиска'))+'</div>'
-    })+(!all.length?'<div class="akNote">'+T('No files match the current filters.','Нет файлов по текущему фильтру.')+'</div>':'')+'</section>'+controls
+     const path=(r.kind==='crash'?x.dumps:x.root)+'\\'+r.name
+     const days=Math.max(0,Math.floor((x.scannedAt-r.modified)/86400000))
+     const hint=labelOf(r.kind)+(Number.isFinite(days)?' · '+days+T(' days',' дн.'):'')+(r.compressed?T(' · compressed',' · сжат'):r.packable?' · NTFS':'')+(Number.isSafeInteger(r.allocated)?T(' · on disk ',' · на диске ')+size(r.allocated):'')
+     const title='<bdi>'+esc(r.name.split('\\').pop())+'</bdi>',sel=x.picked.has(r.id)
+     const body=I('file',17)+line(title,esc(hint)+'<br><bdi>'+esc(path)+'</bdi>')+'<span class="akNum">'+(review?exact(r.bytes):size(r.bytes))+'<small>'+fileDate(r.modified)+'</small></span>'
+     return '<div class="akData h">'+(review?'<div class="akFile">'+body+'</div>':btn('disk:pick:'+r.id,'<span class="akBox">'+(sel?I('tick',13):'')+'</span>'+body,'akFile','aria-pressed="'+sel+'"'))+
+       ib('disk:locate:'+r.id,'external',T('Show in File Explorer','Показать в Проводнике'))+(review?'':ib('disk:exclude:'+r.id,'close',T('Exclude until the next scan','Исключить до нового поиска')))+'</div>'
+    })+(!all.length?'<div class="akNote">'+T('No files match the current filters.','Нет файлов по текущему фильтру.')+'</div>':'')+why+'</section>'+controls
  }
  function pageRows(x,all,make){
    const step=18
@@ -11625,7 +11668,7 @@ const airDisk=(()=>{
      '<span>'+(a+1)+'–'+Math.min(a+step,all.length)+' / '+fmt(all.length)+'</span>'+b('next','right',T('Next','Далее'),'',a+step>=all.length?'disabled':'')+'</div>':'')
  }
  function reason(k){
-  return ({unknownResult:T('Check the folder before trying again. Some files may already have been deleted.','Проверьте папку перед повтором. Часть файлов могла быть удалена.'),elevated:T('Open Airkeep normally to clean your own temporary folder.','Запустите Airkeep без повышения прав, чтобы очистить свою временную папку.'),denied:T('Access denied or folder unavailable','Нет доступа к папке или папка недоступна'),changed:T('File or folder has changed','Файл или папка изменились'),busy:T('In use or inaccessible','Занят или нет доступа'),unsupported:T('Only local, ordinary folders can be checked','Доступны только обычные папки на локальном диске'),expired:T('This scan has expired. Scan again.','Результаты устарели. Запустите проверку снова.'),cancel:T('Cancelled','Отменено'),limit:T('Scan limit reached','Достигнут предел проверки')})[k]||T('Could not complete the operation','Не удалось завершить операцию')
+  return ({space:T('Insufficient working space','Недостаточно места для операции'),unknown:T('Compression result unknown. Scan again.','Результат сжатия неизвестен. Повторите поиск.'),unknownResult:T('Check the folder before trying again. Some changes may already have applied.','Проверьте папку перед повтором. Часть изменений могла примениться.'),elevated:T('Open Airkeep normally to clean your own temporary folder.','Запустите Airkeep без повышения прав, чтобы очистить свою временную папку.'),denied:T('Access denied or folder unavailable','Нет доступа к папке или папка недоступна'),changed:T('File or folder has changed','Файл или папка изменились'),busy:T('In use or inaccessible','Занят или нет доступа'),unsupported:T('Only local, ordinary folders can be checked','Доступны только обычные папки на локальном диске'),expired:T('This scan has expired. Scan again.','Результаты устарели. Запустите проверку снова.'),cancel:T('Cancelled','Отменено'),limit:T('Scan limit reached','Достигнут предел проверки')})[k]||T('Could not complete the operation','Не удалось завершить операцию')
  }
  function volumeChange(r){
    const a=r.availableBefore,b=r.availableAfter
@@ -11638,12 +11681,14 @@ const airDisk=(()=>{
      '<b class="akNum"'+(measured?tip(exact(a)+' → '+exact(b)):'')+'>'+label+'</b></section>'
  }
  function result(x){
-   const r=x.report
-   const title=r.cancelled?T('Deletion stopped','Удаление остановлено'):!r.removed?T('No files removed','Файлы не удалены'):
+   const r=x.report,packed=r.mode&&r.mode!=='delete'
+   const title=packed?(r.cancelled?T('Operation stopped','Операция остановлена'):r.skipped?T('Some files were skipped','Часть файлов пропущена'):T('Operation finished','Операция завершена')):
+     r.cancelled?T('Deletion stopped','Удаление остановлено'):!r.removed?T('No files removed','Файлы не удалены'):
      r.skipped?T('Some files were skipped','Часть файлов пропущена'):T('Cleanup finished','Очистка завершена')
-   return '<article class="akHero h wrap">'+glyph(r.cancelled?'stop':r.skipped?'shield':'tick')+line(title,r.removed?T('Deleted files cannot be restored by Airkeep.','Airkeep не может вернуть удалённые файлы.'):T('Review the details before checking again.','Изучите причины перед повторной проверкой.'))+
-    b('scan','refresh',T('Check again','Проверить снова'),'accent',task?'disabled':'')+'</article><div class="akCards three">'+
-    card('file',exact(r.planned),T('Selected','Выбрано'))+card('trash',exact(r.bytes),T('Removed files · ','Удалено файлов · ')+fmt(r.removed))+card('shield',fmt(r.skipped),T('Skipped or left untouched','Пропущено или не обработано'))+'</div>'+
+   const note=packed?T('Files were not deleted. Scan again to reverse compression.','Файлы не удалялись. Чтобы изменить сжатие, повторите поиск.'):r.removed?T('Deleted files cannot be restored by Airkeep.','Airkeep не может вернуть удалённые файлы.'):T('Review the details before checking again.','Изучите причины перед повторной проверкой.')
+   return '<article class="akHero h wrap">'+glyph(r.cancelled?'stop':r.skipped?'shield':'tick')+line(title,note)+
+    b('reset','left',T('Categories','Категории'))+b('scan','refresh',T('Check again','Проверить снова'),'accent',task?'disabled':'')+'</article><div class="akCards three">'+
+    card('file',exact(r.planned),T('Selected','Выбрано'))+(packed?card('drive',size(r.allocatedBefore)+' → '+size(r.allocatedAfter),T('On disk · changed ','На диске · изменено ')+fmt(r.changed)):card('trash',exact(r.bytes),T('Removed files · ','Удалено файлов · ')+fmt(r.removed)))+card('shield',fmt(r.skipped),T('Skipped or left untouched','Пропущено или не обработано'))+'</div>'+
     volumeChange(r)+(r.issues?.length?'<section class="akBlock">'+pageRows(x,r.issues,t=>'<div class="akLine">'+line(esc(t.name),reason(t.reason))+'</div>')+'</section>':'')+history()
  }
  const fileDate=t=>Number.isSafeInteger(t)&&t>0&&t<8640000000000000?
@@ -11684,6 +11729,16 @@ const airDisk=(()=>{
      (focus.id?b('locate:'+focus.id,'external',T('Locate','Показать')):'')+ib('disk:tileOff','close',tr('Close'))+'</div>':''
    return '<div class="akPath h wrap"><span class="grow">'+T('Area shows size. Select a folder to zoom in.','Площадь пропорциональна размеру. Нажмите на папку, чтобы войти.')+'</span>'+toggle+'</div>'+
     '<div class="akTiles" role="group" aria-label="'+esc(T('Size map','Карта размеров'))+'">'+draw(rows,capacity)+'</div>'+explain
+ }
+ function keepPlan(x){
+   if(!x.kept.size)return ''
+   const pairs=[...x.kept.values()],extra=pairs.flatMap(g=>g.others),n=extra.reduce((s,r)=>s+r.bytes,0)
+   const head='<div class="h wrap akPath">'+line(T('Review list · ','Список для проверки · ')+fmt(extra.length)+' · '+size(n),
+     T('Keeps the paths visible when you chose a copy, across filters. No files will be deleted.','Запомнили видимые при выборе пути, включая скрытые текущим фильтром. Файлы не удаляются.'))+
+     b('listPlan',x.listPlan?'up':'down',x.listPlan?T('Collapse','Свернуть'):T('Check paths','Проверить пути'))+b('forgetPlan','close',T('Reset choices','Сбросить выбор'))+'</div>'
+   if(!x.listPlan)return head
+   const item=(r,keep)=>'<div class="h akLine">'+I(keep?'tick':'file',16)+line(keep?T('Keep','Оставить'):T('Check','Проверить'),'<bdi>'+esc(r.path)+'</bdi>')+ib('disk:locate:'+r.id,'external',T('Show in File Explorer','Показать в Проводнике'))+'</div>'
+   return head+'<div class="akPairs">'+pairs.map(g=>'<div>'+item(g.keep,true)+'<div>'+g.others.map(r=>item(r,false)).join('')+'</div></div>').join('')+'</div>'
  }
  function duplicates(x,chosen,make){
    // Display savings only within the visible set. Hidden matches or filtered
@@ -11765,7 +11820,7 @@ const airDisk=(()=>{
    const budget=x.kind==='dup'&&x.beyondBudget>0?'<div class="akLine h">'+I('info',16)+line(
      T('Comparison limited to 2 GiB','Лимит чтения — 2 ГиБ'),
      T('Files left to check · ','Осталось проверить файлов · ')+fmt(x.beyondBudget)+T('. Choose a smaller folder to include more candidates.','. Выберите папку меньшего размера для более полной проверки.'))+'</div>':''
-   const extra=browsing?mapOf(x,chosen,capacity):x.kind==='older'?olderSummary(x):app?appOverview(chosen):''
+   const extra=browsing?mapOf(x,chosen,capacity):x.kind==='dup'?keepPlan(x):x.kind==='older'?olderSummary(x):app?appOverview(chosen):''
    const list=x.kind==='dup'?duplicates:pageRows
    return header+'<section class="akBlock">'+filters+crumbs+budget+extra+(detail?'<small class="akPath">'+detail+'</small>':'')+(chosen.length?list(x,chosen,r=>{
      const title='<bdi>'+esc(r.name)+'</bdi>'
@@ -11774,18 +11829,21 @@ const airDisk=(()=>{
      const strip=browsing&&capacity?'<span class="akShare" aria-hidden="true"><i style="width:'+share(r)+'%"></i></span>':''
      const body=I(app?'appWindow':r.kind==='folders'?'folder':'file',17)+line(title,esc(path)+strip)+
         '<span class="akNum">'+(app&&!r.bytes?'—':size(r.bytes))+portion(r)+'</span>'
-     return '<div class="akData h">'+(r.kind==='folders'?btn('disk:enter:'+r.id,body+I('right',15),'akFile'):'<div class="akFile">'+body+'</div>')+(!app?ib('disk:locate:'+r.id,'external',T('Show in File Explorer','Показать в Проводнике')):ib('disk:startup:'+r.id,'startup',T('Find in Startup','Найти в автозагрузке')))+ib('disk:hide:'+r.id,'close',T('Hide this row','Скрыть строку'))+'</div>'
+     const keep=x.kept.get(r.group)?.keep.id===r.id
+     const pick=r.kind==='dup'&&r.group?b('keep:'+r.id,keep?'tick':'',keep?T('Kept','Оставим'):T('Keep','Оставить'),'akKeep','aria-pressed="'+!!keep+'"'+(!keep&&!chosen.some(t=>t!==r&&t.group===r.group)?' disabled':'')):''
+     return '<div class="akData h">'+(r.kind==='folders'?btn('disk:enter:'+r.id,body+I('right',15),'akFile'):'<div class="akFile">'+body+'</div>')+pick+(!app?ib('disk:locate:'+r.id,'external',T('Show in File Explorer','Показать в Проводнике')):ib('disk:startup:'+r.id,'startup',T('Find in Startup','Найти в автозагрузке')))+ib('disk:hide:'+r.id,'close',T('Hide this row','Скрыть строку'))+'</div>'
    }):'<div class="akLine">'+(browsing?(!x.picked.size&&!capacity&&!x.partial&&!x.ignored?
         T('No counted files here','Учтённых файлов здесь нет'):T('No visible subfolders or top 200 files here. Open this location to see more.','Здесь нет видимых подпапок и файлов из 200 крупнейших. Остальное можно посмотреть в Проводнике.')):x.kind==='dup'&&x.partial?T('No matches in the checked files','В проверенной части совпадений нет'):T('No matches','Совпадений нет'))+
         (browsing&&root?ib('disk:locate:'+root.id,'external',T('Show in File Explorer','Показать в Проводнике')):'')+'</div>')+'</section>'
  }
  document.addEventListener('input',e=>{
-   if(e.target.id!=='akSearch')return
-   const x=state.space
+   const k=e.target.id
+   if(!['akSearch','akCleanSearch'].includes(k))return
+   const x=k==='akCleanSearch'?state.clean:state.space
    x.filter=e.target.value.slice(0,128);x.page=0
    const pos=e.target.selectionStart
    redraw(false)
-   const field=$('#akSearch')
+   const field=$('#'+k)
    if(field){field.focus({preventScroll:true});field.setSelectionRange(pos,pos)}
  })
  function view(){
@@ -11795,7 +11853,7 @@ const airDisk=(()=>{
    else if(x.phase==='start')content=opening(space)
    else if(x.phase==='result')content=result(x)
    else if(['list','review'].includes(x.phase))content=space?analysis(x):clean(x)
-   else content='<article class="akHero h wrap">'+glyph(x.phase==='empty'?'tick':'shield')+line(x.phase==='empty'?T('No eligible files found','Подходящих файлов нет'):x.phase==='cancelled'?T('Check cancelled','Проверка отменена'):reason(x.error),counts(x)+(x.partial?' · '+reason('limit'):'')+(x.error==='unknownResult'?'':' · '+T('No changes made','Ничего не изменено')))+b('reset','left',T('Back','Назад'))+b(space?x.op:'scan','refresh',T('Try again','Повторить'),'accent',task?'disabled':'')+'</article>'
+   else content=missingSources(x)+'<article class="akHero h wrap">'+glyph(x.phase==='empty'&&!x.partial?'tick':'shield')+line(x.phase==='empty'?(x.partial?T('No matches in the checked files','В проверенной части совпадений нет'):T('No eligible files found','Подходящих файлов нет')):x.phase==='cancelled'?T('Check cancelled','Проверка отменена'):reason(x.error),counts(x)+(x.partial?' · '+T('Partial results','Неполные данные'):'')+(x.error==='unknownResult'?'':' · '+T('No changes made','Ничего не изменено')))+b('reset','left',T('Back','Назад'))+b(space?x.op:'scan','refresh',T('Try again','Повторить'),'accent',task?'disabled':'')+'</article>'
    return '<div class="akDisk" id="akDisk" data-air-literal>'+(!space?heading(x):'')+content+(space&&(!busy(x)&&(x.phase==='start'||before))?spaceCheck():'')+(!space&&['start','empty','result'].includes(x.phase)?watchPanel():'')+(task&&task!==x?'<div class="akLine">'+b(task===state.clean?'open':'space','time',T('View ongoing check','Перейти к текущей проверке'))+'</div>':'')+'</div>'
  }
  function redraw(top=true){
@@ -11806,10 +11864,15 @@ const airDisk=(()=>{
  }
  function run(op,x){
    if(task)return
-   const deleting=op==='remove'
-   if(deleting&&(!x.token||x.phase!=='review'||!x.picked.size||!x.proof))return
+   const deleting=['remove','compress','expand'].includes(op)
+   if(deleting&&((op==='remove'?'delete':op)!==x.mode||!x.token||x.phase!=='review'||!x.picked.size||!x.proof))return
    const request={op}
+   if(op==='scan'){
+     if(!enabled.size)return
+     if(enabled.size!==2||!enabled.has('tmp')||!enabled.has('log'))request.groups=categories.filter(k=>enabled.has(k))
+   }
    if(op==='prepare'){
+     if(x.mode!=='delete')request.mode=x.mode
      if(!x.token||x.phase!=='list'||!x.picked.size)return
      request.token=x.token;request.ids=[...x.picked]
      x.proof='';x.op=op;x.phase='preparing'
@@ -11838,7 +11901,7 @@ const airDisk=(()=>{
    if(data.op==='prepare'){
      const total=x.rows.reduce((n,r)=>n+(x.picked.has(r.id)?r.bytes:0),0)
      if(x.phase==='stopping')x.phase='list'
-     else if(data.error||!data.proof||data.count!==x.picked.size||data.total!==total){x.phase='error';x.error=data.error||'expired'}
+     else if(data.error||(data.mode||'delete')!==x.mode||!data.proof||data.count!==x.picked.size||data.total!==total){x.phase='error';x.error=data.error||'expired'}
      else{x.phase='review';x.proof=data.proof;x.page=0}
      x.op='scan'
      redraw();return
@@ -11856,7 +11919,7 @@ const airDisk=(()=>{
    Object.assign(x,data,{deleting:false,stage:'',scannedAt:Date.now()})
    if(data.report){
      x.phase='result'
-     reports.unshift({bytes:data.report.bytes,removed:data.report.removed,skipped:data.report.skipped,when:new Date().toLocaleTimeString(s.lang?'ru-RU':'en-US')})
+     reports.unshift({mode:data.report.mode,changed:data.report.changed,bytes:data.report.bytes,removed:data.report.removed,skipped:data.report.skipped,when:new Date().toLocaleTimeString(s.lang?'ru-RU':'en-US')})
      reports=reports.slice(0,5)
    }
    else if(data.cancelled)x.phase='cancelled'
@@ -11889,8 +11952,12 @@ const airDisk=(()=>{
    if(a==='cancel'&&task===x&&x.phase!=='stopping'){x.phase='stopping';redraw();post('housekeeping',{op:'cancel'});return}
    if(busy(x))return
    if(['scan','folder','apps','compare'].includes(a))return run(a,x)
-   if(a==='apply'&&!space)return run('remove',x)
-   if(a==='locate'&&space)return post('housekeeping',{op:'locate',token:x.token,id})
+   if(a==='group'&&!space&&x.phase==='start'&&categories.includes(j)){
+     enabled.has(j)?enabled.delete(j):enabled.add(j)
+     redraw(false);$('#akDisk [data-a="disk:group:'+j+'"]')?.focus({preventScroll:true});return
+   }
+   if(a==='apply'&&!space)return run(x.mode==='delete'?'remove':x.mode,x)
+   if(a==='locate'&&x.token&&x.rows.some(r=>r.id===id))return post('housekeeping',{op:'locate',token:x.token,id})
    if(a==='startup'&&space){
      const item=x.rows.find(r=>r.id===id&&r.kind==='apps')
      if(!item)return
@@ -11902,9 +11969,20 @@ const airDisk=(()=>{
      else{x.tile=x.tile===id?-1:id;redraw(false);$('#akDisk [data-a="disk:tile:'+id+'"]')?.focus({preventScroll:true});return}
    }
    let top=true
-   if(a==='pick'||a==='hide'){
+   if(a==='keep'&&space&&x.kind==='dup'&&x.compared){
+     const rows=x.rows.filter(r=>r.kind==='dup'&&!x.picked.has(r.id)&&(!x.filter||[r.name,r.publisher,r.path].join(' ').toLowerCase().includes(x.filter.toLowerCase())))
+     const keep=rows.find(r=>r.id===id)
+     if(!keep?.group)return
+     const others=rows.filter(r=>r.group===keep.group&&r!==keep)
+     if(x.kept.get(keep.group)?.keep===keep)x.kept.delete(keep.group)
+     else if(others.length)x.kept.set(keep.group,{keep,others})
+     top=false
+   }else if(a==='listPlan'&&space){x.listPlan=!x.listPlan;top=false}
+   else if(a==='forgetPlan'&&space){x.kept.clear();x.listPlan=false;top=false}
+   else if(a==='pick'||a==='hide'){
      if((a==='hide')!==space||x.phase!=='list'||x.excluded.has(id))return
      if(!x.rows.some(r=>r.id===id))return
+     if(space)x.kept.delete(x.rows.find(r=>r.id===id&&r.kind==='dup')?.group)
      if(x.picked.has(id))x.picked.delete(id);else x.picked.add(id)
      top=false
    }else if(a==='exclude'&&!space&&x.phase==='list'){
@@ -11912,6 +11990,8 @@ const airDisk=(()=>{
      x.excluded.add(id);x.picked.delete(id);top=false
    }else if(a==='include'&&!space){x.excluded.clear();x.page=0;top=false}
    else if(a==='sort'&&!space){x.sortBy=x.sortBy==='size'?'date':'size';x.page=0;top=false}
+   else if(a==='clearPicks'&&!space&&x.phase==='list'){x.picked.clear();top=false}
+   else if(a==='packFilter'&&!space&&[1,2].includes(id)){x.compression=x.compression===id?0:id;x.page=0;top=false}
    else if(a==='age'&&!space&&[0,30,90].includes(id)){x.threshold=id;x.page=0;top=false}
    else if(a==='select'&&!space&&x.phase==='list'){
      const inView=eligibleRows(x),all=inView.every(r=>x.picked.has(r.id))
@@ -11921,7 +12001,11 @@ const airDisk=(()=>{
    else if(a==='tileOff'){x.tile=-1;top=false}
    else if(a==='fold'&&space){x.folded.has(id)?x.folded.delete(id):x.folded.add(id);top=false}
    else if(a==='kind'){x.kind=j;x.page=0;x.focus=0;x.tile=-1}
-   else if(a==='review'&&x.picked.size&&!space)return run('prepare',x)
+   else if(a==='review'&&x.phase==='list'&&x.picked.size&&!space){
+     const chosen=x.rows.filter(r=>x.picked.has(r.id))
+     if(j&&j!==packing(chosen,chosen.reduce((n,r)=>n+r.bytes,0)))return
+     x.mode=j||'delete';return run('prepare',x)
+   }
    else if(a==='back'){x.phase='list';x.proof='';x.page=0}
    else if(a==='reset')Object.assign(x,fresh(),{report:null,error:null,partial:false,proof:'',token:'',root:'',compared:false})
    else if(a==='prev')x.page--
@@ -11929,10 +12013,10 @@ const airDisk=(()=>{
    else if(a==='enter'){x.page=0;x.filter='';x.focus=id;x.tile=-1}
    else if(a==='restore'){x.picked.clear();x.page=0}
    redraw(top)
-   if(['pick','hide','select','fold','sort','age','map'].includes(a))$('#akDisk [data-a="disk:'+a+(j?':'+id:'')+'"]')?.focus({preventScroll:true})
+   if(['pick','hide','select','fold','sort','age','map','keep','listPlan','forgetPlan','packFilter'].includes(a))$('#akDisk [data-a="disk:'+a+(j?':'+id:'')+'"]')?.focus({preventScroll:true})
  }
  // A hidden cleanup review or an analysis filter is still a user draft.
- const busyForIdle=()=>!!task||!!before||[state.clean,state.space].some(x=>x.picked.size||x.filter||x.focus||x.phase==='review')
+ const busyForIdle=()=>!!task||!!before||[state.clean,state.space].some(x=>x.picked.size||x.kept.size||x.filter||x.focus||x.phase==='review')
  return {handle:handleDisk,engine,checkpointLink,acceptWatch,update,view,banner,refreshAlert,launchers,busy:busyForIdle,working:()=>!!task,hasSelection:()=>!!state.clean.picked.size}
 })()
 

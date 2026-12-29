@@ -131,7 +131,9 @@ function start(data){
  emit({modeStatus:body})
  emit({windows:services})
  emit({sources})
- let page=0,freeze=false,tick=0,board={},scan=null,files=data.cleanup.rows
+ let page=0,freeze=false,tick=0,board={},scan=null,files=[...data.cleanup.rows,
+   ...[['nested','Reports\\session.log'],['trace','launch.etl'],['crash','sample.exe.122.dmp']].map(([kind,name],i)=>({id:5+i,kind,name,bytes:(14+i)*1048576,modified:Date.now()-55*86400000}))
+ ].map(r=>({...r,packable:r.bytes>=65536,allocated:r.bytes,compressed:false}))
  const read=()=>emit({mail:feed})
  function inbox(m){
    const item=feed.rows.find(r=>r.id===m.id)
@@ -182,15 +184,24 @@ function start(data){
          send({op:'scan',progress:true,count})
          if(count===data.cleanup.count){
            clearInterval(scan);scan=null
-           send({...data.cleanup,rows:files})
+           send({...data.cleanup,dumps:'C:\\Data\\CrashDumps',rows:files.filter(r=>(m.groups||['tmp','log']).includes(r.kind))})
          }
        },150)
        return
     }
-    if(['prepare','remove'].includes(m.op)){
+    if(['prepare','remove','expand','compress'].includes(m.op)){
        const chosen=files.filter(r=>m.ids.includes(r.id))
        const sum=list=>list.reduce((v,r)=>v+r.bytes,0)
-       if(m.op==='prepare')return send({op:'prepare',proof:'local',total:sum(chosen),count:chosen.length})
+       if(m.op==='prepare')return send({op:'prepare',mode:m.mode||'delete',proof:'local',total:sum(chosen),count:chosen.length})
+       if(m.op!=='remove'){
+          const total=()=>chosen.reduce((n,r)=>n+r.allocated,0),allocatedBefore=total(),availableBefore=freeBytes
+          for(const row of chosen){row.compressed=m.op==='compress';row.allocated=row.compressed?Math.ceil(row.bytes*.5):row.bytes}
+          const allocatedAfter=total()
+          freeBytes+=allocatedBefore-allocatedAfter
+          diskC.free=Math.floor(freeBytes/1048576)
+          emit({modeStatus:body})
+          return send({op:m.op,report:{mode:m.op,availableBefore,availableAfter:freeBytes,allocatedBefore,allocatedAfter,planned:sum(chosen),bytes:sum(chosen),changed:chosen.length,removed:0,skipped:0,issues:[]}})
+       }
        const skipped=chosen.filter(r=>r.id===3)
        const bytes=sum(chosen)-sum(skipped)
        files=files.filter(r=>!chosen.includes(r)||skipped.includes(r))
@@ -338,6 +349,8 @@ function start(data){
     case 'timeline':
        if(m.op==='read')return emit({timeline})
        return unsupported()
+    case 'localPower':return emit({localPower:{selected:0,revision:1,ac:true,code:m.op==='read'?'':'denied',rows:[
+      {name:data.lang?'Сбалансированная':'Balanced',kind:'balanced'},{name:data.lang?'Экономия энергии':'Power saver',kind:'save'}]}})
     case 'housekeeping':return disk(m)
     case 'favorites':
        if(Array.isArray(m.paths))favorites.set(m.machine,m.paths)

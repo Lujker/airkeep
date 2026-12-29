@@ -45,10 +45,20 @@ Under **Tools**, choose an area. On narrow screens use **All tools**.
 
 ![Selecting files before review](../airkeep-cleanup-light.png)
 
-**Cleanup** looks directly inside the current account's local AppData Temp folder. The list is limited to visible, nonempty `.tmp` and `.log` files at least seven days old. Subfolders, Downloads, reparse points, protected items, multiple hard links and busy files are excluded. A log can still be useful to you. Review each path.
+**Cleanup** checks old files in your local profile. Choose where to look first.
+
+| Category | Location | Minimum age |
+| --- | --- | --- |
+| Temporary and logs | `.tmp` and `.log` directly in `%LocalAppData%\Temp` | 7 days |
+| Subfolders | Same file types up to two levels down | 30 days |
+| Traces | `.etl` and `.blg` directly in Temp | 30 days |
+| Crash dumps | Names like `app.exe.123.dmp` in `%LocalAppData%\CrashDumps` | 30 days |
+
+Only the two categories in the first row are on by default. Both creation and modification times must meet the age limit. Downloads, links, hidden, protected, busy and empty files are skipped. The scan limits include 80,000 entries, 256 subfolders, 1,024 candidates and a path length budget. Look for a partial result notice. Files may still be useful for recovery or diagnostics. Check paths or use the Explorer button to locate a file before making changes.
 
 - Select individual rows or a category. Remove anything you need from the selection. Nothing is marked for deletion by default.
-- **Review selection** shows names, paths and byte counts before confirmation. A scan lasts 15 minutes, and the final review is valid for three. Revisit the list if either expires. File identity and metadata are checked again before every deletion. Changes, refusals and skips are reported.
+- **Review deletion** lists the full selection including files outside the current filter. A scan lasts 15 minutes. A confirmation lasts three. Airkeep verifies the operation, path, identities of directories and files, and file metadata again on apply. Review a new selection to change the operation.
+- **Compress** and **Decompress** toggle in-place NTFS file compression. Filter items with the same compression state, from 64 KiB to 256 MiB each and up to 1 GiB in total. Savings depend on content and the operation requires some free working space. The report compares allocated bytes for processed files. To reverse the change, scan again, select the same eligible files and confirm the opposite operation.
 - **Deletion is permanent.** Cancelling stops remaining work. Earlier successful deletions stay deleted. The report separately shows the size of removed files and available space on that volume before and after the operation. Missing readings stay unknown. Actual free space may differ due to filesystem allocation, compression or concurrent writes.
 - A storage alert on the board starts as a disabled draft. A local MCP proposal using `pulse_storage_watch` also needs review. It can log or notify. It carries no file selection or permission to delete.
 
@@ -57,6 +67,8 @@ Under **Tools**, choose an area. On narrow screens use **All tools**.
 **Storage** inspects a chosen folder on a local fixed drive. Folder totals count logical bytes and each hard-linked file once. Each level shows its largest subfolders and any files among the top 200, with percentages relative to the open folder. The total includes files outside that list. Select a folder to go deeper or choose **Up** or **Root**. Other views show the largest files, identical copies and installed applications. Publisher estimates from Windows can exclude app data. Missing estimates mean unknown.
 
 The first scan reads metadata. Enable duplicate comparison explicitly to read file contents. Size and short samples from the beginning and end narrow the candidates. Only a full byte comparison establishes a match. Results have bounds, including 80,000 entries, 2 GiB of comparison reads and 200 large files. If a large comparison would exceed the remaining budget, Airkeep can still compare smaller groups. A partial result may miss duplicates. Inaccessible entries can understate totals. Opening a location selects it in Explorer. This view cannot delete duplicates or uninstall apps.
+
+**Keep** records a group of visible copies for review. Expand the list to see your choice alongside its matches. Changing a filter cannot add unseen paths. Hiding a member clears that group’s choice. Sizes are logical bytes. Choices last until the next scan and leave files untouched.
 
 Windows and Linux report different layers. Removing packages frees space in the guest filesystem. Returning unused blocks and compacting a stopped VHDX are separate actions. See [WSL and Docker](wsl.md).
 

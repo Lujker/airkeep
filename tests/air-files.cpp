@@ -26,13 +26,13 @@ struct Tree {
         dirs.push_back(path);
         return path;
     }
-    wstring make(const wstring& name,string data="abcd",bool old=true,bool replace=false){
+    wstring make(const wstring& name,string data="abcd",bool old=true,bool replace=false,int weeks=2){
         auto path=join(base,name);
         auto h=File(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,replace?TRUNCATE_EXISTING:CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
         REQUIRE(h);
         DWORD n{};REQUIRE(WriteFile(h.value,data.c_str(),DWORD(data.size()),&n,nullptr)&&n==data.size());
         if(old){
-            auto time=clockTicks()-2*week;
+            auto time=clockTicks()-weeks*week;
             FILETIME t{DWORD(time),DWORD(time>>32)};REQUIRE(SetFileTime(h.value,&t,nullptr,&t));
         }
         if(!replace)names.push_back(path);
@@ -101,21 +101,21 @@ static void tempCheck(){
     REQUIRE(review.take(inv,ids,key,plan));REQUIRE(plan.total==18);
     {
         Progress done;done.cancel=true;
-        auto x=removeSelected(inv,plan,done).at("report");
+        auto x=applySelection(inv,plan,done).at("report");
         REQUIRE(x.at("cancelled")==true&&x.at("removed")==0&&x.at("skipped")==4);
         Review other;REQUIRE(!review.take(inv,ids,key,other));
     }
     auto locked=openFile(b,GENERIC_READ,0);REQUIRE(locked);
     t.make(L"change.LOG","NEW",true,true); // Same length, reused name and old mtime.
     t.alias(d,L"added-link.tmp");
-    Progress op;auto report=removeSelected(inv,plan,op).at("report");
+    Progress op;auto report=applySelection(inv,plan,op).at("report");
     REQUIRE(report.at("availableBefore").is_number_unsigned()&&report.at("availableAfter").is_number_unsigned());
     REQUIRE(report.at("removed")==1&&report.at("bytes")==4&&report.at("skipped")==3);
     REQUIRE(GetFileAttributesW(a.c_str())==INVALID_FILE_ATTRIBUTES);
     REQUIRE(GetFileAttributesW(c.c_str())!=INVALID_FILE_ATTRIBUTES);
     REQUIRE(GetFileAttributesW(d.c_str())!=INVALID_FILE_ATTRIBUTES);
     inv.issued=0;
-    REQUIRE(removeSelected(inv,plan,op).at("error")=="expired");
+    REQUIRE(applySelection(inv,plan,op).at("error")=="expired");
     std::printf("Temp inventory, locks, changes, links, cancellation, single use and expiry passed. symlink(file=%d,dir=%d)\n",sym,symdir);
 }
 static void replaced(){
@@ -128,7 +128,7 @@ static void replaced(){
     t.dirs.back()=join(t.base,L"old");t.names[0]=join(t.dirs.back(),L"one.tmp");
     t.dir(L"folder");t.make(L"folder\\one.tmp");
     Progress op;
-    auto report=removeSelected(inv,plan,op).at("report");
+    auto report=applySelection(inv,plan,op).at("report");
     REQUIRE(report.at("removed")==0&&report.at("availableBefore").is_null()&&report.at("availableAfter").is_null());
     REQUIRE(GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES);
     REQUIRE(GetFileAttributesW(t.names.front().c_str())!=INVALID_FILE_ATTRIBUTES);
@@ -143,7 +143,7 @@ static void policy(){
     REQUIRE(SetFileAttributesW(first.c_str(),FILE_ATTRIBUTE_READONLY));
     REQUIRE(SetFileAttributesW(second.c_str(),FILE_ATTRIBUTE_READONLY));
     // An OS refusal must leave both targets present, with no attempt to relax protection.
-    auto op=removeSelected(inv,plan,p).at("report");
+    auto op=applySelection(inv,plan,p).at("report");
     REQUIRE(op.at("removed")==0&&op.at("skipped")==2);
     for(const auto& item:{first,second}){
         REQUIRE(GetFileAttributesW(item.c_str())==FILE_ATTRIBUTE_READONLY);
@@ -152,6 +152,136 @@ static void policy(){
     REQUIRE(scanTemp(t.base+L"\\..",inv,p).at("error")=="denied");
     REQUIRE(scanTemp(t.base+L"\\missing",inv,p).at("error")=="denied");
     std::puts("Changed protection, unsupported or unavailable source passed.");
+}
+static void storageTools(){
+    REQUIRE(groups(J{"tmp","log"})==Basic&&groups(J{"trace","nested","crash"})==(Trace|Nested|Crash));
+    for(auto invalid:{J{},J::array(),J{"tmp","tmp"},J{1},J{"C:\\Temp"},J{"log","*"},J{"crash","log",0}})REQUIRE(!groups(invalid));
+    Tree t;
+    auto temp=t.dir(L"Temp"),dump=t.dir(L"CrashDumps");
+    t.dir(L"Temp\\logs");t.dir(L"Temp\\logs\\old");t.dir(L"Temp\\logs\\old\\deeper");
+    t.dir(L"Temp\\App Profile");t.dir(L"Temp\\T3");t.dir(L"Temp\\codex-tools");
+    auto seed=[&](const wstring& name){return t.make(name,"ok",true,false,6);};
+    t.make(L"Temp\\logs\\two.tmp");t.make(L"Temp\\fresh.etl");t.make(L"CrashDumps\\stale.exe.32.dmp");
+    seed(L"Temp\\App Profile\\app.log");seed(L"Temp\\T3\\nothing.log");seed(L"Temp\\codex-tools\\test.tmp");
+    seed(L"Temp\\logs\\old\\deeper\\too-old.log");seed(L"Temp\\logs\\task.etl");seed(L"Temp\\report.dmp");
+    seed(L"CrashDumps\\report.dmp");seed(L"CrashDumps\\task.exe.other.dmp");seed(L"CrashDumps\\codex.exe.11.dmp");
+    seed(L"CrashDumps\\test.exe..dmp");seed(L"CrashDumps\\test.exe.12345678901.dmp");
+    auto first=seed(L"Temp\\logs\\item.tmp");
+    seed(L"Temp\\logs\\old\\second.LOG");seed(L"Temp\\stats.etl");seed(L"Temp\\sample.blg");
+    auto crash=seed(L"CrashDumps\\test.EXE.123.dmp");
+    t.link(join(temp,L"logs"),L"Temp\\shadow",true);
+    t.link(first,L"Temp\\logs\\sym.log",false);
+    Inventory inv;Progress p1,p2,p3,p4,p5;
+    REQUIRE(scanTemp(temp,inv,p1).at("rows").empty());
+    auto r=scanTemp(temp,inv,p2,Nested);
+    REQUIRE(p2.partial&&r.at("rows").size()==2&&inv.files[0].kind=="nested");
+    REQUIRE(scanTemp(temp,inv,p3,Trace).at("rows").size()==2);
+    r=scanTemp(temp,inv,p4,Crash,join(t.base,L"unavailable"));
+    REQUIRE(p4.partial&&!r.at("missing").empty()&&r.at("rows").empty());
+    r=scanTemp(temp,inv,p5,All,dump);
+    REQUIRE(r.at("rows").size()==5&&r.at("dumps")==utf8(dump)&&r.at("missing").empty());
+    J ids=J::array();
+    {
+        std::vector<File> held;
+        wstring checked;
+        REQUIRE(!locate(inv,0,checked,held)&&!locate(inv,6,checked,held));
+        for(auto& row:r.at("rows")){
+            auto n=row.at("id").get<size_t>();
+            REQUIRE(!row.at("packable").get<bool>()&&locate(inv,n,checked,held));
+            REQUIRE(checked==join(row.at("kind")=="crash"?dump:temp,inv.files[n-1].relative()));
+            ids.push_back(n);
+        }
+    }
+    Confirmation c; Review plan;
+    REQUIRE(c.prepare(inv,ids,"expand").contains("error")&&c.prepare(inv,ids,"other").contains("error"));
+    REQUIRE(airfiles::select(inv,ids,plan));
+    // Swap out just the parent. The application must refuse this even with an otherwise valid target.
+    for(auto& f:inv.files)if(f.kind=="nested")++f.parents[0].stamp.created;
+    t.alias(crash,L"CrashDumps\\alias");
+    Progress op;
+    auto result=applySelection(inv,plan,op).at("report");
+    REQUIRE(result.at("removed")==2&&result.at("skipped")==3);
+    REQUIRE(GetFileAttributesW(first.c_str())!=INVALID_FILE_ATTRIBUTES);
+    REQUIRE(GetFileAttributesW(crash.c_str())!=INVALID_FILE_ATTRIBUTES);
+    std::puts("Five explicit groups, age, bounded traversal, unavailable root, reveal, protected folders and changed parents passed.");
+}
+static void ntfs(){
+    Tree t;
+    string raw(384*1024,'x');
+    raw[17]='\0';raw[11224]='Y';
+    auto target=t.make(L"retained.log",raw);
+    Inventory inv;Confirmation c;Review plan;
+    Progress scan;
+    auto r=scanTemp(t.base,inv,scan);
+    REQUIRE(r.at("rows").size()==1);
+    if(!fileCompression(t.base)){
+        REQUIRE(!inv.files.at(0).packable);
+        std::puts("SKIP compression round trip (unsupported filesystem)");return;
+    }
+    REQUIRE(inv.files.at(0).packable);
+    auto id=inv.files[0].stamp.id;
+    auto ready=[&](const string& mode){return c.prepare(inv,J{1},mode).at("proof").get<string>();};
+    REQUIRE(!c.take(inv,J{1},ready("compress"),plan,"delete")&&!c.take(inv,J{1},ready("delete"),plan,"compress"));
+    REQUIRE(c.prepare(inv,J{1},"expand").contains("error"));
+    Progress cn;cn.cancel=true;
+    REQUIRE(c.take(inv,J{1},ready("compress"),plan,"compress"));
+    REQUIRE(applySelection(inv,plan,cn).at("report").at("changed")==0);
+    {
+        auto held=openFile(target,GENERIC_READ,0);REQUIRE(held);
+        Progress busy;
+        REQUIRE(applySelection(inv,plan,busy).at("report").at("changed")==0);
+    }
+    for(string action:{"compress","expand"}){
+        REQUIRE(c.take(inv,J{1},ready(action),plan,action));
+        Progress apply;
+        auto y=applySelection(inv,plan,apply).at("report");
+        auto a=y.at("allocatedBefore").get<U64>(),b=y.at("allocatedAfter").get<U64>();
+        std::printf("NTFS %s allocated %llu -> %llu bytes, %d changed, %d skipped.\n",action.c_str(),a,b,y.at("changed").get<int>(),y.at("skipped").get<int>());
+        REQUIRE(y.at("changed")==1&&y.at("removed")==0&&y.at("mode")==action&&y.at("bytes")==raw.size());
+        REQUIRE(action=="compress"?b<a:a<b);
+        {
+            auto h=openFile(target,GENERIC_READ,0);REQUIRE(h);
+            string copy(raw.size(),'\0');DWORD n{};
+            REQUIRE(ReadFile(h.value,copy.data(),DWORD(copy.size()),&n,nullptr)&&n==copy.size()&&copy==raw);
+        }
+        Progress again;
+        auto next=scanTemp(t.base,inv,again);
+        REQUIRE(next.at("rows").size()==1&&inv.files[0].stamp.id==id&&next.at("rows").at(0).at("compressed")==bool(action=="compress"));
+        REQUIRE(c.prepare(inv,J{1},action).contains("error"));
+    }
+    REQUIRE(c.take(inv,J{1},ready("compress"),plan,"compress"));
+    t.make(L"retained.log",raw,true,true);
+    Progress replaced;
+    REQUIRE(applySelection(inv,plan,replaced).at("report").at("changed")==0);
+    std::puts("Verified NTFS selection, direction proof, skip, compression, re-scan, decompression, unchanged bytes and same ID.");
+}
+static void limitedCleanup(){
+    Tree t;
+    for(size_t i=0;i<1027;++i)t.make(L"file-"+std::to_wstring(i)+L".tmp");
+    Progress scan;Inventory inv;Review plan;
+    auto r=scanTemp(t.base,inv,scan,Tmp);
+    REQUIRE(scan.partial&&inv.files.size()==1024&&r.at("rows").size()==1024);
+    J ids=J::array();
+    for(size_t n=1;n<=inv.files.size();++n)ids.push_back(n);
+    REQUIRE(airfiles::select(inv,ids,plan));
+    Progress op;
+    std::atomic<bool> wait=true;
+    std::thread stop([&]{
+        wait=false;
+        while(op.count<4)std::this_thread::yield();
+        op.cancel=true;
+    });
+    while(wait)std::this_thread::yield();
+    auto report=applySelection(inv,plan,op).at("report");stop.join();
+    size_t n=report.at("removed").get<size_t>();
+    REQUIRE(n>=4&&n<1024&&report.at("cancelled")==true&&report.at("skipped")==1024-n);
+    for(size_t j=0;j<inv.files.size();++j){
+        const auto path=join(t.base,inv.files[j].name);
+        REQUIRE((GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES)==(j>=n));
+    }
+    Progress left;
+    REQUIRE(scanTemp(t.base,inv,left).at("rows").size()==1027-n);
+    std::puts("1024-entry preview cap, partial result and cancellation between files passed.");
 }
 static void metadata(){
     REQUIRE(reportedDate("20240229")=="2024-02-29"&&reportedDate("20000229")=="2000-02-29");
@@ -312,5 +442,5 @@ static void bench(int n){
 }
 int main(int argc,char** argv){
     if(argc>1){bench(std::atoi(argv[1]));return 0;}
-    tempCheck();replaced();policy();metadata();sizes();cappedTree();sampledComparison();return 0;
+    tempCheck();replaced();policy();storageTools();ntfs();limitedCleanup();metadata();sizes();cappedTree();sampledComparison();return 0;
 }

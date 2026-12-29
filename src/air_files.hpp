@@ -2,6 +2,7 @@
 // Local, bounded file inspection. No command lines, registry edits or recursive delete.
 // An analysis never returns objects accepted by the deletion path.
 #include <windows.h>
+#include <winioctl.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <array>
@@ -152,25 +153,70 @@ inline U64 clockTicks(){
     return (U64(now.dwHighDateTime)<<32)|now.dwLowDateTime;
 }
 constexpr U64 week=7ull*24*3600*10000000;
-inline string tempType(wstring name){
-    if(!component(name)||name.size()<=4||name.front()==L'.')return {};
+constexpr U64 monthOld=30ull*24*3600*10000000;
+enum Group : unsigned { Tmp=1, Log=2, Nested=4, Trace=8, Crash=16, Basic=Tmp|Log, All=Basic|Nested|Trace|Crash };
+inline unsigned groups(const J& input){
+    if(!input.is_array()||input.empty()||input.size()>5)return 0;
+    unsigned flags=0;
+    for(const auto& item:input){
+        unsigned bit=item=="tmp"?Tmp:item=="log"?Log:item=="nested"?Nested:item=="trace"?Trace:item=="crash"?Crash:0u;
+        if(!bit||(flags&bit))return 0;
+        flags|=bit;
+    }
+    return flags;
+}
+inline bool protectedName(wstring& name){
+    if(!component(name)||name.front()==L'.')return true;
     CharLowerBuffW(name.data(),DWORD(name.size()));
-    for(const auto& tag:{L"t3code",L"t3-code",L"t3_",L"t3.",L"t3-",L"codex",L"openai",L"airkeep",L"wslpulse",L"wsl pulse"})
-        if(name.find(tag)!=wstring::npos)return {};
-    if(name.ends_with(L".tmp"))return "tmp";
-    if(name.ends_with(L".log"))return "log";
+    for(const auto& tag:{L"t3",L"codex",L"openai",L"airkeep",L"wslpulse",L"wsl pulse",L"wsl-pulse"})
+        if(name.find(tag)!=wstring::npos)return true;
+    return false;
+}
+inline bool safeChild(wstring name){
+    if(protectedName(name))return false;
+    for(const auto& tag:{L"profile",L"userdata",L"user data",L"browser",L"setup",L"install",L"update",L"backup",L"recover",L"onedrive"})
+        if(name.find(tag)!=wstring::npos)return false;
+    return true;
+}
+inline string tempType(wstring name,unsigned flags=Basic,bool nested=false,bool dumps=false){
+    if(name.size()<=4||protectedName(name))return {};
+    if(dumps){
+        if(!(flags&Crash)||!name.ends_with(L".dmp"))return {};
+        auto pos=name.rfind(L".exe.");
+        if(pos==wstring::npos||!pos||pos+5>=name.size()-4||name.size()-4-(pos+5)>10)return {};
+        for(auto i=pos+5;i<name.size()-4;++i)if(name[i]<L'0'||name[i]>L'9')return {};
+        return "crash";
+    }
+    if(nested)return (flags&Nested)&&(name.ends_with(L".log")||name.ends_with(L".tmp"))?"nested":"";
+    if((flags&Tmp)&&name.ends_with(L".tmp"))return "tmp";
+    if((flags&Log)&&name.ends_with(L".log"))return "log";
+    if((flags&Trace)&&(name.ends_with(L".etl")||name.ends_with(L".blg")))return "trace";
     return {};
 }
-inline bool eligible(const Stamp& s,U64 now){
-    return !(s.attributes&(protectedAttributes|FILE_ATTRIBUTE_DIRECTORY))&&s.created&&s.written&&
-        s.links==1&&s.bytes&&s.bytes<9007199254740991ull&&s.created<=now-week&&s.written<=now-week;
+inline U64 ageLimit(const string& kind){return kind=="tmp"||kind=="log"?week:monthOld;}
+inline bool eligible(const Stamp& s,U64 now,U64 age=week){
+    return now>=age&&!(s.attributes&(protectedAttributes|FILE_ATTRIBUTE_DIRECTORY))&&s.created&&s.written&&
+        s.links==1&&s.bytes&&s.bytes<9007199254740991ull&&s.created<=now-age&&s.written<=now-age;
 }
-struct TempFile {wstring name;Stamp stamp;};
+struct Child {wstring name;Stamp stamp;};
+struct TempFile {
+    wstring name;
+    Stamp stamp;
+    string kind;
+    std::vector<Child> parents;
+    bool packable{};
+    wstring relative()const{
+        wstring s;
+        for(auto& d:parents)s+=d.name+L"\\";
+        return s+name;
+    }
+};
 struct Inventory {
-    wstring root;
-    Stamp rootIdentity;
+    wstring root,dumps;
+    Stamp rootIdentity,dumpIdentity;
     std::vector<TempFile> files;
     U64 issued{};
+    unsigned flags{};
     bool live(U64 now)const{return issued&&now>=issued&&now-issued<15*60000;}
 };
 inline wstring tempRoot(){
@@ -179,98 +225,221 @@ inline wstring tempRoot(){
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_DONT_VERIFY,nullptr,&path)))return {};
     wstring root=join(path,L"Temp");CoTaskMemFree(path);return root;
 }
-inline J scanTemp(const wstring& dir,Inventory& inv,Progress& meter){
+inline bool fileCompression(const wstring& path){
+    wchar_t fs[40]{};DWORD flags{};
+    return GetVolumeInformationW(path.substr(0,3).c_str(),nullptr,0,nullptr,nullptr,&flags,fs,DWORD(std::size(fs)))&&
+        (flags&FILE_FILE_COMPRESSION)&&equal(fs,L"NTFS");
+}
+inline bool allocated(HANDLE h,U64& result){
+    FILE_STANDARD_INFO info{};
+    if(!GetFileInformationByHandleEx(h,FileStandardInfo,&info,sizeof(info))||info.AllocationSize.QuadPart<0)return false;
+    result=U64(info.AllocationSize.QuadPart);
+    return result<=9007199254740991ull;
+}
+inline J scanTemp(const wstring& dir,Inventory& inv,Progress& meter,unsigned flags=Basic,const wstring& dumps={}){
     inv={};
-    std::vector<File> held;
-    if(dir.size()<8||dir.size()>750||!anchor(dir,held,inv.rootIdentity))return {{"error","denied"}};
-    inv.root=dir;
-    J rows=J::array();
+    if(flags==0||(flags&~All)||dir.size()<8||dir.size()>750)return {{"error","denied"}};
+    inv.flags=flags;inv.root=dir;
+    J rows=J::array(),missing=J::array();
     const auto now=clockTicks();
-    bool all=entries(dir,meter,[&](const WIN32_FIND_DATAW& row){
-        if(row.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)return true;
-        auto type=tempType(row.cFileName);
-        if(type.empty())return true;
-        if(row.dwFileAttributes&protectedAttributes){++meter.ignored;return true;}
-        // The directory row can only rule a file out. Eligibility is checked
-        // again on the exclusive handle, including during removal.
-        auto ticks=[](FILETIME t){return U64(t.dwHighDateTime)<<32|t.dwLowDateTime;};
-        if(!(row.nFileSizeHigh||row.nFileSizeLow)||ticks(row.ftCreationTime)>now-week||
-           ticks(row.ftLastWriteTime)>now-week)return true;
-        auto path=join(dir,row.cFileName);
-        auto file=openFile(path,FILE_READ_ATTRIBUTES|FILE_READ_DATA,0);
-        Stamp stamp;
-        if(!file||!inspect(file.value,stamp)||!sameObjectName(file.value,path)){++meter.ignored;return true;}
-        if(!eligible(stamp,now))return true;
-        if(rows.size()>=1024){meter.partial=true;return false;}
-        inv.files.push_back({row.cFileName,stamp});
-        rows.push_back({{"id",inv.files.size()},{"name",utf8(row.cFileName)},{"kind",type},{"bytes",stamp.bytes},
-                        {"modified",stamp.written/10000-11644473600000ull}});
-        return true;
-    });
-    if(!all||meter.cancel){inv={};return meter.cancel?J{{"cancelled",true}}:J{{"error","denied"}};}
+    bool ntfs=false;
+    int dirs=0;
+    size_t names=0;
+    bool full=false;
+    std::vector<Child> parents;
+    auto visit=[&](auto& self,const wstring& base,bool crash)->bool{
+        return entries(base,meter,[&](const WIN32_FIND_DATAW& row){
+            if(full||meter.count>80000)return false;
+            if(row.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){
+                if(crash||!(flags&Nested))return true;
+                if((row.dwFileAttributes&protectedAttributes)||!safeChild(row.cFileName)){++meter.ignored;return true;}
+                if(parents.size()==2||dirs>=256){meter.partial=true;return true;}
+                ++dirs;
+                auto child=join(base,row.cFileName);
+                std::vector<File> held;
+                Stamp stamp;
+                if(!folder(child,held,stamp)||(stamp.attributes&protectedAttributes)||stamp.id.volume!=inv.rootIdentity.id.volume){
+                    ++meter.ignored;return true;
+                }
+                parents.push_back({row.cFileName,stamp});
+                if(!self(self,child,false)){meter.partial=true;++meter.ignored;}
+                parents.pop_back();
+                return !full&&!meter.cancel;
+            }
+            auto type=tempType(row.cFileName,flags,!parents.empty(),crash);
+            if(type.empty())return true;
+            if(row.dwFileAttributes&protectedAttributes){++meter.ignored;return true;}
+            // The directory row can only rule a file out. Recheck the exclusive handle here and on apply.
+            auto ticks=[](FILETIME t){return U64(t.dwHighDateTime)<<32|t.dwLowDateTime;};
+            auto age=ageLimit(type);
+            if(!(row.nFileSizeHigh||row.nFileSizeLow)||ticks(row.ftCreationTime)>now-age||
+               ticks(row.ftLastWriteTime)>now-age)return true;
+            auto path=join(base,row.cFileName);
+            auto file=openFile(path,FILE_READ_ATTRIBUTES|FILE_READ_DATA,0);
+            Stamp stamp;
+            if(!file||!inspect(file.value,stamp)||!sameObjectName(file.value,path)){++meter.ignored;return true;}
+            if(!eligible(stamp,now,age)){++meter.ignored;return true;}
+            TempFile record{row.cFileName,stamp,type,parents};
+            auto name=utf8(record.relative());
+            names+=name.size();
+            if(rows.size()>=1024||names>256*1024){meter.partial=full=true;return false;}
+            U64 onDisk{};
+            bool measured=allocated(file.value,onDisk);
+            record.packable=ntfs&&measured&&stamp.bytes>=65536&&stamp.bytes<=256ull*1024*1024;
+            J item={{"id",inv.files.size()+1},{"name",name},{"kind",type},{"bytes",stamp.bytes},
+                    {"modified",stamp.written/10000-11644473600000ull},{"packable",record.packable},
+                    {"compressed",bool(stamp.attributes&FILE_ATTRIBUTE_COMPRESSED)}};
+            if(measured)item["allocated"]=onDisk;
+            rows.push_back(std::move(item));
+            inv.files.push_back(std::move(record));
+            return true;
+        });
+    };
+    bool any=false;
+    if(flags&~Crash){
+        std::vector<File> held;
+        if(anchor(dir,held,inv.rootIdentity)){
+            ntfs=fileCompression(dir);
+            any=visit(visit,dir,false);
+        }
+        if(!any)missing.push_back("temp");
+    }
+    if((flags&Crash)&&!meter.cancel){
+        std::vector<File> held;
+        if(full||meter.count>80000)meter.partial=true;
+        else if(dumps.size()>=8&&dumps.size()<=750&&equal(dir.substr(0,3),dumps.substr(0,3))&&
+            anchor(dumps,held,inv.dumpIdentity)&&!(inv.dumpIdentity.attributes&protectedAttributes)){
+            ntfs=fileCompression(dumps);
+            inv.dumps=dumps;
+            if(visit(visit,dumps,true))any=true;
+            else missing.push_back("crash");
+        }else missing.push_back("crash");
+    }
+    if(meter.cancel){inv={};return {{"cancelled",true}};}
+    if(!any&&!(flags&Crash)){inv={};return {{"error","denied"}};}
+    if(!missing.empty())meter.partial=true;
     inv.issued=GetTickCount64();
-    return {{"root",utf8(dir)},{"rows",std::move(rows)}};
+    return {{"root",utf8(dir)},{"dumps",utf8(inv.dumps)},{"missing",std::move(missing)},{"rows",std::move(rows)}};
 }
 struct Review {
     std::vector<size_t> selection;
     U64 total{};
+    string mode="delete";
 };
-inline bool select(const Inventory& inv,const J& ids,Review& out){
+inline bool select(const Inventory& inv,const J& ids,Review& out,const string& mode="delete"){
     out={};
+    if(mode!="delete"&&mode!="compress"&&mode!="expand")return false;
     if(!inv.live(GetTickCount64())||!ids.is_array()||ids.empty()||ids.size()>inv.files.size())return false;
-    Review checked;
+    Review checked;checked.mode=mode;
     std::set<size_t> used;
     for(const auto& id:ids){
         if(!id.is_number_integer()||id<1||id>inv.files.size())return false;
         const size_t j=id.get<size_t>()-1;
         if(!used.insert(j).second)return false;
-        checked.total+=inv.files[j].stamp.bytes;
-        if(checked.total>9007199254740991ull)return false;
+        const auto& file=inv.files[j];
+        if(mode!="delete"&&(!file.packable||bool(file.stamp.attributes&FILE_ATTRIBUTE_COMPRESSED)!=(mode=="expand")))return false;
+        checked.total+=file.stamp.bytes;
+        if(checked.total>9007199254740991ull||(mode!="delete"&&checked.total>1024ull*1024*1024))return false;
         checked.selection.push_back(j);
     }
     out=std::move(checked);return true;
 }
-inline string eraseOne(const Inventory& inv,const TempFile& x,Progress& meter){
-    if(tempType(x.name).empty())return "changed";
-    const auto path=join(inv.root,x.name);
-    auto h=openFile(path,FILE_READ_ATTRIBUTES|DELETE,0);
+inline bool pinRoot(const Inventory& inv,bool crash,std::vector<File>& held){
+    const auto& root=crash?inv.dumps:inv.root;
+    Stamp current;
+    return anchor(root,held,current)&&(crash?inv.dumpIdentity:inv.rootIdentity).sameFolder(current)&&
+        (!crash||!(current.attributes&protectedAttributes));
+}
+inline bool pinParents(const Inventory& inv,const TempFile& x,wstring& path,std::vector<File>& locks){
+    const bool crash=x.kind=="crash";
+    if(x.kind.empty()||x.parents.size()>2||(crash&&!x.parents.empty())||
+       x.kind!=tempType(x.name,inv.flags,!x.parents.empty(),crash))return false;
+    path=crash?inv.dumps:inv.root;
+    for(const auto& child:x.parents){
+        path=join(path,child.name);
+        Stamp checked;
+        if(!safeChild(child.name)||!folder(path,locks,checked)||!child.stamp.sameFolder(checked)||
+           (checked.attributes&protectedAttributes))return false;
+    }
+    path=join(path,x.name);
+    return true;
+}
+inline bool stillEligible(const TempFile& x,HANDLE h,const wstring& path){
+    Stamp s;
+    return inspect(h,s)&&s==x.stamp&&eligible(s,clockTicks(),ageLimit(x.kind))&&sameObjectName(h,path);
+}
+inline bool locate(const Inventory& inv,size_t id,wstring& path,std::vector<File>& locks){
+    if(!inv.live(GetTickCount64())||!id||id>inv.files.size())return false;
+    auto& x=inv.files[id-1];
+    if(!pinRoot(inv,x.kind=="crash",locks)||!pinParents(inv,x,path,locks))return false;
+    auto h=openFile(path,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE);
+    if(!h||!stillEligible(x,h.value,path))return false;
+    locks.push_back(std::move(h));return true;
+}
+inline string applyOne(const Inventory& inv,const TempFile& x,const string& mode,Progress& meter,U64& was,U64& now){
+    std::vector<File> locks;wstring path;
+    if(!pinParents(inv,x,path,locks))return "changed";
+    const bool deleting=mode=="delete";
+    auto h=openFile(path,deleting?FILE_READ_ATTRIBUTES|DELETE:GENERIC_READ|GENERIC_WRITE,0);
     if(!h)return GetLastError()==ERROR_FILE_NOT_FOUND?"changed":"busy";
-    Stamp snapshot;
-    if(!inspect(h.value,snapshot)||!eligible(snapshot,clockTicks())||!(snapshot==x.stamp)||!sameObjectName(h.value,path))return "changed";
+    if(!stillEligible(x,h.value,path))return "changed";
     if(meter.cancel)return "cancel";
-    FILE_DISPOSITION_INFO change{TRUE};
-    if(!SetFileInformationByHandle(h.value,FileDispositionInfo,&change,sizeof(change))||!h.close())return "busy";
-    if(GetFileAttributesW(widePath(path).c_str())!=INVALID_FILE_ATTRIBUTES||GetLastError()!=ERROR_FILE_NOT_FOUND)return "changed";
+    if(deleting){
+        FILE_DISPOSITION_INFO change{TRUE};
+        if(!SetFileInformationByHandle(h.value,FileDispositionInfo,&change,sizeof(change))||!h.close())return "busy";
+        if(GetFileAttributesW(widePath(path).c_str())!=INVALID_FILE_ATTRIBUTES||GetLastError()!=ERROR_FILE_NOT_FOUND)return "changed";
+        return {};
+    }
+    bool expand=mode=="expand";
+    if(!x.packable||(!expand&&mode!="compress")||bool(x.stamp.attributes&FILE_ATTRIBUTE_COMPRESSED)!=expand||
+       !allocated(h.value,was)||!fileCompression(path))return "changed";
+    // The operation may temporarily need additional allocation. No partial fallback to deletion.
+    ULARGE_INTEGER space{};
+    if(!GetDiskFreeSpaceExW(path.substr(0,3).c_str(),&space,nullptr,nullptr)||
+       space.QuadPart<x.stamp.bytes+16ull*1024*1024)return "space";
+    if(meter.cancel)return "cancel";
+    USHORT format=expand?COMPRESSION_FORMAT_NONE:COMPRESSION_FORMAT_DEFAULT;
+    DWORD returned{};
+    if(!DeviceIoControl(h.value,FSCTL_SET_COMPRESSION,&format,sizeof(format),nullptr,0,&returned,nullptr))return "unknown";
+    Stamp result;
+    if(!inspect(h.value,result)||x.stamp.id!=result.id||result.bytes!=x.stamp.bytes||
+       bool(result.attributes&FILE_ATTRIBUTE_COMPRESSED)==expand||!allocated(h.value,now))return "unknown";
     return {};
 }
-inline J removeSelected(const Inventory& inv,const Review& review,Progress& meter){
+inline J applySelection(const Inventory& inv,const Review& review,Progress& meter){
     if(!inv.live(GetTickCount64())||review.selection.empty())return {{"error","expired"}};
-    std::vector<File> held;Stamp current;
-    bool ok=anchor(inv.root,held,current)&&inv.rootIdentity.sameFolder(current);
-    // A logical file size and a volume's change in available bytes are
-    // different measurements. Only measure the exact, still pinned source.
+    std::vector<File> primary,dumpLocks;
+    bool ok=(inv.flags&~Crash)&&pinRoot(inv,false,primary);
+    bool crash=(inv.flags&Crash)&&pinRoot(inv,true,dumpLocks);
+    // Compare the pinned volume and allocated file bytes separately. Other applications can change volume space.
     auto available=[&]()->J{
         ULARGE_INTEGER count{};
-        if(!ok||!GetDiskFreeSpaceExW(inv.root.c_str(),&count,nullptr,nullptr)||
+        if((!ok&&!crash)||!GetDiskFreeSpaceExW((ok?inv.root:inv.dumps).c_str(),&count,nullptr,nullptr)||
            count.QuadPart>9007199254740991ull)return nullptr;
         return count.QuadPart;
     };
     auto before=available();
-    U64 bytes=0;
-    int removed=0;
+    U64 bytes=0,allocatedBefore=0,allocatedAfter=0;
+    int changed=0;
     J issues=J::array();
+    const bool deleting=review.mode=="delete";
     for(auto pos:review.selection){
         const auto& file=inv.files.at(pos);
-        string error=meter.cancel?"cancel":!ok?"changed":eraseOne(inv,file,meter);
-        if(error.empty()){bytes+=file.stamp.bytes;++removed;}
-        else{++meter.ignored;issues.push_back({{"name",utf8(file.name)},{"reason",error}});}
+        bool pinned=file.kind=="crash"?crash:ok;
+        U64 was{},now{};
+        string error=meter.cancel?"cancel":!pinned?"changed":applyOne(inv,file,review.mode,meter,was,now);
+        if(error.empty()){bytes+=file.stamp.bytes;++changed;allocatedBefore+=was;allocatedAfter+=now;}
+        else{++meter.ignored;issues.push_back({{"name",utf8(file.relative())},{"kind",file.kind},{"reason",error}});}
         ++meter.count;
     }
-    return {{"report",{{"availableBefore",before},{"availableAfter",available()},{"planned",review.total},{"bytes",bytes},{"removed",removed},{"skipped",meter.ignored.load()},
-        {"cancelled",meter.cancel.load()},{"issues",std::move(issues)}}}};
+    J report={{"availableBefore",before},{"availableAfter",available()},{"planned",review.total},{"bytes",bytes},
+              {"mode",review.mode},{"changed",changed},{"removed",deleting?changed:0},{"skipped",meter.ignored.load()},
+              {"cancelled",meter.cancel.load()},{"issues",std::move(issues)}};
+    if(!deleting){report["allocatedBefore"]=allocatedBefore;report["allocatedAfter"]=allocatedAfter;}
+    return {{"report",std::move(report)}};
 }
 
-// Only inventory numbers can be used to prepare a removal. The reviewed selection
+// Only inventory numbers can be used to prepare an action. The reviewed selection
 // is bound to the scan, kept outside the renderer and consumed exactly once.
 inline string nonce(){
     GUID g{};wchar_t text[40]{};
@@ -281,18 +450,18 @@ struct Confirmation {
     string proof;
     U64 at{};
     Review agreed;
-    J prepare(const Inventory& inv,const J& ids){
+    J prepare(const Inventory& inv,const J& ids,const string& mode="delete"){
         *this={};
-        if(!select(inv,ids,agreed)||(proof=nonce()).empty())return {{"error","expired"}};
+        if(!select(inv,ids,agreed,mode)||(proof=nonce()).empty())return {{"error","expired"}};
         at=GetTickCount64();
-        return {{"proof",proof},{"count",agreed.selection.size()},{"total",agreed.total}};
+        return {{"mode",mode},{"proof",proof},{"count",agreed.selection.size()},{"total",agreed.total}};
     }
-    bool take(const Inventory& inv,const J& ids,const string& key,Review& out){
+    bool take(const Inventory& inv,const J& ids,const string& key,Review& out,const string& mode="delete"){
         out={};
         Confirmation once=std::move(*this);*this={};
         Review actual;
         auto now=GetTickCount64();
-        if(key.empty()||key!=once.proof||now<once.at||now-once.at>=180000||!select(inv,ids,actual)||
+        if(key.empty()||key!=once.proof||now<once.at||now-once.at>=180000||mode!=once.agreed.mode||!select(inv,ids,actual,mode)||
             actual.selection!=once.agreed.selection||actual.total!=once.agreed.total)return false;
         out=std::move(actual);return true;
     }
