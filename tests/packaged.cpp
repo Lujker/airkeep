@@ -5,6 +5,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
                       [[maybe_unused]] bool defaultWindow=false,[[maybe_unused]] bool nativeMeter=false){
     using namespace Microsoft::WRL;
     using dashboard::J;
+    const auto residencyStart=std::chrono::steady_clock::now();
 #ifdef AIR_COST
     const auto bootAt=GetTickCount64();
     const auto startClock=std::chrono::steady_clock::now();
@@ -62,6 +63,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
     desk::Surface surface;
     surface.persistView=false;if(auxiliary)surface.auxiliary=113;
     int windowWidth=2080,windowHeight=1600;
+    if(benchMode==-9){windowWidth=1080;windowHeight=850;}
 #ifdef AIR_COST
     // Desktop's default logical size at 100%. The original stress viewport
     // remains the default so older measurements keep the same geometry.
@@ -270,6 +272,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
     }
     assert(evaluate(LR"(typeof createPulseStudio==='undefined'&&airStudioPack===true&&typeof PulseLookup.pick==='function'&&typeof Terminal==='undefined')")==true);
 #include "air-cycles.cpp"
+#include "air-residency.cpp"
 #include "idle.cpp"
 #include "frames.cpp"
     surface.loadTerminal();

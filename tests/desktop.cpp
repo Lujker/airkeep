@@ -7,6 +7,8 @@
 #include <thread>
 #include <future>
 #include <chrono>
+#include <psapi.h>
+#pragma comment(lib,"psapi.lib")
 using namespace pulse::interactive;
 constexpr auto fixtureClass=L"PulseUserActionFixture";
 LRESULT CALLBACK testProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
@@ -66,7 +68,8 @@ int main(int argc,char** argv){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if(argc==2&&std::string(argv[1])=="child")return childProcess();
     const bool allowLocked=argc==2&&std::string(argv[1])=="--allow-locked-fixture";
-    assert(argc==1||allowLocked);
+    const bool readCost=argc==2&&std::string(argv[1])=="--desktop-cost";
+    assert(argc==1||allowLocked||readCost);
     wchar_t image[1024]{};assert(GetModuleFileNameW(nullptr,image,1024));
     auto cmd=L"\""+std::wstring(image)+L"\" child";
     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
@@ -93,6 +96,37 @@ int main(int argc,char** argv){
         gone{"click","105","",UIA_ButtonControlTypeId},wait{"wait","101","",UIA_ButtonControlTypeId};
     auto check=Action{"check","106","",UIA_CheckBoxControlTypeId};
     auto uncheck=check,checked=check;uncheck.op="uncheck";checked.op="checked";
+    if(readCost){
+        // Never send input. Read the one numeric label in our own fixture.
+        auto clock=[](){
+            FILETIME b{},e{},k{},u{};
+            assert(GetProcessTimes(GetCurrentProcess(),&b,&e,&k,&u));
+            return double(((ULONGLONG(k.dwHighDateTime)<<32)|k.dwLowDateTime)+
+                          ((ULONGLONG(u.dwHighDateTime)<<32)|u.dwLowDateTime));
+        };
+        auto ticks=clock();auto mark=std::chrono::steady_clock::now();
+        auto elapsed=[&]{return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-mark).count();};
+        double first=0;
+        for(int i=1;i<=100;++i){
+            req.actions={read};req.write=false;
+            auto deadline=GetTickCount64()+4000;
+            auto output=desktop(req,[&]{return GetTickCount64()<deadline;},{});
+            assert(output.ok&&output.value==19);
+            if(i==1)first=elapsed();
+            if(i==1||i==10||i==100){
+                PROCESS_MEMORY_COUNTERS_EX mem{};
+                assert(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem),sizeof(mem)));
+                std::cout<<"AIR_APP "<<i<<" "<<first<<" "<<elapsed()<<" "
+                    <<(clock()-ticks)*100./(elapsed()*10000.*GetActiveProcessorCount(ALL_PROCESSOR_GROUPS))<<" "
+                    <<mem.PrivateUsage/1048576.<<" "<<mem.WorkingSetSize/1048576.<<std::endl;
+            }
+        }
+        assert(runtime.cookie!=nullptr);
+        endAutomationRuntime();endAutomationRuntime();
+        assert(runtime.cookie==nullptr&&runtime.ended);
+        PostMessageW(h,WM_CLOSE,0,0);assert(WaitForSingleObject(pi.hProcess,2500)==WAIT_OBJECT_0);
+        CloseHandle(pi.hProcess);return 0;
+    }
     assert(run({read},false).value==19);
     {
         const auto alive=[]{return true;};
@@ -324,5 +358,6 @@ int main(int argc,char** argv){
     SendMessageW(h,WM_APP+10,0,0);assert(run({gone}).code=="missing");
     PostMessageW(h,WM_CLOSE,0,0);assert(WaitForSingleObject(pi.hProcess,2500)==WAIT_OBJECT_0);CloseHandle(pi.hProcess);
     assert(run({button}).code=="window");
+    endAutomationRuntime();
     std::cout<<"UI Automation fixture passed."<<std::endl;
 }

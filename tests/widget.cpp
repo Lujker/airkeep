@@ -1703,6 +1703,7 @@ int main(int argc,char** argv) {
 #endif
     if(argc==2&&std::string(argv[1])=="--packaged-test")return packagedDashboard();
     if(argc==2&&std::string(argv[1])=="--air-soak-test")return packagedDashboard(-6);
+    if(argc==2&&std::string(argv[1])=="--air-residency-test")return packagedDashboard(-9);
     if(argc==2&&std::string(argv[1])=="--air-cycle-test")return packagedDashboard(-5);
     if(argc==2&&std::string(argv[1])=="--idle-test")return packagedDashboard(-4);
     if(argc==2&&std::string(argv[1])=="--frame-test")return packagedDashboard(-3);

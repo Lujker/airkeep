@@ -1991,5 +1991,5 @@ void requestControl(int id){
     primary.inbox.push_back({{"cmd","control"},{"machine",utf(stored(L"ManagedDistribution"))},{"index",id-StartProfile}});
     if(ready)PostMessageW(window,WM_APP+89,0,0);
 }
-void shutdown(){housekeeping::shutdown();if(diagnosis::trial.priority)inspector::finishPriority(false);mail::flush();chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
+void shutdown(){pulse::interactive::endAutomationRuntime();housekeeping::shutdown();if(diagnosis::trial.priority)inspector::finishPriority(false);mail::flush();chronicle::flush();diagnosis::disconnect();archive::detach();archive::file.reset();timeline::flush();primary.shutdown();}
 }

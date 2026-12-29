@@ -394,7 +394,7 @@ function createActionGuide(io){
  let mode=intent.id&&chooser().some(t=>t.id===intent.id)?'existing':intent.kind||'browser'
  let kind=intent.kind||'browser',id=intent.id||'',app='',url='',label='',workflow='',share=false,alias='',write=false,example=false
  let stage=0,index=-1,revision=1,busy='',page='',camera=null,results=[],steps=[],apps=[],elements=[],limitNote=''
- let disposed=false,initialized=preview,admin=false,draftAsk='',pendingStage=0,modeBefore='',lastBox='',scrollFrame=0,countdown=0
+ let disposed=false,initialized=preview,admin=false,draftAsk='',pendingStage=0,modeBefore='',lastBox='',scrollFrame=0,countdown=0,pickEnd=0
  let localSearch='',filter='',clock=0,recordInfo=null,uid=0,demoPreview=false,exampleSelected='',trial=null
  let notifyText='',notifyTone='',editingSource=false,activeDrag=null,replaceKey=0
  const isLive=()=>page==='picking'||page==='manual'
@@ -1240,17 +1240,20 @@ function createActionGuide(io){
    if(op==='learn'){recordInfo=null;renderRecording()}
    if(kind==='desktop'&&op!=='probe')sourceView()
    if(op==='pick'){
-     let until=Date.now()+4000
-     clearInterval(countdown)
-     countdown=setInterval(()=>{
-       const s=Math.max(0,Math.ceil((until-Date.now())/1000))
-       const el=q('[data-seconds]')
-       if(el)el.textContent=s?T('Hold still · ','Не двигайте курсор · ')+s+' '+T('s','с'):T('Finding the element…','Ищем элемент…')
-       if(!s||!el)clearInterval(countdown)
-     },200)
+     pickEnd=Date.now()+4000
+     pickClock()
    }
    syncButtons();foot()
    post(op,{app,light:light(),...data})
+ }
+ function pickClock(){
+   clearTimeout(countdown)
+   if(disposed||busy!=='pick'||document.hidden)return
+   const left=pickEnd-Date.now(),seconds=Math.max(0,Math.ceil(left/1000))
+   const el=q('[data-seconds]')
+   if(!el)return
+   el.textContent=seconds?T('Hold still · ','Не двигайте курсор · ')+seconds+' '+T('s','с'):T('Finding the element…','Ищем элемент…')
+   if(seconds)countdown=setTimeout(pickClock,Math.max(20,left-(seconds-1)*1000))
  }
  function check(){
     if(!canSubmit()||busy)return
@@ -1475,7 +1478,7 @@ function createActionGuide(io){
    markTape(f,steps,i,f.elapsed)
  }
  function tickFilm(){
-   if(!film||film.paused||disposed||stage!==1)return
+   if(!film||film.paused||disposed||document.hidden||stage!==1)return
    clearTimeout(clock)
    const f=film,now=performance.now()
    f.elapsed+=(now-f.last)*(gear||1);f.last=now
@@ -1608,7 +1611,7 @@ function createActionGuide(io){
  function studyClose(message='',tone='',end=true){
     if(!study)return
     if(!example&&end)post('stopStudy')
-    clearInterval(studyTimer);studyTimer=0;study=null
+    clearTimeout(studyTimer);studyTimer=0;study=null
     studyNode().hidden=true;studyNode().replaceChildren()
     q('.shell').inert=false;lastPick=0
     q('[data-g=study]')?.focus();fit();show(message,tone)
@@ -1761,11 +1764,26 @@ function createActionGuide(io){
     focus?.focus({preventScroll:true})
  }
  function studyClock(){
-    const display=q('[data-study-time]')
-    if(!study?.until||!display)return
-    const left=Math.ceil((study.until-Date.now())/1000)
+    clearTimeout(studyTimer);studyTimer=0
+    if(!study?.until||disposed)return
+    const ms=study.until-Date.now(),left=Math.ceil(ms/1000)
     if(left<=0)return studyClose(T('Temporary access ended.','Временный доступ завершён.'))
-    display.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+    // Only the visible countdown ticks. Never extend the native grant.
+    const display=q('[data-study-time]')
+    if(!document.hidden&&display)display.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+    studyTimer=setTimeout(studyClock,document.hidden||!display?ms:Math.max(20,ms-(left-1)*1000))
+ }
+ function visibility(){
+   if(disposed)return
+   clearTimeout(clock)
+   if(film&&!film.paused&&!document.hidden){film.last=performance.now();tickFilm()}
+   pickClock();studyClock()
+   if(document.hidden&&page){
+     cancelAnimationFrame(scrollFrame);scrollFrame=0
+     // A hidden document may never run another animation frame.
+     const bounds=box(),key=JSON.stringify(bounds)+light()
+     if(key!==lastBox){lastBox=key;post('slot',{box:bounds,light:light()})}
+   }else fit()
  }
  function studyInput(t){
     if(!study||study.state!=='choose')return
@@ -1886,7 +1904,7 @@ function createActionGuide(io){
    if(op==='shareStudy'){
      if(data.journey){x.items=data.items;x.trail=data.trail;x.limited=data.limited}
      x.state='live';x.until=Date.now()+data.seconds*1000
-     clearInterval(studyTimer);studyTimer=setInterval(studyClock,1000);return drawStudy()
+     return drawStudy()
    }
    if(op==='takeStudy'&&x.state==='plan'){
      if(!Array.isArray(data.steps)||!data.steps.length||data.steps.length+(x.replace?0:steps.length)>20)
@@ -2077,7 +2095,7 @@ function createActionGuide(io){
    }
    if(op==='probe'&&code==='checked')return takeResult(data)
    if(op!==busy)return
-   clearInterval(countdown);busy=''
+   clearTimeout(countdown);busy=''
    if(op==='scope'){
      if(code==='saved')return close(true)
      head();foot();return bad(code)
@@ -2135,10 +2153,10 @@ function createActionGuide(io){
  }
  function close(accepted=false,locked=false){
    if(disposed)return
-   disposed=true;clearInterval(studyTimer);study=null;repair=null
+   disposed=true;clearTimeout(studyTimer);study=null;repair=null
    if(!locked&&!preview)post('reset')
-   cancelAnimationFrame(scrollFrame);stopPlayback();clearInterval(countdown);camera?.disconnect();theme.disconnect();layer.disconnect()
-   document.removeEventListener('visibilitychange',fit);window.removeEventListener('resize',fit)
+   cancelAnimationFrame(scrollFrame);stopPlayback();clearTimeout(countdown);camera?.disconnect();theme.disconnect();layer.disconnect()
+   document.removeEventListener('visibilitychange',visibility);window.removeEventListener('resize',fit)
    reinstate()
    host.remove()
    steps=[];elements=[];apps=[];url=label=workflow=alias='';recordInfo=null;asking=trial=null;offered=[]
@@ -2487,7 +2505,7 @@ function createActionGuide(io){
  camera=new ResizeObserver(fit)
  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-tone','data-flat','data-still']})
  window.addEventListener('resize',fit)
- document.addEventListener('visibilitychange',fit)
+ document.addEventListener('visibilitychange',visibility)
  palette()
  if(intent.id&&selected())kind=selected().kind
  if(scoped){

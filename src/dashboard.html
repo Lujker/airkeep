@@ -8973,7 +8973,16 @@ R.addEventListener('click',event=>{
  event.stopPropagation();event.preventDefault()
  tapeAction(action.dataset.tape,action.dataset.tapeId)
 },true)
-let cxPicking=false,cxCounter=0
+let cxPicking=false,cxCounter=0,cxUntil=0
+function cxClock(){
+ clearTimeout(cxCounter)
+ const tip=$('#cxTip')
+ if(!cxPicking||document.hidden||!tip)return
+ const ms=cxUntil-Date.now(),seconds=Math.max(0,Math.ceil(ms/1000))
+ tip.textContent=seconds?T('Switch to the app and point at a control','Перейдите в приложение и наведите курсор на элемент')+' · '+seconds+T(' s',' с'):T('Finding the element…','Ищем элемент…')
+ if(seconds)cxCounter=setTimeout(cxClock,Math.max(20,ms-(seconds-1)*1000))
+}
+document.addEventListener('visibilitychange',cxClock)
 const cxWindowOp=op=>['maximize','minimize','restore'].includes(op)
 const cxNoSelector=op=>cxWindowOp(op)||['open','assist','snapshot'].includes(op)
 function cxPickApps(list){
@@ -8990,12 +8999,10 @@ function clearPicks(){
 }
 function cxPickPrompt(j){
  const tip=$('#cxTip')
- clearInterval(cxCounter);cxPicking=j.code==='waiting'
+ clearTimeout(cxCounter);cxPicking=j.code==='waiting'
  if(!tip)return
  if(cxPicking){
-   let i=4
-   const display=()=>tip.textContent=T('Switch to the app and point at a control','Перейдите в приложение и наведите курсор на элемент')+' · '+Math.max(i--,0)+' s'
-   display();cxCounter=setInterval(display,1000);return
+   cxUntil=Date.now()+4000;cxClock();return
  }
  const row=$('#cxControls')?.children[j.index]
  if(!row||$('#cxApps')?.value!==j.app||j.code==='cancelled')return
@@ -9128,7 +9135,7 @@ function connectionClick(op,id,event){
  if(op==='guide')return openGuide()
  if(op==='record'&&tapeState)return toast(T('Finish or discard the current recording.','Завершите или сбросьте текущую запись.'))
  if(op==='pick')return pickTarget(event)
- if(cxPicking){if(op==='cancel'){post('connections',{op:'cancelPick'});cxPicking=false;clearInterval(cxCounter)}else return}
+ if(cxPicking){if(op==='cancel'){post('connections',{op:'cancelPick'});cxPicking=false;clearTimeout(cxCounter)}else return}
  if(op==='apps')return post('connections',{op:'apps'})
  if(op==='more'){
    const target=$('#cxControls')
@@ -9778,7 +9785,7 @@ const dx=(()=>{
      }
    }else if(scope===2){
      const parts=d.parts||[],known=parts.filter(p=>valid(p.private)),biggest=known.reduce((a,p)=>!a||p.private>a.private?p:a,null)
-     const names=['Airkeep',T('Service','Служба'),'WebView2']
+     const names=['Airkeep',T('Service','Служба'),'WebView2',T('Automation browser','Браузер сценариев')]
      title=d.partial?T('Partial reading','Неполный замер'):biggest?names[parts.indexOf(biggest)]+' · '+size(biggest.private):T('Measuring Airkeep','Замер Airkeep')
      tone=colors[2]
      body=d.partial?T('At least one component has no reliable reading. Available counters are shown below.','Для части компонентов нет точного замера. Доступные счётчики показаны ниже.'):
@@ -9937,10 +9944,11 @@ const dx=(()=>{
    const head=(name,tools='',icon='list')=>'<div class="dxTitle">'+I(icon,16)+'<b>'+name+'</b><div class="push">'+tools+'</div></div>'
    if(scope===2){
      const titles=[T('Monitor','Монитор'),T('Windows service','Служба Windows'),'WebView2']
+     if(d.sessions||d.parts?.[3]?.count)titles.push(T('Automation browser','Браузер сценариев'))
      const list=titles.map((name,i)=>{
        const p=d.parts?.[i],amount=!!p?.count
        const detail=i===1&&!d.service?(d.installed?T('Stopped','Остановлена'):T('Not installed','Не установлена')):i===2&&!d.webAvailable?T('No data','Нет данных'):amount?'× '+p.count:'—'
-       return '<div class="dxRow dxParts"><span class="h">'+I(['resources','shield','webStep'][i],15)+'<span class="ellipsis">'+name+'</span><small>'+detail+'</small></span><span>'+size(p?.private,true)+'</span><span>'+size(p?.ws,true)+'</span><span>'+(p?.partial?'—':load(p?.cpu))+'</span></div>'
+       return '<div class="dxRow dxParts"><span class="h">'+I(['resources','shield','webStep','webStep'][i],15)+'<span class="ellipsis">'+name+'</span><small>'+detail+'</small></span><span>'+size(p?.private,true)+'</span><span>'+size(p?.ws,true)+'</span><span>'+(p?.partial?'—':load(p?.cpu))+'</span></div>'
      }).join('')
      return head(T('Airkeep components','Компоненты Airkeep'),'<small>'+T('Sample age · ','Замер · ')+(valid(d.ageMs)?duration(Math.floor(d.ageMs/1000))+T(' ago',' назад'):'—')+'</small>','chip')+
        col([T('Component','Компонент'),T('Private','Частная'),T('Working set','Рабочий набор'),'CPU'],'dxParts')+list+

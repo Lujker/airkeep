@@ -253,7 +253,14 @@ async function run(b,lang,scale,width,height,full){
   await p.evaluate(()=>sample({free:null,cpu:-1,memory:-1,vm:null,details:{ready:false,partial:true,webAvailable:false,parts:[],ageMs:null},top:[],cpuTop:[],series:[],analysis:{}}))
   assert.ok(await el('[data-a="baseline"]').isDisabled())
   await click('dxScope:2');await verifyLayout(p)
-  await p.evaluate(()=>sample());await click('insight:1')
+  await p.evaluate(()=>sample({details:{...statusData.details,sessions:1,pulse:588,parts:[
+    ...statusData.details.parts,{count:5,private:265,ws:240,cpu:1.75}]}}))
+  assert.match(await el('#dxTable').innerText(),/Automation browser|Браузер сценариев/)
+  assert.match(await el('#dxTable').innerText(),/265/)
+  await verifyLayout(p)
+  await p.evaluate(()=>sample())
+  assert.doesNotMatch(await el('#dxTable').innerText(),/Automation browser|Браузер сценариев/)
+  await click('insight:1')
   await p.evaluate(()=>{
    window.historyData={enabled:true,now:1200,samples:[[1085,23,97,731,2050,'Work','Editor.exe',1030,'Sync.exe',21],[1086,93,78,830,76,'Work','Editor.exe',840,'Sync.exe',68],[1090,2,54,null,null,'Work','Editor.exe',611,'Sync.exe',0]]}
    emit({timeline:historyData})

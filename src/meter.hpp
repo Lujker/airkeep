@@ -14,27 +14,7 @@ DWORD controllerGeneration{};
 bool usingMail{},hasDocument{};
 bool available=false;
 std::vector<DWORD> webProcesses(ICoreWebView2* viewPtr){
-    std::vector<DWORD> ids;
-    ComPtr<ICoreWebView2_2> browser;
-    ComPtr<ICoreWebView2Environment> env;
-    ComPtr<ICoreWebView2Environment8> provider;
-    ComPtr<ICoreWebView2ProcessInfoCollection> list;
-    UINT count{};
-    available=false;
-    if(!viewPtr||FAILED(viewPtr->QueryInterface(IID_PPV_ARGS(&browser)))||
-       FAILED(browser->get_Environment(&env))||!env||FAILED(env.As(&provider))||
-       FAILED(provider->GetProcessInfos(&list))||!list||
-       FAILED(list->get_Count(&count))||count>256)return ids;
-    for(UINT i=0;i<count;++i){
-        ComPtr<ICoreWebView2ProcessInfo> item;
-        INT32 id{};
-        if(SUCCEEDED(list->GetValueAtIndex(i,&item))&&item&&SUCCEEDED(item->get_ProcessId(&id))&&id>0)
-            ids.push_back(DWORD(id));
-    }
-    available=ids.size()==count;
-    std::sort(ids.begin(),ids.end());
-    ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
-    return ids;
+    return pulse::webcost::enumerate(viewPtr,available);
 }
 }
 PulseCosts* beginMeter(){
@@ -56,6 +36,8 @@ PulseCosts* beginMeter(){
         cost.web=meter::webProcesses(owner);
         meter::nextWeb=now+((primary.visible()&&view==9)||fly::pane.window?4000:20000);
     }
+    auto automation=pulse::webcost::Registration::snapshot();
+    cost.actions(std::move(automation.ids),automation.sessions,automation.complete);
     auto& service=admin::persistent::state;
     cost.begin(GetCurrentProcessId(),service.owned&&service.running?service.pid:0,now,GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
     return &cost;
@@ -72,6 +54,7 @@ namespace diagnosis {
 // when a manual refresh lands between two diagnostic samples.
 std::array<PulseCosts::Part,PulseCosts::Count> capturedParts{};
 ULONGLONG capturedAt{};
+unsigned capturedSessions{};
 bool capturedWeb{},capturedService{},capturedInstalled{},capturedTrusted{},capturedLegacy{};
 void capture(ULONGLONG now){
     const auto& cost=meter::costs;
@@ -93,7 +76,9 @@ void capture(ULONGLONG now){
     bool cold=false,missing=!live||!cost.good||!cost.parts[PulseCosts::MonitorApp].count||
         (service.owned&&service.running&&!cost.parts[PulseCosts::Service].count)||
         (meter::hasDocument&&(!meter::available||!cost.parts[PulseCosts::Web].count))||
-        size_t(cost.parts[PulseCosts::Web].count)!=cost.web.size();
+        size_t(cost.parts[PulseCosts::Web].count)!=cost.web.size()||
+        !cost.completeBrowser||size_t(cost.parts[PulseCosts::Actions].count)!=cost.actionBrowser.size()||
+        (cost.activeSessions&&cost.actionBrowser.empty());
     for(auto& part:cost.parts)if(part.count){
         privateSum+=part.privateBytes;workingSum+=part.working;
         if(part.cpu<0||part.partial)cold=true;
@@ -106,7 +91,7 @@ void capture(ULONGLONG now){
     cadence.sampleCost(primary.visible(),(primary.ready||primary.idle.parked)&&!primary.freeze&&!trial.active()&&
         modes::selectedMode().at("refresh")==0,item.appCpu,item.pulse,int((workingSum+524288)/1048576));
     capturedAt=live?meter::readAt:0;
-    capturedParts=cost.parts;
+    capturedParts=cost.parts;capturedSessions=cost.activeSessions;
     capturedWeb=meter::available;capturedLegacy=cost.legacy;
     capturedService=service.owned&&service.running;capturedInstalled=service.installed;capturedTrusted=service.usable();
     trace.append(item);
@@ -124,7 +109,7 @@ J detailReport(ULONGLONG now){
             {"ws",ok?J(part.working/1048576.):J(nullptr)},{"private",ok?J(part.privateBytes/1048576.):J(nullptr)}});
     }
     return {{"parts",std::move(breakdown)},{"legacy",capturedLegacy},{"partial",missing},{"cold",cold},
-        {"webAvailable",capturedWeb},{"service",capturedService},{"installed",capturedInstalled},
+        {"webAvailable",capturedWeb},{"sessions",live?capturedSessions:0},{"service",capturedService},{"installed",capturedInstalled},
         {"trusted",capturedTrusted},{"ageMs",live?J(now-capturedAt):J(nullptr)},{"readUs",item.cost},
         {"commit",item.commit},{"appCpu",item.appCpu},{"pulse",item.pulse},{"scans",meter::scans},
         {"ready",live&&item.ram>=0},{"blocked",modes::blocked()},{"runningKnown",inventory.known}};

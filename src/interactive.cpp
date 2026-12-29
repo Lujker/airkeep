@@ -9,6 +9,7 @@
 #include <shellapi.h>
 #include <wrl.h>
 #include <WebView2.h>
+#include "web_cost.hpp"
 #include <json.hpp>
 #include <algorithm>
 #include <array>
@@ -109,6 +110,7 @@ struct WebSession {
     ComPtr<ICoreWebView2Controller> controller;
     // InPrivate protects site data, but Chromium still allocates a profile
     // directory. Retire only the exact temporary profile this step created.
+    webcost::Registration budget;
     ComPtr<ICoreWebView2Profile8> temporary;
     bool claimProfile(const std::wstring& expected){
         ComPtr<ICoreWebView2_13> source;ComPtr<ICoreWebView2Profile> profile;
@@ -290,6 +292,7 @@ struct WebSession {
             if(SUCCEEDED(watching))temporary->remove_Deleted(token);
             temporary.Reset();
         }
+        budget.close();
         if(controller)controller->Close();
         view.Reset();controller.Reset();
         if(window){SetWindowLongPtrW(window,GWLP_USERDATA,0);DestroyWindow(window);}
@@ -315,7 +318,16 @@ struct WebSession {
         return false;
     }
     bool rest(const Alive& alive,DWORD ms=130){
-        auto until=GetTickCount64()+ms;return wait(alive,[&]{return GetTickCount64()>=until;});
+        // Delays have a deadline. Use fewer wakeups than a predicate wait,
+        // and never round the last slice up to a full polling interval.
+        const auto until=GetTickCount64()+ms;
+        while(pump(alive)){
+            const auto now=GetTickCount64();
+            if(now>=until)return true;
+            const auto slice=DWORD(std::min<ULONGLONG>(until-now,ms>=500?75:35));
+            if(MsgWaitForMultipleObjectsEx(0,nullptr,slice,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)return false;
+        }
+        return false;
     }
     Result error()const{
         return {false,closed?"cancelled":blocked?"origin":failed?"navigation":"timeout"};
@@ -516,6 +528,12 @@ bool start(const Web& s,const Request& req,const Alive& alive){
                 if(FAILED(code)||!ctrl||FAILED(ctrl->get_CoreWebView2(&session->view))){session->failed=true;return S_OK;}
                 session->controller=ctrl;
                 if(!session->claimProfile(name)){session->failed=true;return S_OK;}
+                session->budget.open(env.Get(),session->view.Get(),
+                    Callback<ICoreWebView2ProcessInfosChangedEventHandler>(
+                        [weak](ICoreWebView2Environment*,IUnknown*)->HRESULT{
+                            if(auto active=weak.lock())active->budget.refresh(active->view.Get());
+                            return S_OK;
+                        }).Get());
                 session->size();
                 if(!guard(session,env.Get(),write)||FAILED(ctrl->put_IsVisible(TRUE))){session->failed=true;return S_OK;}
                 session->ready=true;return S_OK;

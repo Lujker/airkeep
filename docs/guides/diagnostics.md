@@ -8,7 +8,7 @@ Open **Optimizer → Diagnostics**. Each tile changes the graph and the breakdow
 | --- | --- |
 | **This PC** | Check available physical RAM, committed memory as a share of the Windows commit limit and the duration of a high load. Switch the Windows process list between RAM and CPU. Select a row to search for its executable in Resources. |
 | **WSL** | Windows reports a working set for the virtual machine. It already includes guest memory. Docker may share it. A generic vmmem reading can include other VMs. Choose a distribution to inspect it. |
-| **Airkeep** | Compare private allocations, CPU and base sampling time. The table separates the monitor, its Windows service and processes in the shared dashboard and notification panel WebView2 environment. Each process counts once. It excludes unrelated browsers and separate browser workflow sessions. |
+| **Airkeep** | Compare private allocations, CPU and base sampling time. The table separates the monitor, its Windows service and processes in the shared dashboard and notification panel WebView2 environment. Each process counts once. An active site editor or site workflow adds a separate **Automation browser** row. Very short sessions can fall between samples. If a browser process is missing, the total is shown as unavailable. Unrelated browsers are excluded. |
 
 **Memory and CPU.** Private allocations can be paged out. Working sets can share pages, so the total on the Airkeep tile counts private allocations. Missing components can make the total unavailable. CPU is a percentage of the whole computer. Guest RSS can count shared pages multiple times. Linux CPU adds the lifetime averages from `ps` and can exceed 100%.
 

@@ -9,6 +9,7 @@
 #include <wtsapi32.h>
 #include <dwmapi.h>
 #include <array>
+#include <utility>
 #include <mutex>
 #include <map>
 #include <algorithm>
@@ -25,9 +26,32 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using std::wstring;
 using std::string;
+// Tearing the last MTA down between UIA calls makes Windows rebuild its
+// automation proxies on every read. Keep only the apartment infrastructure
+// after first use. Never retain a client, target, element or permission here.
+struct AutomationRuntime {
+    std::mutex guard;
+    CO_MTA_USAGE_COOKIE cookie{};
+    bool ended=false;
+    void retain(){
+        std::lock_guard lock(guard);
+        if(ended||cookie)return;
+        CO_MTA_USAGE_COOKIE token{};
+        if(SUCCEEDED(CoIncrementMTAUsage(&token)))cookie=token;
+    }
+    void end(){
+        CO_MTA_USAGE_COOKIE token{};
+        {
+            std::lock_guard lock(guard);
+            ended=true;token=std::exchange(cookie,nullptr);
+        }
+        if(token)CoDecrementMTAUsage(token);
+    }
+} runtime;
 struct LocalCom {
     HRESULT code=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     DPI_AWARENESS_CONTEXT context=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    LocalCom(){if(SUCCEEDED(code))runtime.retain();}
     ~LocalCom(){if(context)SetThreadDpiAwarenessContext(context);if(SUCCEEDED(code))CoUninitialize();}
 };
 struct Unique {
@@ -344,6 +368,7 @@ struct Exclusive {
     ~Exclusive(){if(acquired)occupied.clear();}
 };
 } // namespace
+void endAutomationRuntime(){runtime.end();}
 Result desktop(const Request& req,const Alive& alive,const Trace& trace){
     Exclusive use;
     if(!use.acquired)return {false,"busy"};

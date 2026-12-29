@@ -16,6 +16,7 @@
 #include "process_control.hpp"
 #include "management.hpp"
 #include <WebView2.h>
+#include "web_cost.hpp"
 #include <wrl/event.h>
 #include <dwmapi.h>
 #include <commdlg.h>

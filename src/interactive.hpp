@@ -45,6 +45,8 @@ struct Result {
 using Alive=std::function<bool()>;
 using Trace=std::function<void(int,const std::string&)>;
 Result browser(const Request&,const Alive&,const Trace&);
+// Undo the optional process-level MTA reference before monitor shutdown.
+void endAutomationRuntime();
 
 // The survey worker owns its private browser, controllers and HWNDs. Only
 // bounds, explicit probe requests and bounded descriptions cross apartments.

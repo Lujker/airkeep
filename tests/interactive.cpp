@@ -4,6 +4,7 @@
 #include <cassert>
 #include <iostream>
 #include <future>
+#include "air-session-cost.cpp"
 
 namespace {
 using namespace pulse::interactive;
@@ -194,11 +195,18 @@ int main(int argc,char** argv){
         std::cout<<" -> "<<response.code<<" "<<response.value<<" ("<<GetTickCount64()-start<<"ms)"<<std::endl;
         return response;
     };
+    if(argc==2&&std::string(argv[1])=="--retire-grace"){
+        assert(run(L"/retire",{{"read","#ready","",0,26}},45000).value==43);
+        assert(testClaimed==1&&testRetired==1);
+        assert(testBrowser.process&&WaitForSingleObject(testBrowser.process,45000)==WAIT_OBJECT_0);return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--restart-fixture"){
         assert(run(L"/retire",{{"read","#ready"}},22000).value==43);
         assert(testClaimed==1&&testRetired==1);
         assert(testBrowser.process&&WaitForSingleObject(testBrowser.process,15000)==WAIT_OBJECT_0);return 0;
     }
+    if(argc==2&&std::string(argv[1])=="--sessions")return sessionCost(base,100);
+    if(argc==2&&std::string(argv[1])=="--active-cost")return sessionCost(base,1);
     exerciseGuide(base);
     if(argc==2&&std::string(argv[1])=="--guide"){
         assert(testClaimed==4&&testClaimed==testRetired);return 0;

@@ -249,6 +249,21 @@ async function discovery(b){
       await run('studyShare')
       await send('shareStudy','ok',{seconds:180,batch})
     }
+    if(!desktop){
+      await scan()
+      await p.evaluate(()=>{
+        Object.defineProperty(document,'hidden',{value:true,configurable:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+        const original=Date.now
+        Date.now=()=>original()+181000
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+        Date.now=original
+      })
+      assert.equal(await root.locator('.study').count(),0)
+      assert.equal((await read()).op,'stopStudy')
+      assert.equal(await read('guide','takeStudy'),undefined)
+    }
     await scan(5);await prompt(false)
     await send('studyUpdate','expired',{batch})
     assert.equal(await root.locator('.study').count(),0)
@@ -427,6 +442,46 @@ async function actionCards(b){
     assert.equal(await block.locator('.orderItem').count(),0)
  })
  console.log('Card details, folding, nested frames, scrolling, stale references, action edit jump, secure IDs and output passed')
+}
+async function hiddenClocks(b){
+ await fixture(b,{width:1150,height:816},async({p,start,root,run,field,read})=>{
+   await p.evaluate(()=>{
+     const later=window.setTimeout.bind(window)
+     window.framesScheduled=0
+     window.setTimeout=(fn,ms,...a)=>{
+       if(typeof fn==='function'&&fn.name==='tickFilm')framesScheduled++
+       return later(fn,ms,...a)
+     }
+     window.showFixture=show=>{
+       Object.defineProperty(document,'hidden',{value:!show,configurable:true})
+       document.dispatchEvent(new Event('visibilitychange'))
+     }
+   })
+   await start(true,true);await run('demo');await run('preset')
+   await field('delay').fill('45');await field('delay').blur()
+   await run('rehearse')
+   const capture=()=>p.evaluate(()=>[framesScheduled,document.querySelector('#actionGuide')?.shadowRoot.querySelector('[data-field=scrub]')?.value,sent.length])
+   await p.waitForTimeout(170)
+   await p.evaluate(()=>showFixture(false))
+   const a=await capture()
+   await p.waitForTimeout(1150)
+   const z=await capture()
+   console.log('Private rehearsal frames scheduled during 1150 ms hidden:',z[0]-a[0])
+   assert.deepEqual(z,a,'paused time, no drawing or external request while hidden')
+   await p.evaluate(()=>showFixture(true));await p.waitForTimeout(200)
+   assert((await capture())[0]>z[0],'rehearsal resumes')
+   await run('freeze')
+   await p.evaluate(()=>{showFixture(false);showFixture(true)})
+   const stopped=await capture()
+   await p.waitForTimeout(220)
+   assert.deepEqual(await capture(),stopped,'manual pause respected')
+   assert.equal(await read('guide'),undefined)
+   await run('close')
+   assert.equal(await root.count(),0)
+   await p.evaluate(()=>{showFixture(false);showFixture(true)})
+   await p.waitForTimeout(150)
+   assert.equal((await capture())[0],stopped[0])
+ })
 }
 async function timeline(b){
  for(const [width,height,lang,theme] of [[1150,816,1,'light'],[410,781,0,'dark'],[810,650,0,'light']]){
@@ -1160,6 +1215,6 @@ async function cycles(b){
  const b=await open()
  try{
    if(process.argv.slice(2).includes('cycles'))await cycles(b)
-   for(const test of [learnBrowser,learnApp,existing,cancelled,permissions,practice,timeline,actionCards,clientKeys,discovery,journey,bindings,observation])if(process.argv.length===2||process.argv.slice(2).includes(test.name))await test(b)
+   for(const test of [hiddenClocks,learnBrowser,learnApp,existing,cancelled,permissions,practice,timeline,actionCards,clientKeys,discovery,journey,bindings,observation])if(process.argv.length===2||process.argv.slice(2).includes(test.name))await test(b)
  }finally{await b.close()}
 })().catch(error=>{console.error(error);process.exitCode=1})
