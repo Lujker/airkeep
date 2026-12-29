@@ -2193,6 +2193,72 @@ html[data-flat] #wpulse .center>aside.labRail{background:var(--soft)}
  #wpulse .lensValues small{font-size:10px}
  #wpulse .lensServices .dxFinding,#wpulse #dxObservations .dxFinding{grid-template-columns:minmax(0,1fr)}
 }
+#wpulse .akToolMenu{min-width:0}
+#wpulse .akToolAll{display:none}
+#wpulse .akToolMenu .akToolGroup button{padding-block:4px}
+@media(min-width:851px){
+ #wpulse .akToolMenu .akChoices{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:850px){
+ #wpulse .akToolMenu .akToolAll{display:block;width:100%;margin-bottom:6px;max-width:none;min-height:32px}
+ #wpulse .akToolMenu .akChoices{position:relative}
+}
+/* The tools use the same material and a fixed reading width as diagnostics. */
+#wpulse .akNext,#wpulse .akToolsWait{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap;border:1px solid var(--rim);border-radius:16px;background:var(--tile);box-shadow:var(--shade)}
+#wpulse .akNext{background:linear-gradient(112deg,color-mix(in srgb,var(--accent) 10%,var(--tile)),var(--tile))}
+#wpulse .akNext svg:first-child{color:var(--accent);flex-shrink:0}
+#wpulse .akNext .grow{min-width:min(100%,205px);overflow-wrap:anywhere}
+#wpulse .akNext small{display:block;color:var(--sub);margin-top:3px;line-height:1.4}
+#wpulse .akToolGroup{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+#wpulse .akToolGroup>b{color:var(--sub);font-size:11.5px;font-weight:600;padding:7px 12px 4px;letter-spacing:.02em}
+#wpulse .akToolGroup button{grid-template-columns:auto minmax(0,1fr);padding:8px 11px;gap:2px 10px;min-width:0}
+#wpulse .akToolGroup button small{color:var(--sub);max-width:100%;font-size:11.5px}
+#wpulse .akToolGroup button:is(:hover,:focus-visible){background:var(--selected)}
+#wpulse .akToolGroup button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+#wpulse .akGuideWrap .akGuide{position:sticky;top:8px;align-self:start}
+#wpulse .akGuide .grow{min-width:0}
+#wpulse .akToolIntro{font-size:14px;line-height:1.58;margin:12px 0}
+#wpulse .akToolBody{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;background:var(--glass);padding:13px;border-radius:14px;border:1px solid var(--rim);margin:16px 0}
+#wpulse .akToolBody small{margin:0}
+#wpulse .akToolBody p{margin:0;color:var(--sub)}
+#wpulse .akGuide .akToolRun{gap:7px;justify-content:flex-start;margin:15px 0 17px}
+#wpulse .akToolRun .action,#wpulse .akToolBody .action{white-space:normal;height:auto;min-height:32px;text-wrap:pretty;max-width:100%;overflow-wrap:anywhere}
+#wpulse .akToolBody .action.current,#wpulse .akToolBody [aria-pressed=true]{background:var(--selected);color:var(--accent)}
+#wpulse .akToolNotes{margin-top:12px}
+#wpulse .akToolNotes .akGuideRow{font-size:12.5px;padding:11px 0;grid-template-columns:minmax(90px,22%) minmax(0,1fr)}
+#wpulse .akToolNotes .akGuideRow:last-child{padding-bottom:0}
+#wpulse .akToolPick{display:flex;gap:10px;padding:8px;align-items:center;min-width:0;width:100%;text-align:left;border-radius:10px;overflow-wrap:anywhere}
+#wpulse button.akToolPick:is(:hover,:focus-visible){background:var(--selected)}
+#wpulse .akToolPick svg{color:var(--accent);flex-shrink:0}
+#wpulse .akToolPick .grow{min-width:0;white-space:normal}
+#wpulse .akToolPick .ellipsis{white-space:nowrap}
+#wpulse .akToolFlag{font-size:12px;color:var(--accent);font-weight:600}
+#wpulse .akCap{height:8px;border-radius:8px;background:var(--hair);overflow:hidden}
+#wpulse .akCap span{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width var(--swap) ease-out}
+#wpulse .akMeterTiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:7px}
+#wpulse .akMeterTiles span{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:9px 10px;border-radius:10px;background:var(--tile)}
+#wpulse .akMeterTiles b{font-size:17px;font-weight:600}
+#wpulse .akCompare{font-size:12.5px;font-variant-numeric:tabular-nums}
+#wpulse .akCompare [role=row]{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--hair);text-align:right}
+#wpulse .akCompare [role=row]>:first-child{text-align:left}
+#wpulse .akCompare [role=row] b{font-weight:600}
+#wpulse .akCompare [role=columnheader]{color:var(--sub)}
+@media(max-width:850px){
+ #wpulse .akGuideWrap .akGuide{position:static}
+ #wpulse .akGuideWrap .akChoices{display:flex;gap:6px;overflow:auto;scrollbar-width:thin;align-items:stretch;flex-wrap:nowrap}
+ #wpulse .akToolGroup{flex-shrink:0;display:flex}
+ #wpulse .akToolGroup>b,#wpulse .akChoices small{display:none}
+ #wpulse .akToolGroup button{display:flex;gap:7px;align-items:center;width:auto;white-space:nowrap;flex-shrink:0}
+}
+@media(max-width:595px){
+ #wpulse .akToolNotes .akGuideRow{grid-template-columns:1fr}
+ #wpulse .akNext{padding:10px 12px;gap:9px}
+ #wpulse .akNext .action{margin-left:auto}
+ #wpulse .akGuideWrap .akToolBody{padding:9px}
+ #wpulse .akToolPick{gap:6px;padding:6px 3px}
+ #wpulse .akCompare{font-size:11.5px}
+ #wpulse .akCompare [role=row]{grid-template-columns:1.1fr repeat(3,minmax(0,1fr));gap:5px}
+}
 </style>
 
 <script>
@@ -5155,6 +5221,7 @@ function labDocker(){
  componentPanel('docker')+
  (d.log&&!pref.tab?labTitle('file',tr('Logs'),d.container.slice(0,12))+'<pre class="labLog">'+esc(d.log.join('\n')||'—')+'</pre>':'')
 }
+let toolOffer=0
 const labReclaim=['default','gradual','dropCache','disabled']
 const labSettingValue=(box,flag)=>box.tagName==='INPUT'?box.value.trim().toUpperCase()||'default':(flag?labReclaim:['default','true','false'])[+box.value]
 const labConfigured=v=>!v||v==='default'?T('Default','По умолчанию'):v==='true'?tr('Enabled'):v==='false'?tr('Disabled'):v
@@ -5173,6 +5240,9 @@ function labConfig(networkOnly=false){
  [['boot.systemd','systemd'],['automount.enabled',T('Mount Windows drives','Подключать диски Windows')],['network.generateResolvConf','DNS · resolv.conf'],['interop.enabled',T('Windows interop','Запуск программ Windows')],['interop.appendWindowsPath','Windows PATH'],['network.generateHosts',T('Generate /etc/hosts at start','Создавать /etc/hosts при запуске')]]
  return (networkOnly?'<div class="labStatus">'+T('DNS and host files are generated on the next launch when enabled. Switching generation off leaves you responsible for the file.','При включении WSL создаёт файлы DNS и имён при следующем запуске. После отключения файлы нужно поддерживать вручную.')+'</div>':labTabs(['/etc/wsl.conf','.wslconfig']))+labStatus(op)+
  hubLine(host?T('All WSL 2 distributions','Все дистрибутивы WSL 2'):dist[s.d],'',host?T('Apply one setting at a time. Leave limits empty to reset. Takes effect after restarting WSL 2.','Применяйте по одному параметру. Для сброса лимита очистите поле. Изменения вступят в силу после перезапуска WSL 2.'):T('Changes take effect after restarting the distribution.','Изменения вступят в силу после перезапуска дистрибутива.'))+
+ (host&&d.values&&!d.error&&toolOffer&&d.values.memory!==toolOffer+'GB'?
+    hubLine(T('From the memory estimate','Из расчёта памяти'),btn('dxFillCap',T('Fill in ','Подставить ')+toolOffer+'GB','action'),
+       T('Only fills the field. Check the difference before applying.','Только подставит значение. Проверьте разницу перед применением.')):'')+
  (d.values&&!d.error?'<div class="box">'+inputs.map(([field,label,example],j)=>{
     if(networkOnly&&!field.startsWith('network.'))return ''
     const value=d.values[field]||''
@@ -9985,7 +10055,6 @@ const dx=(()=>{
       (body?col([tr('Name'),T('Working set','Рабочий набор'),'CPU',''])+body:'<div class="dxEmpty">'+(order?T('No CPU consumers in this sample','В этом замере нет нагрузки по процессам'):T('Waiting for the process snapshot…','Ожидаем список процессов…'))+'</div>')+
       '<div class="dxAction"><small class="grow">'+T('Review background activity','Проверить фоновую активность')+'</small>'+btn('optReview:6',tr('Startup'),'action')+btn('optReview:5',tr('Services'),'action')+btn('page:1',tr('Resources')+I('right',12),'action')+'</div>'
  }
- let actionId=0
  function impact(c){
    if(!c?.checks)return ''
    const x=c.impact
@@ -10005,73 +10074,54 @@ const dx=(()=>{
    return '<div class="akEffect h wrap" data-state="'+(x?.status||'waiting')+'">'+I('resources',23)+'<div class="grow"><b>'+
      (x?notes[x.status]:c.elapsed>=135?notes.missing:T('Measuring Airkeep CPU','Измеряем загрузку CPU приложением'))+'</b><small>'+explanation+'</small></div><b>'+detail+'</b></div>'
  }
- function guides(){
-   const m=modeStatus,analysis=m.findings||{},boot=analysis.system?.login,signin=analysis.signin
-   const current=valid(boot?.wait),t=m.trial,top=m.cpuTop?.[0]
-   const sec=x=>!valid(x)?'—':(x/1000).toFixed(1)+T(' s',' с')
-   const rate=m.regular||s.interval,slowTarget=rate<5?5:10
-   const shortLoad=top?.name?top.name+' · '+load(top.cpu):T('Waiting for readings','Ожидаем данные')
-   const motion=appearance.prefs().animate
-   const activeTrial=!!t?.active
-   const user=T('Current user · no restart','Текущий пользователь · без перезапуска')
-   const missing=T('Unavailable','Нет данных')
-   const options=[
-    {label:T('Startup','Вход в Windows'),icon:'startup',today:current?sec(boot.wait):missing,
-     name:T('Does signing in take longer?','Вход занимает больше времени?'),
-     evidence:current?T('Windows event 100 · sign-in wait ','Событие Windows 100 · ожидание входа ')+sec(boot.wait)+T(' · after boot ',' · после запуска ')+sec(boot.post)+
-       (boot.before?.n>=5?T(' · 90% of earlier starts took up to ',' · у 90% прошлых запусков ожидание до ')+sec(boot.before.hi):T(' · fewer than 5 earlier starts',' · меньше 5 прошлых запусков')):
-       T('Windows has not reported sign-in times. Review startup entries while you wait for a comparable sign-in.','Windows не передала длительность входа. Пока нет сопоставимых данных, можно проверить источники запуска.'),
-     plan:T('Compare app paths and arguments. Delay one nonessential app or disable only a confirmed duplicate.','Сверьте пути и аргументы. Задайте задержку одной необязательной программы или отключите подтверждённый повтор.'),
-     effect:T('Check at the next comparable boot. User input affects the wait. The event cannot identify a slow app.','Проверьте при следующей сопоставимой загрузке. На время влияет ввод пользователя. Событие не указывает на конкретное приложение.'),
-     undo:T('Restore the original entry or delay in Startup. Do not disable drivers, protection or required services.','Верните исходную запись или задержку в «Автозагрузке». Не отключайте драйверы, защиту и необходимые службы.'),
-     rights:T('Depends on the source · next sign-in','Зависит от источника · при следующем входе'),action:'optReview:6',cta:T('Review startup','Проверить автозагрузку')},
-    {label:T('App load','Приложения'),icon:'appWindow',today:top?.name?load(top.cpu):missing,
-     name:T('Which apps are using the CPU?','Что занимает процессор?'),evidence:shortLoad,
-     plan:T('Check the busiest process. If it is background work, try a lower priority for this instance.','Проверьте самый загруженный процесс. Если он занят фоновой работой, попробуйте временно понизить его приоритет.'),
-     effect:T('May improve responsiveness under contention. No guarantee of a lower CPU percentage.','При конкуренции за CPU интерфейс может стать отзывчивее. Снижение загрузки не гарантировано.'),
-     undo:T('That job may run longer. End early or wait for the timer. A separate guard restores only the same process, even on app failure.','Задача может выполняться дольше. Завершите проверку или дождитесь таймера. Отдельный процесс вернёт приоритет только этому экземпляру даже при сбое приложения.'),
-     rights:T('Accessible user processes · no restart','Доступные процессы пользователя · без перезапуска'),action:'dxBuild',cta:T('Inspect processes','Проверить процессы')},
-    {label:T('Airkeep cost','Затраты Airkeep'),icon:'resources',today:valid(m.details?.appCpu)?load(m.details.appCpu/100):missing,
-     name:T('How much does monitoring cost?','Сколько ресурсов уходит на мониторинг?'),evidence:T('Private memory · ','Частная память · ')+size(m.details?.pulse)+' · CPU '+(valid(m.details?.appCpu)?load(m.details.appCpu/100):'—'),
-     plan:activeTrial?T('A trial is in progress. Review its effect or end early.','Проба уже идёт. Проверьте результат или завершите досрочно.'):rate<10?
-       T('UI refresh interval · ','Интервал обновления интерфейса · ')+duration(rate)+' → '+duration(slowTarget):T('The interval is already at its maximum.','Уже задан максимальный интервал.'),
-     effect:T('Slower screen updates can reduce CPU work. Automation timings stay unchanged.','Более редкое обновление экрана может снизить нагрузку на CPU. Интервалы автоматизаций сохраняются.'),
-     undo:T('The old interval returns on timeout. Keep the new value only if it helps. You can change it again in Settings.','По таймеру вернётся исходный интервал. Сохраните новое значение, если оно помогает. Его можно поменять в настройках.'),
-     rights:user,action:'dxInspectCost',cta:activeTrial?T('See comparison','К сравнению'):rate<10?T('Review trial','Настроить пробу'):T('Check breakdown','Посмотреть затраты')},
-    {label:T('Animation','Анимация'),icon:'display',today:motion?tr('Enabled'):tr('Disabled'),
-     name:T('Reduce interface motion','Уменьшить движение интерфейса'),
-     evidence:T('Airkeep animations · ','Анимация Airkeep · ')+(motion?tr('Enabled'):tr('Disabled')),
-     plan:motion?T('On → off. Shortcuts and controls stay in place.','Включена → выключена. Элементы управления остаются на месте.'):
-       T('Motion is already disabled in Airkeep.','В Airkeep движение уже отключено.'),
-     effect:T('A preference for comfort. There is no measured system-wide speedup.','Настройка для комфорта. Подтверждённых данных об ускорении всей системы нет.'),
-     undo:T('Re-enable in Appearance. System accessibility settings still take precedence.','Верните анимацию в оформлении. Системные параметры доступности имеют приоритет.'),
-     rights:user,action:'dxAppearance',cta:T('Appearance','Оформление')},
-    {label:T('Memory alerts','Память'),icon:'bell',today:present(m)?percent(m.memory):missing,
-     name:T('See when memory pressure lasts','Узнавайте о длительной нагрузке'),
-     evidence:T('RAM limit · ','Порог ОЗУ · ')+percent(modes?.threshold)+' · '+duration(modes?.duration),
-     plan:T('Preview an alert using the last 15 minutes. Change its threshold or duration if it triggers too often.','Проверьте предупреждение на последних 15 минутах. Измените порог и длительность, если оно возникает слишком часто.'),
-     effect:T('A warning does not close apps or reclaim memory.','Предупреждение не закрывает приложения и не очищает память.'),
-     undo:T('Restore your previous threshold or turn off warnings.','Верните прежний порог или выключите предупреждения.'),
-     rights:user,action:'dxMemory',cta:T('Preview rule','Проверить условие')}
-   ]
-   const option=options[actionId]||options[0]
-   const row=(name,text)=>'<div class="akGuideRow"><b>'+name+'</b><span>'+esc(text)+'</span></div>'
-   const clock=signin?.state
-   const shift=n=>(n<0?'−':n>0?'+':'')+sec(Math.abs(n))
-   const delta=clock==='ready'?T('Change since baseline · wait ','Изменение с первого замера · ожидание ')+shift(signin.delta.wait)+T(' · after boot ',' · после загрузки ')+shift(signin.delta.post):
-     clock==='waiting'?T('Baseline saved. Waiting for the next Windows boot.','Замер сохранён. Ожидается следующая загрузка Windows.'):
-     clock==='reset'?T('The Windows boot counter was reset. Set a new baseline.','Счётчик загрузок Windows сброшен. Задайте новый ориентир.'):
-     clock==='unavailable'||!signin?.available?T('A normal boot with complete timing data is required. Boots after updates are excluded.','Нужна обычная загрузка с полными данными. Перезагрузки после обновлений исключаются.'):
-     T('Save only the event number and timings on this PC.','На этом ПК сохраняются только номер события и длительность этапов.')
-   const bootView=actionId!==0?'':'<div class="akBaseline h wrap"><small class="grow">'+delta+'</small>'+
-      (signin?.available?btn('dxSaveLogin',I('time',15)+T('Set baseline','Запомнить замер'),'action'):'')+
-      (clock&&clock!=='empty'?btn('dxClearLogin',tr('Clear'),'action'):'')+'</div>'
-   return '<div class="akGuideWrap"><div class="akChoices" aria-label="'+T('Questions','Вопросы')+'">'+options.map((x,i)=>
-       btn('dxGuide:'+i,I(x.icon,18)+'<span>'+x.label+'</span><small>'+x.today+'</small>','','aria-pressed="'+(i===actionId)+'"')).join('')+'</div>'+
-     '<section class="akGuide"><div class="h">'+I(option.icon,20)+'<div><h2>'+option.name+'</h2><small>'+esc(option.evidence)+'</small></div></div>'+
-     row(T('What to try','Что попробовать'),option.plan)+row(T('How to check','Как проверить'),option.effect)+
-     row(T('Risk and undo','Риск и возврат'),option.undo)+row(T('Access and timing','Доступ и применение'),option.rights)+bootView+
-     '<div class="h wrap">'+btn(option.action,option.cta+I('right',14),'action accent')+'</div></section></div>'
+ let actionId=0,tools=null,moduleStatus='cold'
+ function showTools(){
+   if(tools)return tools.view(actionId)
+   if(typeof globalThis.createAirTools==='function'){
+     tools=globalThis.createAirTools({T,I,tr,esc,btn,valid,percent,duration,load,present,appearance,size,
+       state:()=>({s,modeStatus,modes,machines,dist,setupOpen}),
+       power:o=>post('localPower',o),
+       saveIdle(minutes){s.idleView=!!minutes;if(minutes)s.idleMinutes=minutes;save()},
+       repaint(){if(s.page===9&&optimizerTab===5)update('akActions',showTools())}})
+     return tools.view(actionId)
+   }
+   if(moduleStatus==='cold'){moduleStatus='loading';post('toolModule')}
+   return '<div class="dxFrame akToolsWait" role="status">'+(moduleStatus==='error'?
+     btn('dxLoadTools',I('refresh')+T('Retry loading tools','Загрузить инструменты ещё раз'),'action'):
+     workMeter(T('Opening tools','Загружаем инструменты'),-1))+'</div>'
+ }
+ function focusTool(){
+   const m=modeStatus,d=m.details||{},f=m.findings||{},disk=f.system?.disk,ram=present(m)
+   const vm=valid(m.vm)&&valid(m.total)&&m.total>0&&!d.legacy&&m.vm>=.20*m.total
+   let id=10,name=T('Set a starting point','С чего начать'),note=T('Record a reading, change one setting, then compare.','Сохраните замер, поменяйте одну настройку и сравните результат.'),icon='time'
+   if(s.freeze){
+     note=T('Monitoring paused. Resume it to check the effect.','Мониторинг на паузе. Возобновите его для сравнения.')
+   }else if(!ram){
+     name=T('Collecting readings','Идёт сбор данных')
+     note=T('Live readings are unavailable. You can review tools now.','Текущих замеров пока нет. Инструменты уже доступны.')
+   }else if(valid(disk?.free)&&valid(disk.total)&&disk.total>0&&disk.free<Math.min(10240,disk.total*.1)){
+     id=6;icon='brush';name=T('System drive is nearly full','Мало места на системном диске')
+     note=T('Free space · ','Свободно · ')+size(disk.free)+T(' of ',' из ')+size(disk.total)
+   }else if(m.memory>=(modes?.threshold??85)||m.analysis?.memory?.ongoing){
+     id=vm?5:1;icon=vm?'wsl':'chip';name=T('Memory pressure','Нагрузка на память')
+     note=T('RAM ','ОЗУ ')+percent(m.memory)+(vm?' · WSL 2 '+size(m.vm):T(' · review the largest apps',' · проверьте крупные приложения'))
+   }else if(valid(m.cpu)&&(m.cpu>=85||m.analysis?.cpu?.ongoing)){
+     id=1;icon='appWindow';name=T('High CPU load','Высокая нагрузка на CPU');note='CPU '+percent(m.cpu)+T(' · compare active apps',' · сравните активные программы')
+   }else if(f.pulse?.state==='growth'||d.pulse>512){
+     id=9;icon='resources';name=T('Check background usage','Проверьте фоновую нагрузку')
+     note='Airkeep · '+size(d.pulse)+T(' private memory',' частной памяти')
+   }else if(valid(f.system?.login?.wait)&&f.system.login.before?.n>=5&&valid(f.system.login.before.hi)&&f.system.login.wait>f.system.login.before.hi){
+     id=0;icon='startup';name=T('Sign-in took longer','Вход занял больше времени')
+     note=T('Windows event 100 · ','Событие Windows 100 · ')+(f.system.login.wait/1000).toFixed(1)+T(' s',' с')
+   }
+   return '<div class="akNext">'+I(icon,18)+'<div class="grow"><b>'+name+'</b><small>'+esc(note)+'</small></div>'+
+     btn('dxGuide:'+id,T('Open tools','К инструментам')+I('right',13),'action')+'</div>'
+ }
+ function guides(){return showTools()}
+ function toolboxUpdate(j){
+   if('toolModule'in j)moduleStatus=j.toolModule&&typeof globalThis.createAirTools==='function'?'ready':'error'
+   if(j.localPower)tools?.accept(j.localPower)
+   if(s.page===9&&optimizerTab===5)update('akActions',showTools())
  }
  function comparison(){
    const m=modeStatus,t=m.trial||{},c=m.comparison,old=baseline
@@ -10151,7 +10201,7 @@ const dx=(()=>{
    const g=graph(),trial=modeStatus.trial?.active
    const open=(html,flag)=>flag?html.replace('<details ','<details open '):html
    return '<div class="dx" id="optSummary" style="--dx:'+colors[scope]+'">'+
-     '<div class="dxScopes" id="dxScopes">'+scopes()+'</div>'+
+     '<div class="dxScopes" id="dxScopes">'+scopes()+'</div><div id="dxFocus" data-air-literal>'+focusTool()+'</div>'+
      '<section class="dxFrame"><div class="dxPlot"><div class="dxChart">'+
      '<div id="dxLegend" class="dxTitle">'+g.legend+'</div>'+
      '<div id="dxGraph" tabindex="0" role="slider" aria-label="'+esc(T('Inspect samples with arrow keys','Просмотр замеров стрелками'))+'" aria-valuemin="0" aria-valuenow="0" aria-valuemax="'+Math.max(0,rows().length-1)+'"><div id="dxPath">'+g.graph+'</div><span class="dxProbe" id="dxProbe" hidden></span></div>'+
@@ -10173,12 +10223,15 @@ const dx=(()=>{
    if(e.target.id==='dxTiming')timingOpen=e.target.open
  },true)
  function refresh(){
-   if(s.page===9&&optimizerTab===5&&$('#akActions'))return update('akActions',guides())
+   if(s.page===9&&optimizerTab===5&&$('#akActions')){
+     if($('#akActions button[data-dx-name]:is(:focus,:hover)'))return
+     return update('akActions',guides())
+   }
    const box=$('#optSummary')
    if(!box||!modes||s.page!==9||optimizerTab!==0)return
    const g=graph(),active=modeStatus.trial?.active
    box.style.setProperty('--dx',colors[scope])
-   update('dxScopes',scopes());update('dxLegend',g.legend)
+   update('dxScopes',scopes());update('dxFocus',focusTool());update('dxLegend',g.legend)
    update('dxPath',g.graph);update('dxAxis',g.axis)
    if(!$('#dxObservations')?.querySelector('button:is(:focus,:hover)'))update('dxObservations',airHistory.show(scope))
    update('dxFacts',factsPanel());update('dxAdvice',advice());update('dxFindings',patterns());update('dxCare',care())
@@ -10223,12 +10276,26 @@ const dx=(()=>{
    if(e.target.matches('[data-switch="modeWarn"]')){readDraft();return true}
    return false
  }
+ R.addEventListener('change',e=>{
+   if(!e.target.matches('[data-tool-list]')||!e.target.value)return
+   const target=+e.target.value;e.target.selectedIndex=0;handleDx('dxGuide',target,e)
+ })
  function handleDx(k,i,e){
    if(k.startsWith('dxLens'))return airHistory.go(k,e)
+   if(k==='dxLoadTools'){moduleStatus='cold';update('akActions',showTools());return}
+   if(k==='dxToolLook'){
+      const option=e?.target?.closest('[data-a]')?.dataset.a.split(':')[1]
+      if(['glass','animate'].includes(option)){appearance.choose('akStyle',option);refresh()}
+      return
+   }
+   if(k.startsWith('dxTool'))return tools?.handle(k,i)
    if(k==='dxGuide'){
-     actionId=Math.max(0,Math.min(4,i))
+     actionId=Number.isInteger(i)?Math.max(0,Math.min(10,i)):0
      if(optimizerTab!==5){optimizerTab=5;render();$('#main').scrollTop=0;sendView()}
      else update('akActions',guides())
+     const tab=$('.akChoices [aria-pressed=true]'),menu=$('.akChoices')
+     if(tab&&menu&&menu.scrollWidth>menu.clientWidth)menu.scrollLeft=Math.max(0,tab.offsetLeft-menu.offsetLeft-(menu.clientWidth-tab.offsetWidth)/2)
+     if(tab&&innerWidth>850&&$('#akActions')?.getBoundingClientRect().top<0)$('#akActions').scrollIntoView({block:'start'})
      return
    }
    if(k==='dxAppearance'){s.page=4;category=0;render();$('#main').scrollTop=0;return}
@@ -10258,13 +10325,29 @@ const dx=(()=>{
    if(k==='dxKeep'){modeRequest('keepTrial',{serial:modeStatus.trial?.serial});return}
    if(k==='dxDocker'){px.refreshDocker(true);refresh();return}
    if(k==='dxStory')return chron.seek(Date.now())
+   if(k==='dxAllApps'){
+      pickedProcesses.clear();procAnchor='';s.page=1;s.tree=false;px.reset();s.filters={};query='';s.panel=true;render();return
+   }
    if(k==='dxBuild'){
       const active=modeStatus.cpuTop?.find(x=>x.cpu>0&&x.name)
       s.page=1;s.tree=false;px.reset();s.filters={};query=active?.name||'';s.panel=true;render()
       toast(T('Choose a process → Inspect → change priority → Test.','Выберите процесс → Исследовать → измените приоритет → Проверить.'))
       return
    }
-   if(k==='dxCache'){s.d=i;s.page=2;s.sub=10;storePage=setupOpen=false;labPrefs().tab=1;render();return}
+   if(k==='dxFillCap'){
+      const el=$('#labSetting0')
+      if(toolOffer&&s.page===2&&labOp()==='host'&&el?.matches('input')){
+        el.value=toolOffer+'GB'
+        el.dispatchEvent(new Event('input',{bubbles:true}));el.focus()
+      }
+      return
+   }
+   if(k==='dxCache'){
+      if(inventoryStale||!machines[i]?.managed)return toast(T('Check the WSL list first.','Проверьте список WSL.'))
+      const proposal=optimizerTab===5&&actionId===5?tools?.cap():0
+      toolOffer=Number.isInteger(proposal)&&proposal>=1&&proposal<=512&&proposal*1024<=modeStatus.total?proposal:0
+      s.d=i;s.page=2;s.sub=10;storePage=setupOpen=false;labPrefs().tab=1;render();return
+   }
    if(k==='dxTryPace'){planOpen=true;trialChoice='';refresh();$('#dxPlan')?.scrollIntoView({block:'center'});return}
    if(k==='dxRules'){
       $('#dxPolicy').open=true;$('#dxPolicy').scrollIntoView({block:'start'});$('#threshold').focus({preventScroll:true});return
@@ -10323,7 +10406,7 @@ const dx=(()=>{
       localize($('#dxPolicy'));return
    }
  }
- return {dashboard,guides,refresh,received,readDraft,field,handle:handleDx,showTimer,scope:()=>scope,rows,unsaved:()=>!!draft,
+ return {dashboard,guides,toolboxUpdate,refresh,received,readDraft,field,handle:handleDx,showTimer,scope:()=>scope,rows,unsaved:()=>!!draft,
     size,duration,valid,toggle,update}
 })()
 function peakDetails(x,when){
@@ -11855,7 +11938,7 @@ const airDisk=(()=>{
 
 function optimizer(){
  const tab=(id,icon,label)=>btn('insight:'+id,I(icon,15)+tr(label),optimizerTab===id?'current':'','aria-pressed="'+(optimizerTab===id)+'"')
- const tabs='<div class="subnav optimizerNav">'+tab(0,'resources',T('Diagnostics','Диагностика'))+tab(5,'bolt',T('Actions','Действия'))+tab(3,'brush',T('Cleanup','Очистка'))+tab(4,'drive',T('Storage','Анализ места'))+tab(1,'time','History')+'</div>'
+ const tabs='<div class="subnav optimizerNav">'+tab(0,'resources',T('Diagnostics','Диагностика'))+tab(5,'bolt',T('Tools','Инструменты'))+tab(3,'brush',T('Cleanup','Очистка'))+tab(4,'drive',T('Storage','Анализ места'))+tab(1,'time','History')+'</div>'
  if([3,4].includes(optimizerTab))return tabs+airDisk.view()
  if(optimizerTab===1)return tabs+'<div class="about">'+insightPage()+'</div>'
  if(optimizerTab===5)return tabs+'<div class="akActions" id="akActions" data-air-literal>'+dx.guides()+'</div>'
@@ -12379,6 +12462,7 @@ function applyUpdate(j){
  if(j.localApps){cxPickApps(j.localApps);return}
  if(j.pickResult){cxPickPrompt(j.pickResult);return}
  if(j.guide){actionGuide?.receive(j.guide);return}
+ if('toolModule' in j||j.localPower)return dx.toolboxUpdate(j)
  if('guideModule' in j){
    const intent=guideIntent;guideIntent=null
    if(intent){

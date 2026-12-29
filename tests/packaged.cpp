@@ -24,7 +24,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
         assert(size&&data);
         return std::string(static_cast<const char*>(data),size);
     };
-    for(int id=101;id<=115;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
+    for(int id=101;id<=116;id++)assert(resource(module,id)==resource(GetModuleHandleW(nullptr),id));
     // Keep an aggregate budget even with separate script delivery.
     // The inert shell's navigation size has its own check below.
     size_t entryBytes=512;
@@ -34,6 +34,8 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
     entryBytes+=resource(module,111).size();
     std::cout<<"Dashboard entry budget "<<entryBytes<<" / 1450000 bytes"<<std::endl;
     assert(entryBytes<=1450000);
+    const auto tools=resource(module,116);
+    assert(tools.find("function createAirTools(")!=std::string::npos&&tools.size()<=64000);
     auto packed=resource(module,115);
     std::string restored;
     assert(packed.size()>20000&&packed.size()<=airkeep::editor::packedLimit);
@@ -275,6 +277,13 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
 #include "air-residency.cpp"
 #include "idle.cpp"
 #include "frames.cpp"
+    if(benchMode==-1){
+        assert(evaluate(L"typeof createAirTools==='undefined'")==true);
+        surface.loadModule(desk::Surface::Module::Tools);
+        surface.loadModule(desk::Surface::Module::Tools);
+        assert(pump([&]{return !surface.loadingTools;}));
+        assert(surface.loadedTools&&evaluate(L"typeof createAirTools==='function'")==true);
+    }
     surface.loadTerminal();
     assert(pump([&]{return !surface.loadingTerminal;}));
     assert(surface.loadedTerminal&&evaluate(LR"(typeof Terminal==='function'&&typeof FitAddon.FitAddon==='function')")==true);

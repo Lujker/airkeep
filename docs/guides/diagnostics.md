@@ -26,7 +26,15 @@ Other pages, terminal and file browser sessions, drafts, open prompts, paused up
 
 ## Turn a reading into an action
 
-**Actions** separates startup delays, application load, display effects and Airkeep's own cost. Check the evidence, proposed change, required access, risks and return path. A missing comparison calls for another observation. A smaller working set alone cannot establish a performance gain.
+In **Optimization → Diagnostics**, look below the three charts for a starting point. Airkeep considers system drive space, RAM and CPU load, the shared WSL VM, its own memory costs and sign-in time. Missing values appear as dashes.
+
+Under **Tools**, choose an area. On narrow screens use **All tools**.
+
+- In **App load**, switch between CPU and RAM. Open a row to filter the process list and select a specific process before testing a priority change. In **Startup**, save a sign-in baseline and compare it after the next normal boot.
+- In **Power**, choose **Read plans** to see the actual Windows plans, which may include just one entry. A confirmed change persists after exit. Quick restore is available in the same session until an external change is detected.
+- In **WSL memory**, estimate a limit and the remaining Windows budget. Open shared settings, choose **Fill in** and check the difference before applying. The new value affects the entire WSL 2 VM after you restart it yourself.
+- The **Airkeep** group shows app and workflow costs, the option to release a minimized Overview, motion and transparency settings and memory alert thresholds.
+- In **Before and after**, take a reading, change one setting, return to a similar workload and take a second reading. Compare the available one-minute CPU average, available RAM, WSL working set, private Airkeep memory and free disk space. Readings stay in this window until cleared. A difference alone cannot establish cause.
 
 1. Use **Set baseline** under Diagnostics. Keep the same workload and power source.
 2. Choose **Try slower updates**. An interval of 5 or 10 seconds is offered only when it is slower than the current one. Set 5, 15, 30 or 60 minutes and review the number of UI updates you would skip. The core monitor, terminal stream and workflow timers continue.

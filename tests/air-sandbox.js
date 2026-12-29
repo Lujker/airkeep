@@ -569,7 +569,7 @@ function build(tilePack=nativeTiles()){
  const data=JSON.stringify({lang:'__AIRKEEP_LOCALE__',theme:'system',version,rehearsal:nativeReplay(),cleanup:sample,tiles:tilePack.tiles,pieces:tilePack.pieces,bars:tilePack.samples.map(({image,...layout})=>layout)})
     .replace('"__AIRKEEP_LOCALE__"','__AIRKEEP_LOCALE__')
  const script=js=>'<script>'+js+'</script>'
- const files=['studio.js','director.js','inbox.js','lookup.js']
+ const files=['studio.js','director.js','inbox.js','lookup.js','toolbox.js']
  const frame=source('dashboard.html')
     .replaceAll('window.chrome.webview','window.airPreview')
     .replaceAll('navigator.clipboard','window.noClipboard')

@@ -50,12 +50,14 @@ struct Surface {
     DWORD incarnation{},probeId{},failures{};
     ULONGLONG lastFailure{};
     bool resumeNotice=false,deferFailure=false,loadingTerminal=false,loadedTerminal=false;
-    bool loadingStudio=false,loadedStudio=false,loadingGuide=false,loadedGuide=false;
+    bool loadingStudio=false,loadedStudio=false,loadingGuide=false,loadedGuide=false,loadingTools=false,loadedTools=false;
     bool opening=false;
     static constexpr int openingTimer=409;
     void beginOpening();
     void present(DWORD token);
-    void loadStudio(bool guide=false);
+    enum class Module { Board, Guide, Tools };
+    void loadModule(Module);
+    void loadStudio(bool guide=false){loadModule(guide?Module::Guide:Module::Board);}
     void loadTerminal(bool reconnect=false);
     void detach();
     void retry(bool manual);
@@ -588,6 +590,7 @@ J canvasState(){
 #include "findings.hpp"
 #include "updates.hpp"
 #include "awake.hpp"
+#include "air_power.hpp"
 #include "admin.hpp"
 #include "graph_cache.hpp"
 #include "meter.hpp"
@@ -993,7 +996,7 @@ void editRules(const J& request,wstring* preview=nullptr){
 #include "rescue.hpp"
 bool Surface::canPark()const{
     if(!idle.allowed||auxiliary||!window||!backgrounded||!ready||!controller||!web||
-       view!=0||freeze||loadingTerminal||loadingStudio||loadingGuide||connections::setup::guide.token||connections::setup::guide.working()||retryButton||deferFailure||resumeNotice)return false;
+       view!=0||freeze||loadingTerminal||loadingStudio||loadingGuide||loadingTools||connections::setup::guide.token||connections::setup::guide.working()||retryButton||deferFailure||resumeNotice)return false;
 #ifdef PULSE_TEST
     // The inert fixture has a hidden parent instead of a minimized live desktop.
     if(persistView&&!IsIconic(window))return false;
@@ -1055,6 +1058,7 @@ void Surface::dispatch(const J& j){
         }catch(const Prompt&){throw;}catch(...){connections::setup::reject(j,"invalid");}
         return;
     }
+    if(type=="toolModule"&&this==&primary&&ready){loadModule(Module::Tools);return;}
     if(type=="guideModule"&&this==&primary&&ready){loadStudio(true);return;}
     if(type=="connections"){
         try{
@@ -1122,6 +1126,12 @@ void Surface::dispatch(const J& j){
             auto draft=agent::watchPreview(args,true);
             send({{"storageWatch",draft}});
         }catch(...){send({{"storageWatch",{{"error",true}}}});}
+        return;
+    }
+    if(type=="localPower"&&this==&primary&&view==9){
+        try{airpower::handle(j);}
+        catch(const Prompt&){throw;}
+        catch(...){send({{"localPower",{{"code","unavailable"},{"rows",J::array()}}}});}
         return;
     }
     if(type=="signInTiming"){
@@ -1519,7 +1529,7 @@ void Surface::detach(){
     idle.cancel();closing.reset();backgrounded=false;
     if(opening&&window)KillTimer(window,openingTimer);
     opening=false;
-    hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=loadingStudio=loadedStudio=loadingGuide=loadedGuide=false;
+    hideRetry();++incarnation;ready=false;loadingTerminal=loadedTerminal=loadingStudio=loadedStudio=loadingGuide=loadedGuide=loadingTools=loadedTools=false;
     // Invalidate all queued commands, approvals and import tokens first.
     inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
     if(this==&primary){
@@ -1550,25 +1560,27 @@ static std::string_view embeddedText(int id){
     auto p=r?static_cast<const char*>(LockResource(LoadResource(module,r))):nullptr;
     return p?std::string_view(p,SizeofResource(module,r)):std::string_view{};
 }
-void Surface::loadStudio(bool guide){
-    auto& loading=guide?loadingGuide:loadingStudio;
+void Surface::loadModule(Module module){
+    const bool guide=module==Module::Guide,tools=module==Module::Tools;
+    auto& loading=tools?loadingTools:guide?loadingGuide:loadingStudio;
     if(auxiliary||!web||!ready||loading)return;
     const auto birth=incarnation;
-    auto complete=[this,birth,guide](bool ok){
+    auto complete=[this,birth,guide,tools](bool ok){
         if(birth!=incarnation||!ready)return;
-        (guide?loadingGuide:loadingStudio)=false;
-        (guide?loadedGuide:loadedStudio)=ok;
-        send({{guide?"guideModule":"studioModule",ok}});
+        (tools?loadingTools:guide?loadingGuide:loadingStudio)=false;
+        (tools?loadedTools:guide?loadedGuide:loadedStudio)=ok;
+        send({{tools?"toolModule":guide?"guideModule":"studioModule",ok}});
     };
-    if(guide?loadedGuide:loadedStudio){complete(true);return;}
-    auto code=embeddedText(guide?115:111);
+    if(tools?loadedTools:guide?loadedGuide:loadedStudio){complete(true);return;}
+    auto code=embeddedText(tools?116:guide?115:111);
     if(code.empty()){complete(false);return;}
     // No bridge payload, editor text, file path or other input is evaluated.
     string body="(()=>{\n";
     if(guide){
         if(!airkeep::editor::append(body,code)){complete(false);return;}
     }else body.append(code);
-    body.append(guide?"\n;globalThis.createActionGuide=createActionGuide;return true})()":"\n;Object.assign(globalThis,{createPulseStudio,studioEnglish,studioLocale});return true})()");
+    if(tools)body.append("\n;globalThis.createAirTools=createAirTools;return true})()");
+    else body.append(guide?"\n;globalThis.createActionGuide=createActionGuide;return true})()":"\n;Object.assign(globalThis,{createPulseStudio,studioEnglish,studioLocale});return true})()");
     auto script=wide(body);
     loading=true;
     if(FAILED(web->ExecuteScript(script.c_str(),Callback<ICoreWebView2ExecuteScriptCompletedHandler>(

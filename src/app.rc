@@ -35,6 +35,7 @@ END
 #ifndef AIRKEEP_SERVICE
 101 RCDATA "src\\dashboard.html"
 111 RCDATA "src\\studio.js"
+116 RCDATA "src\\toolbox.js"
 115 RCDATA "build\\editor.bin"
 112 RCDATA "src\\inbox.js"
 113 RCDATA "src\\peek.html"

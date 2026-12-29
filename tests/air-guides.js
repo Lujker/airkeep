@@ -22,7 +22,7 @@ async function run(b,lang,theme,width){
  await shot('home')
  await click('insight:5')
  const q=p.locator('#akActions')
- assert.equal(await q.locator('[aria-pressed]').count(),5)
+ assert.equal(await q.locator('.akChoices [aria-pressed]').count(),11)
  await shot('startup')
  await click('dxSaveLogin')
  assert.deepEqual(await p.evaluate(()=>sent.find(j=>j.cmd==='signInTiming')),{cmd:'signInTiming',op:'mark',serial:11,wait:6800})
@@ -35,7 +35,7 @@ async function run(b,lang,theme,width){
  for(let i=1;i<5;i++){
    await click('dxGuide:'+i)
    await update()
-   assert.equal(await q.locator('.akGuideRow').count(),4)
+   assert.equal(await q.locator('.akGuideRow').count(),3)
    assert.doesNotMatch(await q.innerText(),/undefined|NaN|Infinity|<|null/)
  }
  await click('dxGuide:2')

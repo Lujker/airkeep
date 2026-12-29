@@ -19,6 +19,7 @@
 !/src/dashboard.html
 !/src/studio.js
 !/src/director.js
+!/src/toolbox.js
 !/src/inbox.js
 !/src/peek.html
 !/tests/peek.js

@@ -1,9 +1,11 @@
 // Deterministic fixtures plus one read-only cross-check on this test process.
+#include "air-power.cpp"
 #include "chronicle.cpp"
 #include "inbox.cpp"
 #include "findings.cpp"
 #include "scenes.cpp"
 int efficiencyTests(){
+    powerPlanChecks();
     chronicleTests();inboxTests();findingTests();sceneTests();
     {
         desk::CloseReview review;using Act=desk::CloseReview::Action;

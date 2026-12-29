@@ -36,6 +36,7 @@ async function setup(b,lang,scale,width,height,{theme='system',version=''}={}){
  })
  await page.goto(pathToFileURL(path.resolve('src/dashboard.html')).href)
  await page.addScriptTag({path:'src/studio.js'})
+ await page.addScriptTag({path:'src/toolbox.js'})
  await page.evaluate(({lang,theme,version})=>{
    window.cfg={machines:[
       {name:'Ubuntu-24.04',running:true,managed:true,keep:true,state:'Running',plan:[]},
