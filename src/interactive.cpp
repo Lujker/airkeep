@@ -1005,6 +1005,7 @@ Result browser(const Request& req,const Alive& alive,const Trace& trace){
     for(size_t at=0;at<req.actions.size();++at){
         const auto& step=req.actions[at];
         auto op=step.op;
+        if(step.skipInput){if(op!="select"&&op!="fill")return {};if(trace)trace(int(at)+1,"skipped");continue;}
         if(trace)trace(int(at)+1,op);
         if(!alive())return {false,"cancelled"};
         if(!s->wait(alive,[&]{return !s->loading;}))return s->error();

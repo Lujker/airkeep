@@ -178,6 +178,12 @@ J tools(int level){
         J keys=J::array({"revision","requestId","name"});
         const J ref={{"type","string"},{"minLength",1},{"maxLength",33},
                      {"pattern","^(c[0-9a-f]{32}|[A-Za-z][A-Za-z0-9_]{0,23})$"}};
+        J variable={{"type","string"},{"pattern","^[A-Za-z][A-Za-z0-9_]{0,23}$"}};
+        J field={{"type","object"},{"additionalProperties",false},{"required",J::array({"key","type","required"})},
+            {"properties",{{"key",variable},{"type",{{"type","string"},{"enum",J::array({"text","integer","date","choice"})}}},
+                {"required",flag},{"min",number},{"max",number},{"after",variable},{"choices",{{"type","integer"},{"minimum",2},{"maximum",24}}}}}};
+        J inputSpecs={{"type","array"},{"minItems",1},{"maxItems",airinputs::limit},{"items",field},
+            {"description","Descriptors in first-use order only. Copy the control.parameter schema. Optional tightening: require a field, narrow integer min/max, or link a date to an earlier date key via after. Never supply values, labels or credentials. Only the local owner can run."}};
         auto localOnly=[&](const char* title){
             result.back()["annotations"]={{"title",title},{"readOnlyHint",true},{"destructiveHint",false},
                                           {"idempotentHint",true},{"openWorldHint",false}};
@@ -187,7 +193,7 @@ J tools(int level){
              {"offset",{{"type","integer"},{"minimum",0},{"maximum",48}}},{"revision",text}},J::array());
         localOnly("List shared website and app actions");
         add("pulse_check_interaction","Build one manual draft from shared IDs or aliases in order. Never connects, runs or queues. Optional out is the last integer read. Use the returned draft with pulse_check_workflow or, after user review, pulse_propose_workflow.",
-            {{"revision",text},{"connection",ref},{"actions",{{"type","array"},{"minItems",1},{"maxItems",20},{"items",ref}}},
+            {{"revision",text},{"connection",ref},{"parameters",inputSpecs},{"actions",{{"type","array"},{"minItems",1},{"maxItems",20},{"items",ref}}},
              {"timeout",{{"type","integer"},{"minimum",1},{"maximum",3600},{"description","Seconds for the entire step (default 120)."}}},
              {"out",{{"type","string"},{"pattern","^[A-Za-z][A-Za-z0-9_]{0,23}$"}}}},
             J::array({"revision","connection","actions"}));
@@ -222,6 +228,7 @@ J tools(int level){
         node["op"]["description"]="Compare gt/ge/lt/le/eq/ne or inclusive between and its complement outside (value through upper). Logic and/or/not.";
         for(auto f:{"connection","payload","method","pointer","severity"})node[f]=text;
         node["channels"]={{"type","array"},{"items",text},{"maxItems",3}};
+        node["parameters"]=inputSpecs;
         node["actions"]={{"type","array"},{"items",text},{"minItems",1},{"maxItems",20}};
         node["expect"]=number;node["retries"]=number;
         node["loops"]=number;node["interval"]=number;
@@ -300,6 +307,7 @@ J topology(const J& wf,bool sharedActions=false){
             // catalog. A local-only action keeps the entire plan redacted.
             info["connection"]=e.at("connection");
             info["actions"]=e.at("actions");
+            if(e.contains("parameters"))info["parameters"]=e.at("parameters");
         }
         if(e.at("kind")=="tune"){
             info["setting"]=e.at("tune");info["minutes"]=e.at("minutes");
@@ -386,7 +394,7 @@ bool permittedField(const string& type,const string& field){
     if(type=="note"||type=="log")return field=="format";
     if(type=="channel")return oneOf(field,{"connection","channels","payload","severity"});
     if(type=="http")return oneOf(field,{"connection","method","payload","expect","pointer","retries","out"});
-    if(connections::interactiveKind(type))return oneOf(field,{"connection","actions","out"});
+    if(connections::interactiveKind(type))return oneOf(field,{"connection","actions","parameters","out"});
     return false;
 }
 J decodeSteps(const J& rowsIn,const J& list,const J& schema,int initialDepth=0){
@@ -417,7 +425,7 @@ J decodeSteps(const J& rowsIn,const J& list,const J& schema,int initialDepth=0){
                 if(type=="probe"&&row.at("sensor")=="appUp")require(row.contains("subject"));
             }
             if(connections::handles(type)){
-                for(auto prop:{"connection","channels","actions","payload","method","pointer","severity","expect","retries"})
+                for(auto prop:{"connection","channels","actions","parameters","payload","method","pointer","severity","expect","retries"})
                     if(row.contains(prop))item[prop]=row.at(prop);
                 connections::authorize(item,true);
             }
@@ -548,7 +556,7 @@ J prepare(const string& kind,const J& args){
         for(auto field:{"revision","requestId","name","startAt","steps"})require(args.contains(field));
         for(auto& step:args.at("steps")){
             require(connections::interactiveKind(step.at("kind")));
-            for(auto& [field,v]:step.items())require(connections::oneOf(field,{"name","kind","connection","actions","delay","timeout","okTo","failTo","out"}));
+            for(auto& [field,v]:step.items())require(connections::oneOf(field,{"name","kind","connection","actions","parameters","delay","timeout","okTo","failTo","out"}));
         }
     }
     if(kind=="pulse_request_action"){
@@ -563,7 +571,7 @@ J prepare(const string& kind,const J& args){
             auto list=load(ruleKey,J::array());
             require(args.size()==4&&list.is_array()&&modes::integer(args.at("index"),0,int(list.size())-1));
             const auto& wf=list.at(args.at("index").get<size_t>());
-            require(flow::validChain(wf)&&wf.at("on")==true&&wf.at("t")==7);
+            require(flow::validChain(wf)&&wf.at("on")==true&&wf.at("t")==7&&!airinputs::has(wf.at("graph")));
             checkTargets(wf);
             info["index"]=args.at("index");info["title"]=wf.at("name");info["route"]=flow::routeKey(wf);
         }

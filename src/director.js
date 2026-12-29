@@ -125,6 +125,10 @@ function createActionGuide(io){
  .edit{container-type:inline-size}
  .edit .fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
  .edit .fields>.lineall{grid-column:1/-1}
+ .edit .askToggle{display:flex;flex-wrap:wrap;gap:4px;padding:3px;border-radius:12px;background:var(--raised)}
+ .edit .askToggle button{flex:1;min-width:max-content;border-radius:10px;font-size:12px}
+ .edit .askToggle [aria-pressed=true]{color:var(--act);background:var(--selected)}
+ .edit textarea{resize:vertical;min-height:54px;padding:7px 9px;border-radius:10px;background:var(--raised);border:1px solid var(--edge);color:inherit;font:inherit;width:100%;box-sizing:border-box}
  .edit .result{font-size:12px}
  .selectList{gap:7px}.selectList [data-options]:empty{display:none}
  .edit .optionList{max-height:117px;gap:5px;padding:3px}
@@ -773,7 +777,10 @@ function createActionGuide(io){
    }
    if(op==='navigate')result.route=el.route
    if(el.match)result.match=el.match
-   if(inputOps.includes(op))result.input=el.input||''
+   if(inputOps.includes(op)){
+     if(el.ask)result.ask=structuredClone(el.ask)
+     else result.input=el.input||''
+   }
    if(kind==='browser'&&el.delay)result.delay=el.delay
    if(together()&&el.delay)result.pauseBefore=el.delay
    if(el.condition){result.condition=el.condition;result.waitSeconds=el.waitSeconds}
@@ -794,6 +801,7 @@ function createActionGuide(io){
    if(!operations(el).includes(el.op)||(!mayWrite()&&!readOps.has(el.op)&&!routeOp(el.op)))return errorFor('unsupported')
    if(size(data.label)>80||/[\u0000-\u001f\u007f]/.test(data.label))return T('Use a shorter action name.','Сократите название действия.')
    if('selector' in data&&(!data.selector||size(data.selector)>320||/[\u0000-\u001f\u007f]/.test(data.selector)))return T('Choose an element or shorten the selector.','Выберите элемент или сократите селектор.')
+   if(data.ask)return askError(el)
    if(inputOps.includes(el.op)&&!el.input.trim())return el.op==='select'?T('Enter the exact option label.','Укажите точное название пункта.'):T('Enter the text for this step.','Введите текст для этого шага.')
    if(size(data.input||'')>512||/[\u0000-\u001f\u007f]/.test(data.input||''))return T('Use a shorter text without line breaks.','Сократите текст и уберите переносы строк.')
    return ''
@@ -828,6 +836,8 @@ function createActionGuide(io){
    if(el.op==='file')return small(T('You choose the file manually at run time.','Вы выберете файл при выполнении.'))
    if(el.op==='checked')return small(T('Returns 1 if checked and 0 otherwise.','Вернёт 1, если флажок установлен, иначе 0.'))
    if(el.op==='check'||el.op==='uncheck')return small(T('Already in the requested state? Airkeep leaves it alone.','Если флажок уже в нужном состоянии, Airkeep его не тронет.'))
+   if(el.ask&&el.op==='select')return small(T('Pick the choices to allow. You select one before each run.','Отметьте разрешённые варианты. Перед каждым запуском вы выберете один из них.'))
+   if(el.ask&&el.op==='fill')return small(T('A new answer each run. Keep sign-in and security codes manual.','Новое значение при каждом запуске. Пароли и коды вводите только при ручном входе.'))
    if(el.op==='fill')return small(T('Static text only. Never use passwords or codes.','Только обычный текст. Не вводите пароли и коды.'),'warn')
    if(el.op==='select')return small(T('Use the exact visible text of one option.','Укажите текст пункта точно как в списке.'))
    if(columns.includes(el.op))return small(T('Uses the visible integer cells in this column.','Учитываются видимые ячейки с целыми числами в этом столбце.'))
@@ -856,7 +866,7 @@ function createActionGuide(io){
  }
  function optionButtons(el,labels){
     return '<div class="row optionList scroll">'+labels.map((v,i)=>
-       btn('choice:'+i,v,'','', ' dir="auto" aria-pressed="'+(v===el.input)+'"')).join('')+'</div>'
+       btn('choice:'+i,v,'','', ' dir="auto" aria-pressed="'+(el.ask?el.ask.choices.includes(v):v===el.input)+'"')).join('')+'</div>'
  }
  const practiceOptions=()=>[T('Today','Сегодня'),optionText()]
  function listTools(el){
@@ -905,18 +915,95 @@ function createActionGuide(io){
  function setOption(i){
     const step=opOf(),input=editField('input')
     const text=(example?practiceOptions():offered)[i]
-    if(!text||!input||busy||step?.op!=='select'||(!example&&page!=='picking'))return
+    if(!text||busy||step?.op!=='select'||(!example&&page!=='picking'))return
+    if(step.ask){
+       const box=editField('askChoices'),values=step.ask.choices,cache=[...offered]
+       if(!box)return
+       box.value=(values.includes(text)?values.filter(s=>s!==text):values.concat(text)).join('\n')
+       editAsk(step,'askChoices',box);offered=cache
+       const area=q('[data-options]')
+       if(area){area.innerHTML=optionButtons(step,offered);area.querySelectorAll('button')[i]?.focus({preventScroll:true});optionLabel()}
+       return
+    }
+    if(!input)return
     input.value=text
     edit({target:input})
     input.focus({preventScroll:true})
     if(!example)show(T('Added to the step. The website has not changed.','Название добавлено в шаг. На сайте ничего не изменилось.'),'good')
+ }
+ const kindsAtRun=()=>({text:T('Text','Текст'),date:T('Date','Дата'),integer:T('Whole number','Целое число'),choice:T('Choice','Из списка')})
+ const priorDates=el=>steps.slice(0,steps.indexOf(el)).filter(s=>s.ask?.type==='date')
+ function uniqueKey(base){
+    let name=base
+    for(let i=2;steps.some(t=>t.ask?.key===name);i++)name=base.slice(0,20)+'_'+i
+    return name
+ }
+ const suggestedNames=new WeakMap(),dateLinks=new WeakMap()
+ function startingAsk(el,type){
+    if(el.ask?.type===type)return el.ask
+    const previous=priorDates(el).at(-1)?.ask
+    const base=type==='choice'?'source':type==='date'?(previous?'end_date':'start_date'):type==='integer'?'amount':'filter'
+    const auto=!el.ask?.key||suggestedNames.get(el)===el.ask.key
+    const key=auto?uniqueKey(base):el.ask.key
+    if(auto)suggestedNames.set(el,key)
+    if(type==='date'&&previous)dateLinks.set(el,previous)
+    else dateLinks.delete(el)
+    return {key,required:el.ask?.required??true,type,...(type==='integer'?{min:1,max:100}:type==='choice'?{choices:[]}:type==='date'&&previous?{after:previous.key}:{})}
+ }
+ function askError(el){
+    const {key,type,required,min,max,after,choices}=el.ask
+    if(!identifier.test(key)||/passw|passcode|secret|credential|token|otp|pin_?code|pinbox|cvv|api_?key|access_key|private_?key|auth_?(?:code|key)|security_code|one_time|2fa|mfa|cookie|^(pin|pass|key|auth|login|constructor|prototype|toString)$/i.test(key))
+       return T('Use a public field name like report_date, up to 24 letters, numbers or underscores. Sign in by hand.','Укажите открытое имя вроде report_date, до 24 латинских букв, цифр или подчёркиваний. Вход выполняется вручную.')
+    if([el.label,el.match,selectedSelector(el)].some(x=>x&&/passw|passcode|secret|credential|token|otp|pin.?code|one.time|auth.?(?:key|code)|cvv|api_?key|access_key|private_?key|pinbox|2fa|mfa|cookie|security.code|verification.code|парол|пин.код|однораз|секрет|код (подтверждения|входа|доступа|безопасности)|^(пин|pin|pass|key|auth|login)$/i.test(x)))return T('Keep sign-in and security codes manual.','Пароли и коды подтверждения вводятся вручную.')
+    if(steps.some(t=>t!==el&&t.ask?.key===key))return T('Each different action needs its own key.','Для другого действия нужно новое имя параметра.')
+    if(steps.filter(t=>t.ask).length>16)return T('Use up to 16 inputs.','Допустимо до 16 полей.')
+    if(type==='integer'&&(!Number.isInteger(min)||!Number.isInteger(max)||min< -1e9||max>1e9||min>max))
+       return T('Enter whole numbers between −1 billion and 1 billion, lower first.','Укажите целые числа от −1 млрд до 1 млрд, сначала меньшее.')
+    if(type==='choice'&&(choices.length<2||choices.length>24||new Set(choices).size!==choices.length||choices.some(t=>!t||size(t)>120||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(t))))
+       return T('List 2–24 unique labels, up to 120 bytes each.','Добавьте от 2 до 24 разных названий, до 120 байт каждое.')
+    if(after&&!priorDates(el).some(s=>s.ask.key===after&&(!required||s.ask.required)))
+       return T('Choose an earlier date field. A required end date needs a required start.','Выберите предшествующее поле даты. Для обязательного конца периода нужно обязательное начало.')
+    return ''
+ }
+ function inputEditor(el){
+    const fixed=field('input',el.op==='select'?T('Option label','Название пункта'):T('Text to enter','Текст для ввода'),el.input,'maxlength="512"','lineall')
+    if(example)return fixed
+    const p=el.ask
+    const toggle='<div class="lineall askToggle">'+[T('Fixed','Постоянное'),T('Ask each run','Перед запуском')].map((t,i)=>btn('ask:'+i,t,i?'time':'pencil','bare',' aria-pressed="'+(!!p===!!i)+'"')).join('')+'</div>'
+    if(!p)return toggle+fixed
+    const pick=(k,label,options,sel,disabled=false)=>'<label class="form">'+label+'<select data-field="'+k+'"'+attrs(disabled)+'>'+Object.entries(options).map(([v,t])=>'<option value="'+esc(v)+'"'+attrs(sel===v,'selected')+'>'+esc(t)+'</option>').join('')+'</select></label>'
+    const range='type="number" step="1" min="-1000000000" max="1000000000"'
+    const dates=priorDates(el)
+    return toggle+field('askKey',T('Parameter key','Имя параметра'),p.key,'maxlength="24"')+pick('askType',T('Format','Формат'),kindsAtRun(),p.type,el.op==='select')+
+      (p.type==='integer'?field('askMin',T('Minimum','Минимум'),p.min,range)+field('askMax',T('Maximum','Максимум'),p.max,range):
+       p.type==='date'&&(dates.length||p.after)?pick('askAfter',T('Not before','Не раньше'),{'':T('Any date','Любая дата'),...Object.fromEntries(dates.map(d=>[d.ask.key,d.ask.key]))},p.after||''):
+       p.type==='choice'?'<label class="form lineall">'+T('Allowed labels · one per line','Разрешённые варианты · по одному в строке')+'<textarea autocomplete="off" spellcheck="false" rows="3" maxlength="2904" data-field="askChoices">'+esc(p.choices.join('\n'))+'</textarea></label>':'')+
+      '<div class="lineall">'+flag('askRequired',T('Required','Обязательно'),p.required?T('Manual runs only. Shared keys and formats are visible to agents. Answers stay out of the workflow.','Только ручной запуск. Агентам видны имена и типы открытых полей. Ответы в сценарий не сохраняются.'):T('If blank, the control keeps its current value. Later actions still run.','Если оставить пустым, поле сохранит прежнее значение. Следующие действия выполнятся.'),p.required)+'</div>'
+ }
+ function editAsk(el,k,t){
+    const p=el.ask,v=t.value
+    if(k==='askKey'){
+       const old=p.key;p.key=v.trim()
+       suggestedNames.delete(el)
+       for(const entry of steps)if(entry!==el&&entry.ask&&
+           (dateLinks.get(entry)===p||(!dateLinks.has(entry)&&old&&entry.ask.after===old))){
+           dateLinks.set(entry,p)
+           entry.ask.after=p.key
+       }
+    }else if(k==='askChoices')p.choices=v.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+    else if(k==='askMin'||k==='askMax')p[k==='askMin'?'min':'max']=v===''?'':Number(v)
+    else return
+    changed()
+    q('.open .pick small').textContent=stepCaption(el,index)
+    const issue=askError(el)
+    if(issue)show(issue,'warn')
  }
  function detail(el,i){
    const options=operations(el)
    const op='<label class="form">'+T('Action','Действие')+'<select data-field="op"'+attrs(options.length<2)+'>'+choicesFor(options,el.op)+'</select></label>'
    const meta=el.id?'':'<div class="fields">'+op+field('stepName',T('Step name','Название шага'),el.label,'maxlength="80"')+
        (el.css?field('cssEdit',T('CSS selector','CSS-селектор'),el.selector,'maxlength="320"','lineall'):'')+
-       (inputOps.includes(el.op)?field('input',el.op==='select'?T('Option label','Название пункта'):T('Text to enter','Текст для ввода'),el.input,'maxlength="512"','lineall'):'')+
+       (inputOps.includes(el.op)?inputEditor(el):'')+
        (kind==='browser'||!intent.attach?field('delay',T('Delay before action, s','Задержка до шага, с'),el.delay,'type="number" step="1" min="0" max="'+(kind==='browser'?60:600)+'"','lineall'):'')+'</div>'
    const selector=!example&&!el.css&&!el.id&&(selectedSelector(el)||el.identifier)
    const finder=selector?'<details><summary class="hint">'+(el.stability==='path'||el.stability==='tag'?
@@ -933,7 +1020,8 @@ function createActionGuide(io){
  }
  function stepCaption(el,i,full=false){
     const val=trial?.readings[i]
-    return [labelOf(el.op)+(val==null?'':' → '+val),el.delay&&el.delay+' '+T('s','с'),
+    const prompt=el.ask||el.parameter
+    return [labelOf(el.op)+(val==null?'':' → '+val),prompt&&T('Ask · ','Ввод · ')+prompt.key,el.delay&&el.delay+' '+T('s','с'),
       watchLabel(el),results[i]&&(full||tone(results[i])!=='good')&&resultLabel(results[i])].filter(Boolean).join(' · ')
  }
  function stepHTML(el,i){
@@ -1519,6 +1607,12 @@ function createActionGuide(io){
  function handoff(value){
    if(output){value.out=output;value.outputIndex=lastNumber()}
     value.waitBudget=watchBudget();value.together=together()
+    if(steps.some(el=>el.ask||el.parameter))value.parameters=steps.map(el=>{
+       if(!el.ask)return el.parameter||null
+       const p={...el.ask}
+       if(p.type==='choice')p.choices=p.choices.length
+       return p
+    })
    if(!io.ready()||value.actions.length!==steps.length||!value.actions.length||!io.accept(value)){
       bad('changed');return false
    }
@@ -2280,6 +2374,14 @@ function createActionGuide(io){
    if(k==='preset')return steps.length?ask('preset'):preset()
    if(k==='sample')return add({...samples()[i],sample:i})
    if(k==='options'||k==='locate')return askElement(k)
+   if(k==='ask'&&!example&&!busy&&stage===1&&opOf()&&!opOf().id&&inputOps.includes(opOf().op)){
+      const el=opOf()
+      if(!!el.ask===!!i)return
+      if(i)el.ask=startingAsk(el,el.op==='select'?'choice':'text')
+      else delete el.ask
+      changed();flow(true)
+      editField(i?'askKey':'input')?.focus({preventScroll:true});return
+   }
    if(k==='choice')return setOption(i)
    if(k==='learn'&&steps.length)return
    if(['learn','scan','pick'].includes(k))return run(k)
@@ -2318,6 +2420,7 @@ function createActionGuide(io){
    if(k==='copy'&&steps.length<20&&opOf()){
      const boxes=geometry(),step=initStep(opOf())
      delete step.tag;delete step.permit
+     if(step.ask)step.ask={...structuredClone(step.ask),key:uniqueKey(step.ask.key)}
      steps.splice(++index,0,step);changed();flow(true,true,boxes)
    }
  }
@@ -2345,6 +2448,7 @@ function createActionGuide(io){
     if(k==='alias'){alias=v;show();return}
     if(k==='output'){output=v;show();return}
     if(k.startsWith('tag-')){steps[+k.slice(4)].tag=v;show();return}
+    if(k.startsWith('ask')&&opOf()?.ask)return editAsk(opOf(),k,t)
     if(!opOf()||!['stepName','input','delay','cssEdit','waitSeconds'].includes(k))return
     const el=opOf()
     if(k==='stepName'){
@@ -2383,10 +2487,25 @@ function createActionGuide(io){
        share=t.checked;refreshAccess()
        if(share)editField('alias')?.focus()
     }
+    if(['askType','askAfter','askRequired'].includes(k)&&opOf()?.ask){
+       const el=opOf()
+       if(k==='askType')el.ask=startingAsk(el,t.value)
+       if(k==='askAfter'){
+          if(t.value){
+             el.ask.after=t.value
+             dateLinks.set(el,priorDates(el).find(s=>s.ask.key===t.value)?.ask)
+          }else{delete el.ask.after;dateLinks.delete(el)}
+       }
+       if(k==='askRequired')el.ask.required=t.checked
+       changed();flow(true);editField(k)?.focus({preventScroll:true})
+       const issue=askError(el)
+       if(issue)show(issue,'warn')
+       return
+    }
     if(k==='op'&&opOf()){
        const el=opOf()
        if(el.label===labelOf(el.op))el.label=labelOf(t.value)
-       if(el.op!==t.value){el.input='';delete el.permit;delete el.tag;delete el.condition;delete el.waitSeconds}
+       if(el.op!==t.value){el.input='';delete el.ask;delete el.permit;delete el.tag;delete el.condition;delete el.waitSeconds}
        el.op=t.value;changed();flow(true)
        ;(editField('input')||editField('op'))?.focus()
     }

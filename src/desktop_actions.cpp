@@ -395,6 +395,7 @@ Result desktop(const Request& req,const Alive& alive,const Trace& trace){
     };
     for(size_t at=0;at<req.actions.size();++at){
         const auto& action=req.actions[at];
+        if(action.skipInput){if(action.op!="fill")return {};if(trace)trace(int(at)+1,"skipped");continue;}
         if(trace)trace(int(at)+1,action.op);
         if(action.delay){
             auto until=GetTickCount64()+action.delay*1000ULL;

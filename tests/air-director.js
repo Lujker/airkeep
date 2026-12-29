@@ -575,6 +575,99 @@ async function timeline(b){
  })
  console.log('Timeline, pause, skip, seek, native recording strip, safe preview and per-page intervals passed')
 }
+async function parameterEditor(b){
+ for(const [lang,width,height,theme] of [[1,1220,930,'light'],[0,395,854,'dark']]){
+  await fixture(b,{width,height,theme,lang},async({p,emit,field,step,run,start,send,read,expect,quality,shot,deliver})=>{
+   await start()
+   await field('url').fill('sample.invalid/preview')
+   await field('write').check()
+   await run('next');await send('site','loading');await send('page','picking')
+   const pick=(kind,hint,i)=>send('page','picked',{target:{kind,hint,selector:'#private-'+i,stability:'stable'}})
+   const input=async (label,i,type,name)=>{
+      await pick('input',label,i)
+      if(!i)await field('input').fill('hidden-value')
+      await run('ask:1')
+      assert.equal(await field('input').count(),0)
+      await field('askType').selectOption(type)
+      assert.equal(await field('askKey').inputValue(),['start_date','end_date','amount','source','filter'][i])
+      await field('askKey').fill(name)
+   }
+   await input(lang?'Начало периода':'Period start',0,'date','fromDate')
+   await input(lang?'Конец периода':'Period end',1,'date','toDate')
+   assert.equal(await field('askAfter').inputValue(),'fromDate')
+   await quality('date range')
+   await shot('inputs-date-'+width)
+   await input(lang?'Лимит строк':'Row limit',2,'integer','limit')
+   await field('askRequired').uncheck()
+   await field('askMin').fill('110')
+   await run('check');assert.equal(await read('guide','probe'),undefined)
+   await field('askMin').fill('5')
+   await field('askMax').fill('500')
+   await pick('select',lang?'Источник':'Source',3)
+   await run('ask:1')
+   assert.ok(await field('askType').isDisabled())
+   await run('options')
+   await send('page','options',{status:'ready',revision:(await expect('options')).revision,options:['Sample North','Sample West','Another']})
+   await run('choice:0');await run('choice:1')
+   assert.equal(await field('askChoices').inputValue(),'Sample North\nSample West')
+   await run('choice:1');await run('choice:2')
+   await quality('local choices')
+   await shot('inputs-choice-'+width)
+   await input(lang?'Фильтр':'Filter',4,'text','OTP')
+   await run('check');assert.equal(await read('guide','probe'),undefined)
+   await field('askKey').fill('filter')
+   await run('copy')
+   assert.equal(await field('askKey').inputValue(),'filter_2')
+   await run('remove:5')
+   await pick('number',lang?'Итого':'Total',5)
+   await run('check')
+   const probe=await expect('probe')
+   assert.deepEqual(probe.controls.map(t=>t.ask?.type||'-'),['date','date','integer','choice','text','-'])
+   assert.deepEqual(probe.controls[3].ask.choices,['Sample North','Another'])
+   assert.ok(probe.controls.every(t=>!('input' in t)))
+   await send('page','checked',{revision:probe.revision,results:Array(6).fill('ready')})
+   await run('review');await send('site','finished')
+   await field('label').fill(lang?'Продажи':'Orders')
+   await field('workflow').fill(lang?'Отчёт за период':'Report by period')
+   await field('output').fill('result')
+   await run('save')
+   const {target}=await expect('save')
+   const controls=target.controls.map((c,i)=>{
+      const parameter=c.ask&&{...c.ask}
+      if(parameter?.choices)parameter.choices=parameter.choices.length
+      return {id:id(i+2),label:c.label,op:c.op,...(parameter?{parameter}:{})}
+   })
+   const actions=controls.map(c=>c.id)
+   await emit({connectionTargets:[{id:id(1),kind:'browser',enabled:true,label:target.label,method:'interactive',controls}]})
+   await send('save','saved',{id:id(1),actions})
+   const tightened=width>800
+   if(tightened){
+      const board=p.locator('#pulse-studio')
+      await board.locator('button[data-move][aria-label="Действия на сайте"]').last().click()
+      const specs=board.locator('.runSpecs')
+      assert.equal(await specs.locator('.inputNote').count(),5)
+      const upper=specs.locator('input[data-k="max"]')
+      await upper.fill('700');await upper.blur()
+      assert.equal(await upper.inputValue(),'500')
+      await upper.fill('45');await upper.blur()
+      await specs.locator('input[data-k="required"]').check()
+      assert.equal(await upper.inputValue(),'45')
+      await upper.scrollIntoViewIfNeeded()
+      await shot('inputs-board')
+   }
+   const rule=await deliver()
+   const expected=controls.slice(0,5).map(c=>c.parameter)
+   if(tightened)expected[2]={...expected[2],max:45,required:true}
+   assert.deepEqual(rule.graph[0].parameters,expected)
+   assert.ok(!JSON.stringify(await read('studio')).includes('Sample North'))
+   assert.equal(rule.graph[0].parameters[1].after,'fromDate')
+   assert.deepEqual(rule.graph[0].parameters[2],{type:'integer',key:'limit',required:tightened,min:5,max:tightened?45:500})
+   assert.equal(rule.graph[0].parameters[3].choices,2)
+   assert.equal(await read('runManual'),undefined)
+   console.log('Parameterized action editor, label picker, inputs, narrow bounds, private draft',lang,width)
+  })
+ }
+}
 async function learnBrowser(b){
  await fixture(b,{width:1140,height:770,lang:1},async({p,emit,root,step,field,run,start,send,read,expect,quality,shot,deliver})=>{
    await start()
@@ -1215,6 +1308,6 @@ async function cycles(b){
  const b=await open()
  try{
    if(process.argv.slice(2).includes('cycles'))await cycles(b)
-   for(const test of [hiddenClocks,learnBrowser,learnApp,existing,cancelled,permissions,practice,timeline,actionCards,clientKeys,discovery,journey,bindings,observation])if(process.argv.length===2||process.argv.slice(2).includes(test.name))await test(b)
+   for(const test of [hiddenClocks,learnBrowser,parameterEditor,learnApp,existing,cancelled,permissions,practice,timeline,actionCards,clientKeys,discovery,journey,bindings,observation])if(process.argv.length===2||process.argv.slice(2).includes(test.name))await test(b)
  }finally{await b.close()}
 })().catch(error=>{console.error(error);process.exitCode=1})

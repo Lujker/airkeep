@@ -392,7 +392,7 @@ function start(data){
  }
  // The host may request one of these navigation actions only. No user text,
  // display state or simulated command is ever relayed back to the wrapper.
- const routes={home:0,env:2,processes:1,services:5,apps:6,board:3,tools:9,settings:4,files:2,storage:9,space:9,panels:4,channels:4,status:7,history:9,rehearse:3,actions:3}
+ const routes={home:0,env:2,processes:1,services:5,apps:6,board:3,tools:9,settings:4,files:2,storage:9,space:9,panels:4,channels:4,status:7,history:9,rehearse:3,actions:3,parameters:3,toolbox:9}
  const click=key=>document.querySelector('[data-a="'+key+'"]')?.click()
  let inside=false
  addEventListener('pointerover',()=>{
@@ -414,6 +414,8 @@ function start(data){
     if(document.getElementById('wpMail'))click('inbox')
     click('page:'+routes[action])
     if(action==='tools')click('insight:0')
+    if(action==='toolbox')click('insight:5')
+    if(action==='parameters')requestAnimationFrame(()=>window.tryInputs())
     if(action==='storage')click('insight:3')
     if(action==='history')click('insight:1')
     if(action==='space'){click('insight:4');click('disk:folder')}
@@ -486,7 +488,8 @@ function wrapper(){
  const labels=[
    ['home','Overview','Обзор'],['env','Environments','Среды'],['files','Ubuntu files','Файлы Ubuntu'],
    ['processes','Processes','Процессы'],['services','Services','Службы'],['apps','Startup','Автозагрузка'],
-   ['board','Automation board','Доска автоматизаций'],['actions','Website or app','Сайт или приложение'],['tools','Diagnostics','Диагностика'],
+   ['board','Automation board','Доска автоматизаций'],['actions','Website or app','Сайт или приложение'],['parameters','Run inputs','Параметры запуска'],
+   ['tools','Diagnostics','Диагностика'],['toolbox','Optimization tools','Инструменты оптимизации'],
    ['rehearse','Step debugger','Пошаговая отладка'],['history','History','История'],
    ['storage','Cleanup','Очистка'],['space','Space map','Карта места'],['mail','Inbox','Центр уведомлений'],
    ['channels','Channels','Каналы'],['status','Status report','Отчёт о состоянии'],
@@ -578,6 +581,30 @@ function nativeReplay(){
    return {rule,traces:{online:replay({online:true}),offline:replay({online:false}),missing:replay({inputs:{connected:null}}),unknown:replay({})}}
  })
 }
+// This helper is wired into the offline renderer only. It receives no
+// native handles and keeps the simulated answer inside the sandboxed frame.
+function tryInputs(){
+ const target=T('Example report','Учебный отчёт')
+ const options=[T('Store','Магазин'),T('Warehouse','Склад'),T('Partner','Партнёр')]
+ const form={
+   request:{rule:{name:T('Orders by period','Заказы за период')}},
+   fields:[
+     {target,label:T('From','Начало периода'),spec:{key:'start_date',type:'date',required:true}},
+     {target,label:T('Through','Конец периода'),spec:{key:'end_date',type:'date',required:true,after:'start_date'}},
+     {target,label:T('Source','Источник'),options,spec:{key:'source',type:'choice',choices:options.length,required:true}},
+     {target,label:T('Row limit','Лимит строк'),spec:{key:'limit',type:'integer',min:1,max:999,required:false}}
+   ]
+ }
+ runForm(form,({start_date,end_date,source,limit})=>{
+   const days=Math.round((Date.parse(end_date)-Date.parse(start_date))/86400000)+1
+   const rows=Math.min(days*[8,4,2][source],limit??999)
+   dialog(T('Practice result','Результат примера'),'<div class="runIntro" id="sampleResult"><b>'+options[source]+' · '+
+      T('Days','Дней')+' '+days+' · '+T('Rows','Строк')+' '+rows+'</b><p>'+T('Sample data. No website or app opened. Try another date range or row limit.',
+      'Учебные данные. Сайты и приложения не открывались. Попробуйте другой период или лимит строк.')+'</p></div>',
+      '<button class="action" data-a="close">'+T('Close','Закрыть')+'</button><button class="action accent" id="sampleAgain">'+T('Try again','Повторить')+'</button>')
+   $('#sampleAgain').onclick=()=>{close();tryInputs()}
+ })
+}
 function build(tilePack=nativeTiles()){
  const data=JSON.stringify({lang:'__AIRKEEP_LOCALE__',theme:'system',version,rehearsal:nativeReplay(),cleanup:sample,tiles:tilePack.tiles,pieces:tilePack.pieces,bars:tilePack.samples.map(({image,...layout})=>layout)})
     .replace('"__AIRKEEP_LOCALE__"','__AIRKEEP_LOCALE__')
@@ -588,9 +615,9 @@ function build(tilePack=nativeTiles()){
     .replaceAll('navigator.clipboard','window.noClipboard')
     .replace('<head>','<head><meta name="viewport" content="width=device-width, initial-scale=1">')
     .replace('<script>',()=>script('('+bridge+')()')+'<script>')
-    .replace("post('ready')",()=> "window.tryTone=v=>appearance.choose('akTheme',v);post('ready')")
+    .replace("post('ready')",()=> "window.tryInputs="+tryInputs+";window.tryTone=v=>appearance.choose('akTheme',v);post('ready')")
     .replace('</body>',()=>files.map(f=>script(source(f).replaceAll('navigator.clipboard','window.noClipboard'))).join('')+script([showFixture,populate,';('+start+')('+data+')'].join('\n'))+'</body>')
- if(!frame.includes('window.tryTone=')||frame.includes('chrome.webview'))throw Error('Host bridge in demo')
+ if(!frame.includes('window.tryInputs=')||!frame.includes('window.tryTone=')||frame.includes('chrome.webview'))throw Error('Host bridge in demo')
  const icons={
    tone:'<g id="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g><path id="moon" d="M20 14.6A9 9 0 0 1 9.4 4 8.5 8.5 0 1 0 20 14.6Z"/>',
    reset:'<path d="M3 4v5h5m-4.9 0a9 9 0 1 1 .8 8"/>'

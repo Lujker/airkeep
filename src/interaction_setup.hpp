@@ -344,6 +344,7 @@ struct Session {
         auto verb=input.at("op").get<string>();
         J action={{"op",verb},{"label",probe?J("probe"):input.at("label")},{"id",newId()}};
         if(input.contains("input"))action["input"]=input.at("input");
+        if(input.contains("ask"))action["ask"]=input.at("ask");
         if(input.contains("match"))action["match"]=input.at("match");
         for(auto fieldName:{"condition","waitSeconds","pauseBefore"})if(input.contains(fieldName))action[fieldName]=input.at(fieldName);
         if(verb=="navigate")action["route"]=input.at("route");
@@ -364,7 +365,10 @@ struct Session {
         ua::Checklist check{j.at("revision").get<unsigned>()};
         for(auto& step:controls){
             auto item=controlFor(step,app,true,true);
-            check.actions.push_back(localAction(item));
+            auto action=localAction(item);
+            // Probe only. Select verifies that the first approved option still exists.
+            if(item.contains("ask")&&action.op=="select")action.input=item.at("ask").at("choices").at(0);
+            check.actions.push_back(std::move(action));
         }
         return check;
     }
@@ -424,6 +428,10 @@ struct Session {
             if(shared)message+=agentControl(c)?L"+ ":L"− ";
             message+=to_wstring(++n)+L". "+actionLabel(c.at("op"))+L" · "+wide(c.at("label"));
             if(c.contains("tag"))message+=L" → "+wide(c.at("tag"));
+            if(c.contains("ask")){
+                const auto& spec=c.at("ask");
+                message+=tr(L" · ask each run · ",L" · ввод при запуске · ")+wide(spec.at("key"))+L" ("+wide(spec.at("type"))+L")";
+            }
         }
         return message;
     }

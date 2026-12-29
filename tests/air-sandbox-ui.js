@@ -216,7 +216,7 @@ async function test(browser,width,lang){
     assert.equal(await documentFrame().evaluate(()=>metrics.volumes[0].free),5100)
     await check('reset')
     assert.equal(p.frames().length,2)
-    console.log('Offline demo',width,lang,'18 routes, practice editor, debugger, inbox scope, reports, themes, cancel, review, reply, synchronized counters, reorder, reset, no network/host')
+    console.log('Offline demo',width,lang,'20 routes, practice editor, debugger, inbox scope, reports, themes, cancel, review, reply, synchronized counters, reorder, reset, no network/host')
  }catch(e){
     await screenshot('error')
     console.error('At',route,width,p.frames().map(x=>x.url().slice(0,55)))
@@ -235,6 +235,24 @@ async function routes(browser){
        await p.goto('about:blank')
        await p.goto(url+'#'+key)
        return p.frameLocator('#screen')
+    }
+    for(const lang of ['ru','en']){
+       const f=await open(lang+'/parameters')
+       const use=async (preset,source,limit,rows)=>{
+          await f.locator('[data-period="'+preset+'"]').click()
+          await f.locator('#runField2').selectOption(String(source))
+          if(limit)await f.locator('#runField3').fill(String(limit))
+          await f.locator('#runInputs button[type=submit]').click()
+          assert.match(await f.locator('#sampleResult b').innerText(),new RegExp(' '+rows+'$'))
+       }
+       await use(1,1,0,28)
+       await f.locator('#sampleAgain').click()
+       assert.equal(await f.locator('#runField2').inputValue(),'')
+       await use(2,0,76,76)
+       await f.locator('#sampleResult').waitFor()
+       const t=await open(lang+'/toolbox')
+       await t.locator('.akChoices button').first().waitFor()
+       assert.equal(await t.locator('.akChoices button').count(),11)
     }
     for(const [route,want] of [['ru/rehearse/online','true'],['en/rehearse/offline','false']]){
        const f=await open(route)

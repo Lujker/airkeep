@@ -187,6 +187,7 @@
         assert(waitHistory==dashboard::load(graph::runsKey,J::array()));
         for(auto privatePart:{"127.0.0.1","quantity","2149","omit-local","password","This week","private-option"})
             assert(waitHistory.dump().find(privatePart)==std::string::npos);
+#include "air-input-run.cpp"
         std::cout<<"Timed-out change reached the saved journal once without labels, selectors or values."<<std::endl;
     }
     assert(!RegOverridePredefKey(HKEY_CURRENT_USER,nullptr));

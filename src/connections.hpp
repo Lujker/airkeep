@@ -89,7 +89,8 @@ bool agentControl(const J& item){
 #include "action_scope.hpp"
 bool validControl(const J& action,bool writeAccess,bool desktop){
     const auto op=action.at("op").get<string>(),selector=action.value("selector",""),input=action.value("input","");
-    if(!idOK(action.at("id"))||!plain(action.at("label"),80)||action.at("label")==""||
+    const bool prompt=action.contains("ask");
+    if(!airinputs::allowed(action)||!idOK(action.at("id"))||!plain(action.at("label"),80)||action.at("label")==""||
         !plain(selector,320)||!plain(input,512)||(!writeAccess&&!readOnly(op)))return false;
     if(action.contains("repaired")&&(!action.at("repaired").is_boolean()||action.value("match","").empty()))return false;
     if(action.contains("match")&&(!action.at("match").is_string()||!plain(action.at("match"),120)))return false;
@@ -108,25 +109,31 @@ bool validControl(const J& action,bool writeAccess,bool desktop){
         if(oneOf(op,{"minimize","maximize","restore"}))return selector.empty()&&type==0&&input.empty();
         if(selector.empty()||type<=0)return false;
         if(op=="tab")return type==50019&&input.empty()&&!action.value("match","").empty();
-        if(op=="fill")return type==50004&&!input.empty();
+        if(op=="fill")return type==50004&&(prompt||!input.empty());
         if(oneOf(op,{"checked","check","uncheck"}))return type==50002&&input.empty();
         if(!input.empty())return false;
         return op=="wait"||(op=="click"&&type==50000)||(op=="read"&&type==50020);
     }
     if(!oneOf(op,{"open","wait","read","rows","sum","minimum","maximum","snapshot","click","assist","file","fill","checked","check","uncheck","select"}))return false;
     if(oneOf(op,{"open","assist","snapshot"})!=selector.empty())return false;
-    return (op=="fill"||op=="select")==!input.empty();
+    return (op=="fill"||op=="select")==(prompt||!input.empty());
 }
 bool validSession(const J& rec){
     if(rec.contains("alias")&&!symbol(rec.at("alias")))return false;
     const auto& controls=rec.at("controls");
     if(!rec.at("write").is_boolean()||!controls.is_array()||controls.empty()||controls.size()>48)return false;
-    std::set<string> refs,tags;
+    std::set<string> refs,tags,inputKeys;
+    J prompts;
     for(const auto& item:controls){
         if(item.contains("agentHidden")&&!item.at("agentHidden").is_boolean())return false;
+        if(item.contains("ask")){
+            if(!inputKeys.insert(item.at("ask").at("key").get<string>()).second)return false;
+            prompts.push_back(airinputs::schema(item.at("ask")));
+        }
         if(item.contains("tag")&&(!agentControl(item)||!symbol(item.at("tag"))||!tags.insert(item.at("tag")).second))return false;
         if(!validControl(item,rec.at("write"),rec.at("kind")=="desktop")||!refs.insert(item.at("id")).second)return false;
     }
+    if(!prompts.empty()&&!airinputs::related(prompts))return false;
     if(rec.at("kind")=="desktop"){
         auto file=wide(rec.at("path")),cls=wide(rec.at("windowClass"));
         return file.size()>3&&file[1]==L':'&&file[2]==L'\\'&&!cls.empty()&&cls.size()<257;
@@ -136,7 +143,7 @@ bool validSession(const J& rec){
 }
 bool validActions(const J& row){
     const auto& actions=row.at("actions");
-    return actions.is_array()&&!actions.empty()&&actions.size()<=20&&
+    return (!row.contains("parameters")||airinputs::fields(row.at("parameters")))&&actions.is_array()&&!actions.empty()&&actions.size()<=20&&
         std::all_of(actions.begin(),actions.end(),[](auto& ref){return ref.is_string()&&idOK(ref);})&&
         !row.contains("payload")&&!row.contains("selector")&&!row.contains("input")&&!row.contains("url")&&!row.contains("secret");
 }
@@ -144,14 +151,33 @@ const J& control(const J& rec,const J& ref){
     for(auto& c:rec.at("controls"))if(c.at("id")==ref)return c;
     throw std::invalid_argument("control");
 }
+// Shared across listings, workflow review and proposals. A date relation
+// can refer to a local-only action several links back. Hide the entire chain.
+bool sharedControl(const string& id,const J& rec,const J& item,bool legacyBlocked){
+    const auto& controls=rec.at("controls");
+    const auto* at=&item;
+    for(size_t n=0;n<controls.size();++n){
+        if(!scope::allows(id,*at,legacyBlocked))return false;
+        if(!at->contains("ask")||!at->at("ask").contains("after"))return true;
+        const auto& startKey=at->at("ask").at("after");
+        auto prior=std::find_if(controls.begin(),controls.end(),[&](const J& c){
+            return c.contains("ask")&&c.at("ask").at("key")==startKey;
+        });
+        if(prior==controls.end())return false;
+        at=&*prior;
+    }
+    return false;
+}
 bool allowedActions(const J& rec,const J& row,bool forAgent=false){
     if(rec.at("kind")!=row.at("kind")||!validActions(row))return false;
     const bool legacyBlocked=forAgent&&!scope::active&&scope::locked();
+    J expected=J::array();
     for(auto& ref:row.at("actions")){
         const auto& item=control(rec,ref);
-        if(forAgent&&!scope::allows(row.at("connection"),item,legacyBlocked))return false;
+        if(forAgent&&!sharedControl(row.at("connection"),rec,item,legacyBlocked))return false;
+        if(item.contains("ask")&&!airinputs::append(expected,airinputs::schema(item.at("ask"))))return false;
     }
-    return true;
+    return airinputs::matches(expected,row);
 }
 bool handles(const string& kind){return kind=="http"||kind=="channel"||interactiveKind(kind);}
 bool valid(const J& row){
@@ -161,7 +187,7 @@ bool valid(const J& row){
        !plain(row.at("name"),256)||row.at("name")==""||!plain(row.value("payload",""),4096))return false;
     for(auto& [keyName,v]:row.items()){
         if(oneOf(keyName,{"kind","name","origin","args","machine","on","gate","skip","limit","delay","timeout","okTo","failTo","stepId","connection"}))continue;
-        if(interactiveKind(kind)&&oneOf(keyName,{"actions","out"}))continue;
+        if(interactiveKind(kind)&&oneOf(keyName,{"actions","out","parameters"}))continue;
         if(kind=="channel"&&oneOf(keyName,{"payload","channels","severity"}))continue;
         if(kind=="http"&&oneOf(keyName,{"method","payload","expect","retries","pointer","out"}))continue;
         return false;
@@ -257,9 +283,10 @@ J catalog(bool agent=false){
                 item["method"]=rec.at("write")==true?"interactive":"read";
                 item["controls"]=J::array();
                 for(auto& c:rec.at("controls")){
-                    if(agent&&!scope::allows(id,c,legacyBlocked))continue;
+                    if(agent&&!sharedControl(id,rec,c,legacyBlocked))continue;
                     J ui={{"id",c.at("id")},{"op",c.at("op")}};
                     if(c.contains("tag"))ui["tag"]=c.at("tag");
+                    if(c.contains("ask"))ui["parameter"]=airinputs::schema(c.at("ask"));
                     if(c.contains("delay"))ui["delay"]=c.at("delay");
                     if(c.contains("pauseBefore")){ui["delay"]=c.at("pauseBefore");ui["inSession"]=true;}
                     if(c.contains("condition")){
@@ -271,7 +298,7 @@ J catalog(bool agent=false){
                     }
                     item["controls"].push_back(ui);
                 }
-                if(agent&&item["controls"].empty())continue;
+                if(agent&&item.at("controls").empty())continue;
                 if(agent&&scope::active)item["method"]=std::any_of(item.at("controls").begin(),item.at("controls").end(),
                     [](const auto& c){return !readOnly(c.at("op"));})?"interactive":"read";
             }
@@ -314,6 +341,7 @@ wstring describe(const J& row){
         if(interactiveKind(rec.at("kind")))for(auto& ref:row.at("actions")){
             auto& action=control(rec,ref);
             text+=L"\n      "+actionLabel(action.at("op"))+L" · "+wide(action.at("label"));
+            if(action.contains("ask"))text+=L" · "+wide(action.at("ask").at("key"))+tr(L" (this run only)",L" (на один запуск)");
         }
     }
     if(!row.value("payload","").empty())text+=L"\n   "+wide(row.at("payload"));
@@ -527,7 +555,34 @@ pulse::interactive::Action localAction(const J& item){
     return {item.at("op"),item.value("selector",""),item.value("input",""),item.value("type",0),item.value("delay",item.value("pauseBefore",0u)),
         item.value("route",""),item.value("match",""),item.value("condition",""),item.value("waitSeconds",0u),item.value("repaired",false)};
 }
-Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::interactive::Trace& trace){
+// Build the whole manual form before the first step. Disabled branches never request input.
+// Identical references inside nested groups share an answer. Changed targets invalidate the form.
+airinputs::Plan inputPlan(const J& graph){
+    auto data=records();
+    airinputs::Plan result;
+    auto collect=[&](auto& self,const J& nodes)->void{
+        for(auto& row:nodes){
+            if(!row.value("on",true))continue;
+            if(airinputs::nested(row))for(auto& part:row.at("parts"))self(self,part.at("graph"));
+            if(!interactiveKind(row.at("kind")))continue;
+            auto id=row.at("connection").get<string>();
+            auto& rec=data.at(id);
+            require(validRecord(rec)&&matches(rec,row));
+            if(!row.contains("parameters"))continue;
+            auto& params=row.at("parameters");
+            for(auto& ref:row.at("actions")){
+                auto& item=control(rec,ref);
+                if(!item.contains("ask"))continue;
+                auto it=std::find_if(params.begin(),params.end(),[&](const J& f){return f.at("key")==item.at("ask").at("key");});
+                require(it!=params.end()&&result.add(id,rec,item,*it));
+            }
+        }
+    };
+    collect(collect,graph.at("graph"));
+    require(!result.sheet.empty()&&result.ready());
+    return result;
+}
+Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::interactive::Trace& trace,const airinputs::Values& inputs={}){
     require(validRecord(rec)&&matches(rec,row));
     pulse::interactive::Request session;
     bool desktop=rec.at("kind")=="desktop";
@@ -535,8 +590,17 @@ Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::i
     if(desktop)session.windowClass=wide(rec.at("windowClass"));
     for(auto& ref:row.at("actions")){
         auto& item=control(rec,ref);
-        session.actions.push_back(localAction(item));
+        auto action=localAction(item);
+        if(item.contains("ask")){
+            const auto* binding=inputs?inputs->resolve(row.at("connection"),rec,item):nullptr;
+            require(binding!=nullptr);
+            action.skipInput=binding->skip;
+            action.input=binding->value;
+        }
+        session.actions.push_back(std::move(action));
     }
+    if(std::all_of(session.actions.begin(),session.actions.end(),[](auto& a){return a.skipInput;}))
+        return {true,"skipped",0};
     if(desktop){
         auto outcome=pulse::interactive::desktop(session,alive,trace);
         return {outcome.ok,outcome.code,outcome.value};
@@ -547,7 +611,7 @@ Response interaction(const J& row,const J& rec,const Alive& alive,const pulse::i
     if(session.host->cancelled)return {false,"cancelled"};
     return {outcome.ok,outcome.code,outcome.value};
 }
-Response execute(const J& row,const J& values,const Alive& running,const pulse::interactive::Trace& trace={}){
+Response execute(const J& row,const J& values,const Alive& running,const pulse::interactive::Trace& trace={},const airinputs::Values& inputs={}){
     try{
         auto end=GetTickCount64()+1000ull*std::clamp(row.value("timeout",10),1,3600);
         if(!valid(row)||IsUserAnAdmin())return {false,"blocked"};
@@ -558,7 +622,7 @@ Response execute(const J& row,const J& values,const Alive& running,const pulse::
         auto data=records();
         // Validate every destination and substitution before the first network call.
         if(interactiveKind(row.at("kind"))){
-            auto reply=interaction(row,data.at(ids[0]),alive,trace);
+            auto reply=interaction(row,data.at(ids[0]),alive,trace,inputs);
             if(grant->revoked||!running())return {false,"cancelled"};
             if(!reply.ok&&GetTickCount64()>=end)return {false,"timeout"};
             return reply;

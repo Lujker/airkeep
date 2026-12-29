@@ -41,6 +41,7 @@
 #include <dxgi1_2.h>
 #include "graph_ring.hpp"
 #include "air_files.hpp"
+#include "air_inputs.hpp"
 #include "priority_return.hpp"
 #pragma comment(lib,"wbemuuid.lib")
 #pragma comment(lib,"dxgi.lib")
@@ -2241,7 +2242,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case showPanel: present();return 0;
     case WM_WTSSESSION_CHANGE:
         if(wp==WTS_SESSION_LOCK||wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT){
-            desk::fly::release();desk::awake::session(false);islands::tick(true);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();desk::connections::setup::lockSession();
+            desk::fly::release();desk::awake::session(false);islands::tick(true);desk::connections::dock::cancel();desk::connections::local::recorder.cancel();desk::lockInputs();desk::connections::setup::lockSession();
         }
         else if(wp==WTS_SESSION_UNLOCK)desk::awake::session(true);
         else if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT||wp==WTS_SESSION_LOGON)desk::awake::session(desk::awake::sessionUnlocked());

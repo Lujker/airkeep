@@ -163,6 +163,7 @@ string message(const string& text,const J& vars){
     return result;
 }
 struct Session {
+    airinputs::Values inputs;
     std::mutex guard;
     Sample current;
     bool stop=false;
@@ -282,7 +283,7 @@ bool evaluate(const J& row,J& vars,const Run& run,const string& path){
         auto response=connections::execute(row,vars,[&]{return run->alive();},[&](int n,const string& op){
             position=n;
             run->trace(path+"/"+std::to_string(n),type+" · "+op);
-        });
+        },run->inputs);
         run->trace(path,type+" · "+response.code);
         if(!response.ok){
             std::lock_guard lock(run->guard);

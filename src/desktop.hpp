@@ -1025,6 +1025,18 @@ void Surface::wakeDisplay(){
     idle.parked=false;idle.restoring=true;
     if(!connect())offerRetry(false);
 }
+// A prompt may outlive a session switch. Invalidate responses even if a
+// renderer was suspended and still has an old submit event queued.
+ULONGLONG inputEpoch=0;
+void lockInputs(){
+    ++inputEpoch;
+    if(flow::manualValues)flow::cancelled=true;
+    if(pending.is_object()&&pending.contains("inputValues")&&pending.value("cmd","")=="runManual"){
+        pending=nullptr;challenge.clear();accepted.clear();
+        send({{"expiredPrompt",serial}});
+    }
+    send({{"discardInputs",true}});
+}
 void Surface::dispatch(const J& j){
     string type=j.at("cmd");auto m=wide(j.value("machine",""));
     if(type=="engaged"){
@@ -1391,15 +1403,37 @@ void Surface::dispatch(const J& j){
            !modes::enabled("r",candidate)||flow::running||job.valid()||flow::work.valid()||workspace::work.valid()||
            admin::waiting||center::task.valid()||busyRuntime()||unitBusy()||operation.valid()||IsUserAnAdmin())
             return notice(tr(L"Check the workflow, profile and running actions",L"Проверьте сценарий, профиль и выполняющиеся действия"));
+        airinputs::Values answers;
+        if(airinputs::has(candidate.at("graph"),true)){
+            try{
+                auto inputForm=connections::inputPlan(candidate);
+                if(!j.contains("inputValues"))++inputEpoch;
+                auto stamp=modes::token("input-",J::array({inputEpoch,flow::routeKey(candidate),inputForm.grants}));
+                if(!j.contains("inputValues")){
+                    J request={{"index",index},{"rule",candidate},{"inputStamp",stamp}};
+                    for(auto field:{"breaks","retry","run"})if(j.contains(field))request[field]=j.at(field);
+                    send({{"runInputs",{{"fields",std::move(inputForm.sheet)},{"request",std::move(request)}}}});
+                    return;
+                }
+                if(j.at("inputStamp")!=stamp||!inputForm.bind(j.at("inputValues"),answers).empty())
+                    return notice(tr(L"Check input types, dates, allowed options and current permissions. Nothing ran.",
+                                     L"Проверьте типы, даты, варианты и действующие разрешения. Запуск отменён."));
+            }catch(...){
+                return notice(tr(L"Review input names, date dependencies and approved actions before running.",
+                                 L"Проверьте имена полей, связь дат и разрешённые действия перед запуском."));
+            }
+        }else if(j.contains("inputValues")||j.contains("inputStamp"))return;
         auto prompt=wstring(tr(L"Run once?",L"Выполнить один раз?"))+L"\n"+summary(candidate);
         if(restartAt>=0)prompt=tr(L"Start a new run from step #",L"Начать заново с блока №")+to_wstring(restartAt+1)+
             tr(L"? Earlier steps will be skipped. External operations may run again. All workflow steps are listed below.\n",
                L"? Предыдущие блоки будут пропущены. Внешние действия могут повториться. Ниже показан весь сценарий.\n")+summary(candidate);
+        if(answers)prompt+=tr(L"\nThe selected inputs will be sent to the approved controls for this run only.",
+                              L"\nВведённые данные попадут в разрешённые поля только при этом запуске.");
         describeSteps(prompt,candidate.at("graph"));
         if(!approve(prompt))return;
         if(load(ruleKey,J::array())!=rules||index>=rules.size()||rules.at(index)!=candidate||
            !modes::enabled("r",candidate)||(restartAt>=0&&!flow::retryAllowed(candidate,j.at("run"),restartAt))||
-            !flow::beginChain(candidate,GetTickCount64(),restartAt))
+            !flow::beginChain(candidate,GetTickCount64(),restartAt,std::move(answers)))
             return notice(tr(L"Cannot start workflow",L"Не удалось запустить сценарий"));
         if(j.contains("breaks")&&j.at("breaks").is_array()&&j.at("breaks").size()<=100){
             for(auto& point:j.at("breaks"))if(point.is_string()&&point.get<string>().size()<25)flow::stops.insert(point.get<string>());
@@ -1533,7 +1567,7 @@ void Surface::detach(){
     // Invalidate all queued commands, approvals and import tokens first.
     inbox.clear();initialUrl.clear();invalidateFrames();lastConfig=nullptr;
     if(this==&primary){
-        housekeeping::clear();mail::open=false;rescue::stage={};pending=nullptr;challenge.clear();accepted.clear();++serial;
+        ++inputEpoch;housekeeping::clear();mail::open=false;rescue::stage={};pending=nullptr;challenge.clear();accepted.clear();++serial;
         connections::dock::cancel();connections::local::stop();connections::setup::guide.reset();
         if(window)KillTimer(window,console::timer);
     }

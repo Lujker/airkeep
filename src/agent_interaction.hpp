@@ -36,6 +36,8 @@ J interactionQuery(const string& name,const J& params){
             else if(fieldName!="offset"||!modes::integer(v,0,48))return invalid();
         }else if(fieldName=="actions"){
             if(!v.is_array()||v.empty()||v.size()>20||!std::all_of(v.begin(),v.end(),ref))return invalid();
+        }else if(fieldName=="parameters"){
+            if(!airinputs::fields(v))return invalid();
         }else if(fieldName=="timeout"){
             if(!modes::integer(v,1,3600))return invalid();
         }else if(fieldName!="out"||!v.is_string()||!connections::symbol(v))return invalid();
@@ -72,7 +74,7 @@ J interactionQuery(const string& name,const J& params){
         if(items.size()!=1)return interactionError("connection_unavailable","Choose one shared connection from pulse_interaction_catalog.");
         const auto& item=items.front();
         auto& controls=item.at("controls");
-        J sequence=J::array(),trace=J::array();
+        J sequence=J::array(),trace=J::array(),expected=J::array();
         int position=0,integerAt=0;
         bool changes=false,repeated=false;
         for(auto& fieldName:params.at("actions")){
@@ -85,6 +87,7 @@ J interactionQuery(const string& name,const J& params){
                 if(std::find(sequence.begin(),sequence.end(),id)!=sequence.end())repeated=true;
             }
             if(hit->contains("result"))integerAt=position;
+            if(hit->contains("parameter")&&!airinputs::append(expected,hit->at("parameter")))return invalid();
             trace.push_back(*hit);
             sequence.push_back(id);
         }
@@ -97,6 +100,14 @@ J interactionQuery(const string& name,const J& params){
         J step={{"name",title},{"kind",item.at("kind")},{"connection",item.at("id")},{"actions",sequence},
                 {"timeout",params.value("timeout",std::min(budget,3600))},{"okTo",-1}};
         if(params.contains("out"))step["out"]=params.at("out");
+        if(params.contains("parameters"))step["parameters"]=params.at("parameters");
+        else if(!expected.empty())step["parameters"]=expected;
+        if(!airinputs::matches(expected,step)||(!expected.empty()&&!airinputs::related(step.at("parameters"))))
+            return interactionError("parameters_changed","Keep granted names, types and option counts. Include the start date. Only narrow bounds or make optional fields required.");
+        if(!expected.empty()){
+            result["parameters"]=step.at("parameters");
+            result["inputSource"]="local_at_run";
+        }
         // A stable request ID also makes an accidental retry of the same
         // proposal in the current revision harmless.
         J draft={{"name",title},{"revision",revision},{"requestId",modes::token("actions-",J::array({revision,step}))},

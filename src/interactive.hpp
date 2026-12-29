@@ -22,6 +22,7 @@ struct Action {
     // Older connections may have a custom step name but no captured caption.
     // It may be used for a repair suggestion only, never as target identity.
     std::string repairHint;
+    bool skipInput=false; // Explicitly omitted an optional input in this run.
 };
 // The worker requests a place for a manual browser step. The dashboard thread
 // alone creates or reveals the main window. No COM pointer crosses apartments.

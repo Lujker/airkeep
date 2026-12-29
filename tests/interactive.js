@@ -89,6 +89,15 @@ const server=http.createServer((req,res)=>{
       <div style="position:fixed;right:0;top:20vh;width:20vw">Cover</div>
       <script>function changed(){document.getElementById('unchanged').id='effect'}
       addEventListener('pointerdown',()=>document.body.id='mouseEvent',true)</script>`,
+    '/input-report':`<input id="fromDate" type=date><input id="toDate" type=date>
+       <select id="source"><option>Local list one</option><option>Other list two</option></select>
+       <input id="area"><input id="limit" type=number><button id="apply" type=button>Check</button><output id="total">1</output>
+       <script>document.getElementById('apply').onclick=()=>{
+         const fields=['fromDate','toDate','source','area','limit'].map(id=>document.getElementById(id).value).join('|')
+         const reading=fields==='2024-02-01|2024-02-29|Local list one|SYNTHETIC_ANSWER_8f969|'?163:
+           fields==='2025-11-02|2025-11-28|Other list two|SYNTHETIC_ANSWER_8f969|7'?274:0
+         document.getElementById('total').textContent=String(reading)
+       }</script>`,
     '/dynamic':'<div id="x">loading</div><script>setTimeout(()=>{x.innerText=41;x.id="dynamic"},350)</script>',
     '/table':'<table id="report"><thead><tr><th>Job</th><th>Count</th></tr></thead><tbody>'+
         '<tr><td>1</td><td>10</td></tr><tr><td>2</td><td>-4</td></tr>'+

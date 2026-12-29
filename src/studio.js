@@ -259,6 +259,11 @@ function createPulseStudio(host,io){
 #pulse-studio .expandedMeta{position:absolute;top:38px;left:14px;right:10px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 #pulse-studio .prop .row{font-size:12px}
 #pulse-studio .actionStep{gap:4px;cursor:grab}
+#pulse-studio .runSpecs .inputNote{display:grid;gap:4px;background:var(--selected);padding:9px 10px;border-radius:12px;overflow-wrap:anywhere}
+#pulse-studio .inputNote .runBound{display:grid;gap:3px;flex:1;min-width:0}
+#pulse-studio .inputNote input[type=number]{width:100%;min-width:0}
+#pulse-studio .runSpecs .inputNote label:has(input[type=checkbox]){display:flex;align-items:center;gap:7px;cursor:pointer}
+#pulse-studio .inputNote input[type=checkbox]{width:15px;height:15px;flex:none;margin:0}
 #pulse-studio .actionStep select{min-width:0;flex:1}
 #pulse-studio .actionStep button{padding:3px;flex-shrink:0}
 #pulse-studio .actionStep>span{display:flex;color:var(--dim)}
@@ -977,7 +982,7 @@ function text(n){
    const x=n.raw,kind=proOptions()[x.kind]||x.kind
    const target=remoteKinds.includes(x.kind)&&availableTargets(x.kind).find(t=>t.id===x.connection)
    const info=target?(x.kind==='http'?x.method+' · ':x.actions?.length?x.actions.length+' × ':'')+target.label:x.parts?kind+' · '+x.parts.reduce((count,p)=>count+(p.graph||[]).length,0):kind
-   return '<span>'+esc(n.on?info:tr2('Выключено','Disabled'))+'</span><small>'+esc(x.out?'→ '+x.out:x.arg||x.machine||x.sensor||'')+'</small>'
+   return '<span>'+esc(n.on?info:tr2('Выключено','Disabled'))+'</span><small>'+esc((x.parameters?.length?tr2('Ввод · ','Inputs · ')+x.parameters.length+'  ':'')+(x.out?'→ '+x.out:x.arg||x.machine||x.sensor||''))+'</small>'
  }
  if(n.lib)return '<span>'+esc(n.value||n.detail)+'</span><small>'+esc(!executable.has(n.t)?'Только моделирование':n.env||'Локально')+'</small>';
  if(n.demo)return '<span class="sample">Пример · входов '+inbound(n).length+'</span>';
@@ -1006,11 +1011,11 @@ function actionData(n){
  const title=target?debugTitle(target.label):missing
  const unavailable=!target||list.some(c=>!c)
  const label=c=>c?debugTitle(c.label)||op(c):missing
- const op=c=>c?io.operation?.(x.kind,c.op)||c.op:tr2('Проверьте подключение','Check connection')
+ const op=c=>c?c.parameter?tr2('Ввод при запуске','At run time')+' · '+c.parameter.key:io.operation?.(x.kind,c.op)||c.op:tr2('Проверьте подключение','Check connection')
  const symbol=c=>!c?'circle-alert':({read:'resources',rows:'list',checked:'eye',click:'mouse-pointer-2',check:'check',uncheck:'x',select:'list',wait:'time',
     fill:'pencil',open:'webStep',assist:'user',file:'folder',snapshot:'display',minimize:'minus',maximize:'max',restore:'copies'})[c.op]||'list'
  const caution=c=>c&&!['read','rows','sum','minimum','maximum','checked','wait','open'].includes(c.op)
- const note=unavailable?missing:!n.on?tr2('Отключено','Disabled'):x.out?'→ '+debugTitle(x.out):list.length?op(list.at(-1)):tr2('Нет действий','No actions')
+ const note=unavailable?missing:!n.on?tr2('Отключено','Disabled'):x.parameters?.length?tr2('Ввод при запуске · ','Run inputs · ')+x.parameters.length:x.out?'→ '+debugTitle(x.out):list.length?op(list.at(-1)):tr2('Нет действий','No actions')
  const description=list.map((c,i)=>(i+1)+'. '+label(c)+' · '+op(c)+(c?.delay?' · +'+c.delay+tr2(' с',' s'):'' )).join('\n')
  return {target,list,unavailable,title,note,description,label,op,symbol,caution}
 }
@@ -1714,12 +1719,79 @@ function lanePanel(n){
 }
 const sessionKind=kind=>kind==='browser'||kind==='desktop'
 const remoteKinds=['channel','http','browser','desktop']
+function syncInputs(x,target,changed=false){
+ if(!target)return
+ const fields=[]
+ for(const id of x.actions||[]){
+   const p=target.controls.find(c=>c.id===id)?.parameter
+   if(!p||fields.some(f=>f.key===p.key))continue
+   const prior=changed?null:x.parameters?.find(f=>f.key===p.key&&f.type===p.type)
+   fields.push(structuredClone(prior||p))
+ }
+ if(fields.length)x.parameters=fields
+ else delete x.parameters
+}
+function parameterList(x,target,prefix){
+ if(!x.parameters?.length)return ''
+ const type=p=>({text:tr2('Текст','Text'),integer:tr2('Целое','Integer'),date:tr2('Дата','Date'),choice:tr2('Список','List')+' × '+p.choices})[p.type]
+ const rows=x.parameters.map((p,i)=>{
+    const item=target.controls.find(t=>t.parameter?.key===p.key)
+    if(!item)return '<small>'+tr2('Обновите подключение','Check connection')+'</small>'
+    const grant=item.parameter
+    const path=prefix+'parameters.'+i
+    const number=k=>'<label class="runBound">'+(k==='min'?tr2('От','From'):tr2('До','To'))+'<input type="number" step="1" min="'+grant.min+'" max="'+grant.max+'" data-bound="'+esc(path)+'" data-k="'+k+'" value="'+p[k]+'"></label>'
+    return '<div class="inputNote" data-literal><b>'+esc(item.label)+'</b><small>'+esc(p.key+' · '+type(p)+(p.after?tr2(' · не раньше ',' · not before ')+(target.controls.find(c=>c.parameter?.key===p.after)?.label||p.after):''))+'</small>'+
+      (p.type==='integer'?'<div class="row">'+number('min')+number('max')+'</div>':'')+
+      (grant.required?'<small>'+tr2('Обязательно','Required')+'</small>':'<label><input type="checkbox" data-bound="'+esc(path)+'" data-k="required"'+(p.required?' checked':'')+'>'+tr2('Обязательно','Required')+'</label>')+'</div>'
+ }).join('')
+ return '<section class="launchList runSpecs"><b>'+tr2('Ввод перед запуском','Ask at run time')+'</b>'+rows+
+   '<small>'+tr2('Вы вводите значения один раз на весь ручной запуск. Агент получает только описание открытых полей.','Answer once per manual run. Agents see only the schema of shared fields.')+'</small></section>'
+}
+aside.addEventListener('change',e=>{
+ const el=e.target
+ if(!el.dataset.bound)return
+ const spec=el.dataset.bound.split('.').reduce((x,k)=>x[k],node(s.sel)),key=el.dataset.k
+ if(key==='required'){remember();spec.required=el.checked}
+ else{
+    if(!el.validity.valid||!Number.isInteger(el.valueAsNumber)||el.valueAsNumber<(key==='max'?spec.min:+el.min)||el.valueAsNumber>(key==='min'?spec.max:+el.max)){
+       el.value=spec[key];return status(tr2('Значение вне разрешённого диапазона','Value outside approved bounds'))
+    }
+    remember();spec[key]=el.valueAsNumber
+ }
+ const pos=aside.scrollTop;finish(tr2('Параметр изменён','Input updated'));aside.scrollTop=pos
+})
+function checkInputs(r,fail){
+ const all=new Map()
+ const visit=items=>{
+    for(const x of items||[]){
+       if(x.parts)for(const p of x.parts)visit(p.graph)
+       if(!x.parameters?.length)continue
+       const target=availableTargets(x.kind).find(t=>t.id===x.connection)
+       for(const spec of x.parameters){
+          const item=target?.controls.find(t=>t.parameter?.key===spec.key)
+          const existing=all.get(spec.key)
+          if(existing&&(existing.id!==item?.id||existing.connection!==x.connection||!same(existing.spec,spec)))
+            return fail(tr2('Повтор имени параметра с другой привязкой','Input key has another binding')+' · '+spec.key)
+          all.set(spec.key,{spec,id:item?.id,connection:x.connection})
+       }
+    }
+ }
+ visit(r.graph)
+ if(!all.size)return
+ if(r.t!==7)fail(tr2('С параметрами доступен только ручной запуск','Inputs require a manual trigger'))
+ if(all.size>16)fail(tr2('Не более 16 полей','Up to 16 inputs'))
+ for(const {spec} of all.values()){
+    const start=all.get(spec.after)?.spec
+    if(spec.after&&(start?.type!=='date'||spec.required&&!start.required))
+      fail(tr2('Проверьте начало периода','Check the start date field')+' · '+spec.after)
+ }
+}
 function actionList(x,field,prefix,target){
  if(!target)return ''
  const list=x.actions||[],opts=target.controls.map(c=>{
    const op=io.operation?.(target.kind,c.op)||c.op
    const wait=c.condition?(' · '+tr2({ready:'доступность',changed:'изменение',positive:'больше нуля',on:'вкл.',off:'выкл.'},{ready:'available',changed:'change',positive:'above zero',on:'checked',off:'unchecked'})[c.condition]+' ≤'+c.waitSeconds+tr2('с','s')):''
-   return [c.id,(c.label.startsWith(op)?c.label:c.label+' · '+op)+wait]
+   return [c.id,(c.label.startsWith(op)?c.label:c.label+' · '+op)+wait+(c.parameter?' · '+c.parameter.key:'')]
  })
  const select=idx=>'<select aria-label="'+tr2('Операция','Action')+' '+(idx+1)+'" data-sequence="'+prefix+'actions" data-index="'+idx+'">'+opts.map(([id,text])=>'<option value="'+esc(id)+'" '+(id===list[idx]?'selected':'')+'>'+esc(text)+'</option>').join('')+'</select>'
  const edit=list.map((id,i)=>'<div class="row actionStep" draggable="true" data-order="'+i+'"><span>'+ico('grip-vertical')+'</span>'+select(i)+'<button data-remove-action="'+i+'" title="'+tr2('Убрать действие','Remove action')+'">'+ico('x')+'</button></div>').join('')
@@ -1734,6 +1806,7 @@ function alterSequence(el,fn){
  let x=node(s.sel);for(const k of parts.slice(0,-1))x=x[k]
  remember()
  fn(x.actions)
+ syncInputs(x,availableTargets(x.kind).find(t=>t.id===x.connection))
  const pos=aside.scrollTop;finish(tr2('Порядок изменён','Sequence changed'));aside.scrollTop=pos
 }
 let actionDrag=null
@@ -1776,7 +1849,7 @@ function targetControls(x,field,prefix){
  html+='<button data-connections="1">'+ico('settings')+tr2('Настроить подключения','Manage connections')+'</button>'
  if(sessionKind(x.kind)){
     const guide=io.openGuide?'<button class="choice" data-guide="edit" data-at="'+esc(prefix)+'">'+ico('webStep')+tr2('Настроить действия','Set up actions')+'</button>':''
-    return guide+html+actionList(x,field,prefix,target)
+    return guide+html+actionList(x,field,prefix,target)+(target?parameterList(x,target,prefix):'')
  }
  if(x.kind==='channel'){
     html+=field('payload',tr2('Сообщение','Message'))+field('severity',tr2('Уровень','Severity'),{info:tr2('Информация','Info'),warning:tr2('Внимание','Warning'),error:tr2('Ошибка','Error'),silent:tr2('Без звука','Silent')})
@@ -1843,6 +1916,7 @@ function changeTechnical(el){
    delete dest.channels
    const target=availableTargets(dest.kind).find(t=>t.id===v)
    if(sessionKind(dest.kind)){
+      delete dest.parameters
      // A newly selected target is not blanket consent to click every button.
      const actions=target?.controls||[]
      dest.actions=actions.length<=20&&actions.every(c=>['wait','open','read','rows','sum','minimum','maximum','checked'].includes(c.op))?actions.map(c=>c.id):[]
@@ -3218,8 +3292,10 @@ root.addEventListener('click',e=>{
         const target=availableTargets(value.kind).find(t=>t.id===value.id)
         if(!target||value.actions.some(id=>!target.controls.some(c=>c.id===id)))return false
         remember()
+        const swapped=step.connection!==value.id
         step.connection=value.id
         step.actions=[...value.actions]
+        syncInputs(step,target,swapped)
         if(value.waitBudget||value.together){
            const budget=Math.min(3600,120+(value.waitBudget||0)+(value.delays||[]).reduce((t,d)=>t+(+d||0),0))
            if((step.timeout||0)<budget){
@@ -3709,6 +3785,7 @@ function compileBoard(lane=null){
         r.flowId=prior?.flowId||src?.flowId||opaqueId('f')
       }
   }
+  if(r.graph)checkInputs(r,message=>error(n,message))
   if(moved||!prior&&!n.template){
     if(path.length>4||path.some(t=>!t||t!==t.trim()||t.length>48||/[\/\t\r\n]/.test(t)))error(n,tr2('До 4 групп, без / в названиях, не более 48 знаков','Use at most 4 groups. No / in names. Maximum 48 characters each.'))
     if(path.length)r.folders=path

@@ -14,6 +14,8 @@ In Airkeep 1.14.0 you can select the exact controls to share or give one agent t
 
 For the new navigation example, choose **MCP → Whole site** or **Selected window**, then **Try sharing**. Visit the sample Reports section and request a sample response. Previous visits are included automatically. The example uses fixture data only.
 
+See [Run inputs](inputs.md) in the 1.15 preview to choose a report period and source without editing the workflow.
+
 ## Connect a trusted client
 
 1. In **Settings → MCP** choose **Personal keys only**. If you already use **Summary and drafts**, check the [access differences](access.md). Sharing your PC summary is optional.

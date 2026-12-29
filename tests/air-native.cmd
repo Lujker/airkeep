@@ -15,6 +15,8 @@ set "FLAGS=/nologo /std:c++20 /utf-8 /EHsc /O2 /MT /W4 /permissive- /DUNICODE /D
 set "FLAGS=%FLAGS% /bigobj /Ibuild /I%WV%\include"
 if not exist build\airkeep mkdir build\airkeep
 set "OUT=build\airkeep"
+cl %FLAGS% tests\air-inputs.cpp /Fo:%OUT%\inputs-test.obj /Fe:%OUT%\inputs-test.exe || exit /b 1
+%OUT%\inputs-test.exe || exit /b 1
 cl %FLAGS% tests\air-wire.cpp /Fo:%OUT%\wire-test.obj /Fe:%OUT%\wire-test.exe || exit /b 1
 %OUT%\wire-test.exe || exit /b 1
 cl %FLAGS% tests\air-start.cpp /Fo:%OUT%\test-start.obj /Fe:%OUT%\test-start.exe advapi32.lib || exit /b 1

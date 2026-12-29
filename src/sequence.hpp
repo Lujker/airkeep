@@ -6,6 +6,8 @@ constexpr wchar_t seqKey[]=L"Sequence.v1",runKey[]=L"Software\\Microsoft\\Window
 J steps=load(seqKey,J::array());
 // Workflows run on the same executor, but never replace the approved sign-in sequence.
 J chain;
+// One native lease per manual run, independent of graph variables and saved configuration.
+airinputs::Values manualValues;
 bool custom(){return chain.is_object();}
 // A subgraph borrows the parent executor. Only read-only computations and
 // messages may use worker lanes. Host actions always go through tick().
@@ -51,6 +53,7 @@ void mark(size_t index,const string& code,ULONGLONG now){
     if(eventsInRun.size()<128)eventsInRun.push_back(J::array({location(index),code,now>=enteredAt?now-enteredAt:0}));
 }
 void closeRun(const string& code,ULONGLONG now){
+    manualValues.reset();
     if(runId.empty())return;
     if(!recent.is_array())recent=J::array();
     SYSTEMTIME tm{};GetLocalTime(&tm);
@@ -375,7 +378,7 @@ bool validChain(const J& rule){
         graphOps::Types types;
         graphOps::Names exits;
         std::set<string> ids;
-        return enabled&&(!rule.contains("flowId")||validId(rule.at("flowId")))&&uniqueSteps(list,ids)
+        return enabled&&(!rule.contains("flowId")||validId(rule.at("flowId")))&&uniqueSteps(list,ids)&&airinputs::structural(rule)
             &&(rule.at("v")==1||validWires(rule))&&graphOps::declare(list,types)&&graphOps::typed(list,types)
             &&(rule.at("v")==1||graphOps::dataflow(rule,{},exits));
     }catch(...){return false;}
@@ -396,8 +399,9 @@ bool retryAllowed(const J& rule,const J& saved,int entry){
         return graphOps::dataflow(check,{},exits,true);
     }catch(...){return false;}
 }
-bool beginChain(const J& rule,ULONGLONG now,int retry=-1){
-    if(running||work.valid()||IsUserAnAdmin()||!validChain(rule))return false;
+bool beginChain(const J& rule,ULONGLONG now,int retry=-1,airinputs::Values answers={}){
+    if(running||work.valid()||IsUserAnAdmin()||!validChain(rule)||airinputs::has(rule.at("graph"),true)!=bool(answers))return false;
+    manualValues=std::move(answers);
     graphOps::reset();chain=rule;openRun(now);lastSuccess=0;running=true;cancelled=false;
     int entryIndex=retry>=0?retry:wired()?rule.at("startAt").get<int>():0;
     cursor=entryIndex<0?planSteps().size():size_t(entryIndex);
@@ -488,7 +492,7 @@ void tick(ULONGLONG now){
         cursor=entry;lastSuccess=0;prepare(now);return;
     }
     if(advanced){
-        auto run=std::make_shared<graphOps::Session>();run->current=sample;run->until=deadline;
+        auto run=std::make_shared<graphOps::Session>();run->current=sample;run->until=deadline;run->inputs=manualValues;
         graphOps::task=run;
         try{work=std::async(std::launch::async,graphOps::execute,e,graphOps::values,run,location(cursor));}
         catch(...){graphOps::task.reset();complete(false,now);}

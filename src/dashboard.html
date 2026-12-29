@@ -235,6 +235,20 @@ html,body{background:var(--base);height:100%;margin:0;overflow:hidden}
 @media(max-width:590px){#wpulse .brand b{display:none}#wpulse .frame button{width:32px}}
 #wpulse .pick{min-width:0;max-width:100%;overflow:hidden}
 #wpulse .pick span,#wpulse .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#wpulse .dialog:has(#runInputs){width:min(625px,100%);padding:19px}
+#wpulse .runGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:13px 15px}
+#wpulse .runIntro{padding:12px 14px;background:var(--selected);border-radius:14px;margin:12px 0 17px}
+#wpulse #runInputs small{display:block;color:var(--sub);margin-top:4px;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+#wpulse #runInputs b{font-size:14px;overflow-wrap:anywhere}
+#wpulse .runField{min-width:0}
+#wpulse .runField label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+#wpulse .runField :is(input,select){width:100%;margin-top:6px;min-width:0;padding:8px 11px;border:1px solid var(--edge);background:var(--panel);border-radius:11px}
+#wpulse .runField [aria-invalid=true]{border-color:var(--red)}
+#wpulse #runInputs .runWarn{color:var(--red)}
+#wpulse #runInputs .runWarn:empty{display:none}
+#wpulse .runRanges{grid-column:1/-1;gap:6px}
+#wpulse .runRanges .action{padding:5px 9px;border-radius:20px;font-size:12px}
+#wpulse .runFooter{margin-top:14px;padding-top:12px;border-top:1px solid var(--edge)}
 #wpulse .dialog:has(.quickAdd){width:min(640px,95%)}
 #wpulse .quickGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
 #wpulse .quickAdd .quickTool{border:1px solid var(--hair);background:var(--faint);gap:12px;justify-content:start;padding:12px;text-align:left}
@@ -8988,12 +9002,111 @@ function refreshRecording(answer){
 // Load the editor only on request. The workflow retains references, never
 // a URL, an executable, learned control identifiers or values from this view.
 let actionGuide=null,guideIntent=null,guideTicket=0
-function guideRule({name,kind,id,actions,delays,out,outputIndex,waitBudget=0,together=false}){
+// Runtime answers belong to the current form, never the draft, metrics or logs.
+let inputExpiry
+function runForm({fields,request},simulate){
+ if(!Array.isArray(fields)||!fields.length||fields.length>16||awaiting||$('#overlay').childElementCount)return
+ const spec=f=>f.spec
+ const controls=fields.map(({spec:p,target,label,options},i)=>{
+    const attrs=' autocomplete="off" spellcheck="false" id="runField'+i+'" data-run-field="'+i+'" aria-describedby="runNote'+i+' runWarn'+i+'"'+(p.required?' required':'')
+    const blank=p.required?T('Choose an option','Выберите вариант'):T('Leave unchanged','Оставить как есть')
+    const control=p.type==='choice'?'<select'+attrs+'><option value="">'+blank+'</option>'+options.map((v,k)=>'<option value="'+k+'">'+esc(v)+'</option>').join('')+'</select>':
+      '<input'+attrs+(p.type==='date'?' type="date" min="0001-01-01" max="9999-12-31"':p.type==='integer'?' type="number" step="1" min="'+p.min+'" max="'+p.max+'"':' type="text" maxlength="256"')+'>'
+    const hint=p.type==='integer'?p.min+' … '+p.max:p.type==='date'&&p.after?T('Not before ','Не раньше ')+(fields.find(t=>t.spec.key===p.after)?.label||p.after):p.type==='choice'?T('Approved choices','Разрешённые варианты'):p.type==='date'?T('Calendar date','Дата'):T('Up to 256 bytes','До 256 байт')
+    const pair=p.after?fields.findIndex(t=>t.spec.key===p.after):-1
+    const presets=pair<0?'':'<div class="h wrap runRanges">'+[T('Today','Сегодня'),T('Last 7 days','7 дней'),T('Last 30 days','30 дней'),T('This month','С начала месяца'),T('Last month','Прошлый месяц')].map((t,k)=>'<button type="button" class="action" data-period="'+k+'" data-date-pair="'+pair+','+i+'">'+t+'</button>').join('')+'</div>'
+    return '<div class="runField"><label for="runField'+i+'"><b>'+esc(label)+'</b><small>'+esc(p.key)+(p.required?' · *':' · '+T('optional','необязательно'))+'</small></label>'+
+      control+'<small id="runNote'+i+'">'+esc(target)+' · '+esc(hint)+'</small><small class="runWarn" id="runWarn'+i+'"></small></div>'+presets
+ }).join('')
+ const lead=simulate?T('Practice only. No actions will run.','Учебный пример. Действия не выполняются.'):
+   T('Only for this run. Approved fields receive your answers. Values stay out of the workflow, history and MCP. Never enter passwords or codes.','Только на один запуск. Ответы попадут в разрешённые поля. Airkeep не сохраняет их в сценарии и истории и не передаёт в MCP. Не вводите пароли и коды.')
+ const skip=fields.some(f=>!f.spec.required)?T(' A blank optional field keeps its current value.',' Пустое необязательное поле сохранит текущее значение.'):''
+ dialog(T('Run inputs','Параметры запуска'),'<form id="runInputs" autocomplete="off" novalidate data-air-literal><div class="runIntro"><b>'+esc(request.rule.name)+'</b><small>'+lead+skip+'</small></div><div class="runGrid">'+controls+'</div>'+
+    '<div class="h wrap runFooter"><small class="grow" role="status" id="runStatus"></small><button type="button" class="action" data-a="close">'+tr('Cancel')+'</button><button type="submit" class="action accent">'+I('right',15)+(simulate?T('Try','Проверить'):T('Review run','Проверить запуск'))+'</button></div></form>','',true)
+ const form=$('#runInputs'),inputs=[...form.querySelectorAll('[data-run-field]')]
+ function validate(check){
+    const values=Object.create(null)
+    let invalid=-1,ready=0
+    fields.forEach((f,i)=>{
+       const p=spec(f),el=inputs[i],v=el.value
+       let error='',value=v
+       if(el.validity.badInput)error=T('Check the format.','Проверьте формат.')
+       else if(!v.trim()){
+          if(p.required)error=T('Required field.','Обязательное поле.')
+          value=null
+       }else if(p.type==='integer'){
+          value=Number(v)
+          if(!/^-?\d+$/.test(v)||!Number.isInteger(value)||value<p.min||value>p.max)error=T('Enter a whole number in range.','Укажите целое число в заданном диапазоне.')
+       }else if(p.type==='date'){
+          if(!/^\d{4}-\d\d-\d\d$/.test(v)||!el.validity.valid)error=T('Check the calendar date.','Проверьте дату.')
+          else if(p.after){
+             const from=inputs[fields.findIndex(t=>t.spec.key===p.after)]?.value
+             if(!from||from>v)error=T('Choose a start date no later than the end date.','Дата начала должна быть не позже даты окончания.')
+          }
+       }else if(p.type==='choice'){
+          value=Number(v)
+          if(!Number.isInteger(value)||value<0||value>=p.choices)error=T('Choose a listed option.','Выберите вариант из списка.')
+       }else if(new TextEncoder().encode(v).length>256||/[\0-\x1f\x7f\u200b\u2028-\u202e\u2066-\u2069\ufeff]/.test(v))error=T('Up to 256 bytes, one line.','Одна строка до 256 байт.')
+       values[p.key]=value
+       if(error&&invalid===-1)invalid=i
+       if(!error&&value!==null)ready++
+       const show=error&&(check||el.dataset.touched||v)
+       el.setAttribute('aria-invalid',show?'true':'false')
+       $('#runWarn'+i).textContent=show?error:''
+    })
+    $('#runStatus').textContent=invalid<0?T('Ready · ','Готово · ')+ready+(ready<fields.length?T(' · skip ',' · пропустить ')+(fields.length-ready):''):
+       (check?T('Check highlighted fields','Проверьте отмеченные поля'):T('Filled · ','Заполнено · ')+ready+' / '+fields.length)
+    if(check&&invalid>=0)inputs[invalid].focus()
+    return invalid<0?values:null
+ }
+ function expire(){
+    clearTimeout(inputExpiry)
+    inputExpiry=setTimeout(clearRunInputs,300000)
+ }
+ form.oninput=e=>{e.target.dataset.touched='1';validate(false);expire()}
+ form.onclick=e=>{
+    const button=e.target.closest('[data-period]')
+    if(!button)return
+    const [a,b]=button.dataset.datePair.split(',').map(Number)
+    const k=+button.dataset.period,today=new Date(),date=(offset=0,month=0,day=today.getDate())=>{
+       const d=new Date(today.getFullYear(),today.getMonth()+month,day+offset,12)
+       return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
+    }
+    inputs[a].value=k===4?date(0,-1,1):k===3?date(0,0,1):date([0,-6,-29][k])
+    inputs[b].value=k===4?date(0,0,0):date()
+    validate(false);expire()
+ }
+ form.onsubmit=e=>{
+    e.preventDefault()
+    const inputValues=validate(true)
+    if(!inputValues||!form.isConnected)return
+    for(const el of inputs)el.value=''
+    close()
+    if(simulate)return simulate(inputValues)
+    post('runManual',{...request,inputValues})
+ }
+ // The offline demo intentionally disallows native form submissions.
+ if(simulate)form.querySelector('[type=submit]').onclick=form.onsubmit
+ else inputs[0].focus({preventScroll:true})
+ validate(false);expire()
+}
+function clearRunInputs(){
+ if(!$('#runInputs'))return
+ close();toast(T('Input form closed after inactivity.','Форма ввода закрыта из-за неактивности.'))
+}
+function guideRule({name,kind,id,actions,delays,out,outputIndex,waitBudget=0,together=false,parameters=[]}){
  const common={on:true,delay:0,limit:50,timeout:120,gate:'time',origin:'',args:'',machine:'',skip:false,okTo:-1}
  const label=kind==='browser'?T('Website actions','Действия на сайте'):T('App actions','Действия в приложении')
  const timed=kind==='desktop'&&!together&&delays?.some(x=>x>0)
  const graph=timed?actions.map((ref,i)=>({...common,kind,connection:id,actions:[ref],name:label+' '+(i+1),delay:delays[i]||0,okTo:i+1<actions.length?i+1:-1})):
     [{...common,kind,connection:id,name:label,actions}]
+ for(let i=0;i<parameters.length;i++){
+    const p=parameters[i]
+    if(!p)continue
+    const row=graph[timed?i:0]
+    row.parameters??=[]
+    if(!row.parameters.some(t=>t.key===p.key))row.parameters.push(p)
+ }
  if(kind==='browser'||together)graph[0].timeout=Math.min(3600,120+waitBudget+(delays||[]).reduce((a,b)=>a+(Number(b)||0),0))
  if(out)graph[timed?outputIndex:0].out=out
  return {name,t:7,graph,on:false,windows:true,limit:85,v:2,startAt:0,unit:'',a:2,next:-1,script:0,machine:'',c:0,time:'09:00'}
@@ -12545,6 +12658,8 @@ function applyUpdate(j){
  if(j.recording){refreshRecording(j.recording);return}
  if(j.localApps){cxPickApps(j.localApps);return}
  if(j.pickResult){cxPickPrompt(j.pickResult);return}
+ if(j.discardInputs){if($('#runInputs'))close();return}
+ if(j.runInputs)return runForm(j.runInputs)
  if(j.guide){actionGuide?.receive(j.guide);return}
  if('toolModule' in j||j.localPower)return dx.toolboxUpdate(j)
  if('guideModule' in j){
@@ -12790,6 +12905,10 @@ function toast(t){
  $('#notice').innerHTML='<div class="toast">'+esc(t)+'</div>';localize($('#notice'));clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('#notice').innerHTML=''},2600)
 }
 function close(){
+ if($('#runInputs')){
+    clearTimeout(inputExpiry)
+    $('#runInputs').reset()
+ }
  closingChoice('stay')
  workShell.dismiss()
  clearTimeout(installTimer);clearTimeout(installExpiry)

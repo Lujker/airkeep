@@ -25,7 +25,7 @@ inline constexpr wchar_t siteProgram[]=LR"site((([op,q,text,mode,point])=>{
     const v=el.innerText.trim()
     return /^-?\d{1,10}$/.test(v)&&Math.abs(Number(v))<=1000000000?Number(v):null
   }
-  const writable=e=>e instanceof HTMLInputElement && ['text','number','search'].includes(e.type)&&!e.readOnly
+  const writable=e=>e instanceof HTMLInputElement && ['text','number','search','date'].includes(e.type)&&!e.readOnly
   const push='button,a[href],input[type=button],input[type=submit],[role=button]'
   const canNavigate=e=>{
     const a=e.closest('a[href]')

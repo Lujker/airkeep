@@ -116,6 +116,10 @@ Pass the returned `draft` to `pulse_check_workflow`. To combine an app and a web
 
 The stdio tools support [per-request MCP metadata](https://modelcontextprotocol.io/specification/2026-07-28/basic) and [optional discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) for 2026-07-28. Older clients can use `initialize` with 2025-11-25, 2025-06-18 or 2025-03-26. Caller-supplied identity never grants rights. The interaction tools include structured output where supported and the same JSON as text.
 
+### Run inputs in 1.15 preview
+
+[Input workflows](inputs.md) require local answers and manual launch. A shared control may have a `parameter` descriptor. A personal client may check a draft with stricter bounds. The schema contains no answers or choice labels. Revoking the action or changing its target invalidates the form.
+
 ## Privacy and integration
 
 The chart cache in `%LOCALAPPDATA%\WSL Pulse\graph-cache-v1.dat` contains timestamps and aggregate readings only, with no names or commands. The separate optional Optimizer history can include process names. The app sends no telemetry. The optional Tribute link opens a donation page in the browser. Every 30 seconds by default it queries `wsl.exe --list --quiet` and `wsl.exe --list --running --quiet`. These can contact the WSL service. These list queries run no commands inside distributions. A question mark means the query failed. A dash means a reading is unavailable.
