@@ -160,6 +160,8 @@ def audit_packages():
         for name in pages:
             demo = read_public(BUILD / "airkeep" / name)
             check(archive.read(name) == demo, f"Demo mismatch for {name}")
+            if name == "Airkeep-Practice.html":
+                check(demo == read_public(ROOT / "docs/demo.html"), "Website and packaged lesson differ")
             audit_demo(demo)
             check((b'id="agentlesson"' in demo) == (name == pages[0]), "Wrong practice entry point")
     print(f"Airkeep {VERSION} binary, service, setup, portable, skill, demo and {len(names)} SHA-256 entries verified")

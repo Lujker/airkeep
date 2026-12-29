@@ -27,6 +27,10 @@ try {
     }
     python -IB tests/air-release.py
     if ($LASTEXITCODE) { throw 'Documentation or gallery preflight failed' }
+    node tests/air-practice.js --verify
+    if ($LASTEXITCODE) { throw 'Recheck the demo against the isolated MCP fixture' }
+    node tests/air-practice-ui.js
+    if ($LASTEXITCODE) { throw 'Offline lesson UI failed' }
     foreach ($flag in '--packaged-test','--peek-test','--hover-test','--migration-test','--test-personal','--stop-test','--efficiency-test','--air-cycle-test','--idle-test') {
         Write-Output "Running widget $flag"
         .\build\widget.exe $flag

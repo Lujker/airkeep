@@ -243,8 +243,7 @@ function markup(data,dialog){
  })()
  </script>`
 }
-function build(){
- const data=makeExamples()
+function build(data=makeExamples()){
  const base=fs.readFileSync(html,'utf8')
  // Only the standalone copy opens the exercise by default. Keep the
  // full demo's original dashboard route and isolation policy intact.
@@ -259,6 +258,37 @@ function build(){
  const panel=path.join(path.dirname(html),'Practice-panel.html')
  fs.writeFileSync(panel,markup(data,false),'utf8')
  console.log('Offline practice · six MCP examples and two validated workflow targets · '+Buffer.byteLength(result)+' bytes')
+ return result
+}
+// Elevated build hosts must never open MCP. Use the reviewed website's
+// synthetic examples and raster fixtures as data, never as executable JS.
+// Rebuild both pages with the current renderer and check exact equivalence.
+function bundle(verify){
+ const page=fs.readFileSync(path.resolve(__dirname,'../docs/demo.html'),'utf8')
+ const lesson=page.match(/^   const data=(\[\[.*\]\])$/m)
+ const resource=page.match(/<script type="application\/json" id="resource">([^\n]+)<\/script>/)
+ assert(lesson&&resource,'Refresh the offline demo in a non-elevated QA session')
+ const data=JSON.parse(lesson[1])
+ assert.equal(data.length,6)
+ for(const group of data)for(const item of group){
+   assert.equal(item.response.executed,false)
+   assert.equal(item.response.queued,false)
+ }
+ if(verify)assert.deepEqual(JSON.parse(JSON.stringify(makeExamples())),data,
+   'The published examples differ from the current non-elevated MCP fixture')
+ const frame=JSON.parse(resource[1])
+ const start=frame.lastIndexOf('{"lang":__AIRKEEP_LOCALE__,')
+ const end=frame.lastIndexOf(')</script></body>')
+ assert(start>0&&end>start,'Missing offline panel fixtures')
+ const {tiles,pieces,bars}=JSON.parse(frame.slice(start,end).replace('__AIRKEEP_LOCALE__','null'))
+ assert.equal(pieces.length,12)
+ assert.equal(bars.length,144)
+ require('./air-sandbox').build({tiles,pieces,samples:bars})
+ assert(build(data)===page,'The website demo is out of date. Rebuild and review it before packaging.')
 }
 module.exports={build,out}
-if(require.main===module)build()
+if(require.main===module){
+ if(process.argv[2]==='--bundle')bundle(false)
+ else if(process.argv[2]==='--verify')bundle(true)
+ else build()
+}

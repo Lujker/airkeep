@@ -62,10 +62,10 @@ Add-AirkeepSkillFiles $skillZip ''
 # These pages use the bundled UI with a simulated bridge and invented data.
 # Never add files to this archive by recursively walking a build directory.
 if ($env:PULSE_WIDGET) { throw 'Clear PULSE_WIDGET before packaging the offline examples' }
-node tests/air-sandbox.js
-if ($LASTEXITCODE) { throw 'Demo build failed' }
-node tests/air-practice.js
-if ($LASTEXITCODE) { throw 'Lesson build failed' }
+# An elevated build account cannot and should not start the MCP endpoint.
+# Re-render with the published samples. Standard-user QA verifies them live.
+node tests/air-practice.js --bundle
+if ($LASTEXITCODE) { throw 'Offline demo and lesson verification failed' }
 Compress-Archive -LiteralPath 'build/airkeep/Airkeep-Try.html','build/airkeep/Airkeep-Practice.html' -DestinationPath $demoZip -Force
 # Previous desktop updaters and the stable site use the exact legacy asset name.
 Copy-Item -LiteralPath $zip -Destination $previousZip -Force
