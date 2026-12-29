@@ -10,7 +10,9 @@ async function run(b,lang,theme,width){
  const sendPower=data=>p.evaluate(localPower=>emit({localPower}),data)
  const cmd=()=>p.evaluate(()=>sent.filter(x=>x.cmd==='localPower').at(-1))
  const guide=async id=>{
-   await p.locator('.akChoices [data-a="dxGuide:'+id+'"]').click()
+   if(width<=850)await act.locator('[data-tool-list]').selectOption(String(id))
+   else await p.locator('.akChoices [data-a="dxGuide:'+id+'"]').click()
+   assert.equal(await act.locator('[data-tool-list]').inputValue(),String(id))
    assert.equal(await act.locator('.akChoices [aria-pressed=true]').getAttribute('data-a'),'dxGuide:'+id)
    await quality()
  }
@@ -32,12 +34,59 @@ async function run(b,lang,theme,width){
  await click('dxGuide:6')
  assert.equal(await cmd(),undefined)
  await quality()
+ await guide(0)
+ assert.equal(await p.evaluate(()=>sent.some(x=>x.cmd==='sources')),false)
+ await click('dxToolScan')
+ assert.ok(await act.locator('[data-a=dxToolScan]').isDisabled())
+ assert.equal(await p.evaluate(()=>sent.filter(x=>x.cmd==='sources').length),1)
+ await p.evaluate(()=>emit({sources:{apps:[],external:[]}}))
+ assert.match(await act.locator('.akToolBody').innerText(),/неполные|could not be read/)
+ await click('dxToolScan')
+ const startupSample=unsafe=>p.evaluate(unsafe=>{
+   const exe='D:\\Calendar\\Schedule.exe'
+   emit({sources:{apps:[],external:[
+     {source:'HKCU · Run',target:exe,name:unsafe?'Agenda <img src=x>':'Agenda',on:true},
+     {source:'Startup',target:'D:\\Other\\Schedule.exe',name:'Other',on:true},
+     {source:'Common startup',target:exe,name:'Off',on:false},
+     {source:'HKLM · Run',name:'Unknown',target:exe}
+   ],tasks:[
+      {name:'Week planner',image:exe.toUpperCase(),on:true},
+      {name:'At boot',image:exe,on:true,boot:true}
+   ]}})
+ },unsafe)
+ await startupSample(true)
+ const report=act.locator('.akToolBody')
+ assert.equal(await report.locator('img').count(),0)
+ assert.match(await report.innerText(),/schedule.exe × 2/i)
+ assert.match(await report.innerText(),/Week planner/)
+ assert.doesNotMatch(await report.innerText(),/At boot|D:\\Calendar|Other|Common startup/)
+ await quality()
+ await click('dxToolScan')
+ await startupSample(false)
+ await shot('startup')
+ await click('optLoginMatches')
+ assert.equal(await p.locator('[data-field="startupState"]').inputValue(),'5')
+ assert.equal(await p.locator('[data-field="sourceFilter"]').inputValue(),'0')
+ assert.equal(await p.locator('.treeleaf').count(),2)
+ await click('page:9')
+ await click('dxGuide:0')
+ await click('optReview:6')
+ assert.equal(await p.locator('[data-field="startupState"]').inputValue(),'6')
+ assert.equal(await p.locator('[data-field="sourceFilter"]').inputValue(),'0')
+ assert.equal(await p.locator('.treeleaf').filter({hasText:'Week planner'}).count(),1)
+ assert.equal(await p.locator('.treeleaf').filter({hasText:'At boot'}).count(),0)
+ await click('page:9')
+ await click('dxGuide:0')
  await guide(8)
  await click('dxToolPower')
  assert.deepEqual(await cmd(),{cmd:'localPower',op:'read'})
  const rows=[{name:lang?'Сбалансированная':'Balanced',kind:'balanced'},
   {name:lang?'Экономия энергии':'Power saver',kind:'save'},
   {name:'<img src=x>'+'A'.repeat(60),kind:'custom'}]
+ await sendPower({selected:0,revision:12,rows:[{...rows[0],selectable:false},{...rows[0],selectable:false}]})
+ assert.ok(await act.locator('[data-a="dxToolSet:1"]').isDisabled())
+ assert.match(await act.locator('[role=status]').innerText(),/Matching names|Названия схем/)
+ assert.deepEqual(await cmd(),{cmd:'localPower',op:'read'})
  await sendPower({selected:0,revision:13,rows,ac:false,battery:57})
  assert.equal(await act.locator('img').count(),0)
  await quality()
@@ -85,9 +134,26 @@ async function run(b,lang,theme,width){
  await update({memory:-1,total:0,vm:null,free:null,details:{ready:false,partial:true,parts:[]},findings:{},series:[]})
  assert.equal(await act.locator('[data-a=dxToolMark]').isDisabled(),true)
  for(const i of [1,2,4,5,6,9,10])await guide(i)
- if(width<850){
-   await act.locator('[data-tool-list]').selectOption('9')
+ assert.equal(await act.locator('[data-tool-list]').isVisible(),width<=850)
+ assert.equal(await act.locator('.akChoices').isVisible(),width>850)
+ if(width<=850){
+   const pick=act.locator('[data-tool-list]')
+   const arrows=act.locator('.akToolSwitch button')
+   assert.equal(await arrows.count(),2)
+   assert.equal(await pick.locator('option').count(),11)
+   await pick.selectOption('9')
    assert.equal(await act.locator('.akChoices [aria-pressed=true]').getAttribute('data-a'),'dxGuide:9')
+   await arrows.last().press('Enter')
+   assert.equal(await pick.inputValue(),'3')
+   await update({memory:-1,total:0,vm:null,free:130,details:{ready:false,partial:true,parts:[]},findings:{},series:[]})
+   assert.equal(await pick.inputValue(),'3')
+   await arrows.first().click()
+   assert.equal(await pick.inputValue(),'9')
+   await pick.selectOption('10')
+   await arrows.last().click()
+   assert.equal(await pick.inputValue(),'1')
+   await arrows.first().click()
+   assert.equal(await pick.inputValue(),'10')
  }
  await click('insight:0')
  assert.match(await p.locator('#dxFocus').innerText(),/Collecting|сбор данных/i)

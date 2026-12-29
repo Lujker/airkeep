@@ -251,8 +251,17 @@ async function routes(browser){
        await use(2,0,76,76)
        await f.locator('#sampleResult').waitFor()
        const t=await open(lang+'/toolbox')
-       await t.locator('.akChoices button').first().waitFor()
+       await t.locator('.akChoices button').first().waitFor({state:'attached'})
        assert.equal(await t.locator('.akChoices button').count(),11)
+       const choose=async key=>key.startsWith('dxGuide:')&&await t.locator('[data-tool-list]').isVisible()?
+         t.locator('[data-tool-list]').selectOption(key.split(':')[1]):t.locator('[data-a="'+key+'"]').first().click()
+       await choose('dxGuide:0');await choose('dxToolScan')
+       await t.locator('[data-a=optLoginMatches]').waitFor()
+       assert.match(await t.locator('.akToolBody').innerText(),/calendar.exe × 2/i)
+       await choose('dxGuide:8');await choose('dxToolPower')
+       await choose('dxToolSet:1')
+       await choose('dxToolRestore')
+       await t.locator('[data-a="dxToolSet:1"]').waitFor()
     }
     for(const [route,want] of [['ru/rehearse/online','true'],['en/rehearse/offline','false']]){
        const f=await open(route)

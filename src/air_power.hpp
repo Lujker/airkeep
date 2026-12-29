@@ -14,6 +14,28 @@ struct Catalog {
     int selected=-1;
     bool valid()const{return selected>=0&&size_t(selected)<rows.size();}
     bool operator==(const Catalog&)const=default;
+    // HTML collapses spaces. Avoid offering a change or an undo the user
+    // cannot identify from the names in the selection and confirmation.
+    static wstring displayed(const wstring& value){
+        wstring clean;
+        bool space=false;
+        for(wchar_t c:value){
+            if(iswspace(c)||c==0x00a0){space=true;continue;}
+            if(space&&!clean.empty())clean+=L' ';
+            clean+=c;space=false;
+        }
+        return clean;
+    }
+    bool distinct(const Scheme& item)const{
+        auto name=displayed(item.name);
+        if(name.empty())return false;
+        int matches=0;
+        for(const auto& row:rows){
+            auto other=displayed(row.name);
+            if(CompareStringOrdinal(name.c_str(),-1,other.c_str(),-1,TRUE)==CSTR_EQUAL&&++matches>1)return false;
+        }
+        return matches==1;
+    }
 };
 Catalog windowsPlans(){
     GUID* active=nullptr;
@@ -45,15 +67,19 @@ struct Session {
     unsigned revision{};
     bool undoable()const{
         return cached.valid()&&applied&&original&&cached.rows[cached.selected]==*applied&&
-            std::find(cached.rows.begin(),cached.rows.end(),*original)!=cached.rows.end();
+            std::find(cached.rows.begin(),cached.rows.end(),*original)!=cached.rows.end()&&
+            cached.distinct(*applied)&&cached.distinct(*original);
     }
     J refresh(Catalog next,string status={}){
         cached=std::move(next);
         if(!undoable()){original.reset();applied.reset();}
         if(!++revision)++revision;
         J entries=J::array();
-        if(cached.valid())for(const auto& item:cached.rows)
-           entries.push_back({{"name",utf(item.name)},{"kind",item.kind}});
+        if(cached.valid()){
+            const bool known=cached.distinct(cached.rows[cached.selected]);
+            for(const auto& item:cached.rows)
+                entries.push_back({{"name",utf(item.name)},{"kind",item.kind},{"selectable",known&&cached.distinct(item)}});
+        }
         if(!cached.valid())status="unavailable";
         return {{"rows",std::move(entries)},{"selected",cached.selected},{"revision",revision},{"code",std::move(status)},
                 {"restore",undoable()?utf(original->name):string{}}};
@@ -73,7 +99,7 @@ struct Session {
                 input.at("index").get<int>():-1;
         if(index<0||size_t(index)>=now.rows.size()||index==now.selected)return refresh(std::move(now),"changed");
         const auto desired=now.rows[index];
-        if(std::count_if(now.rows.begin(),now.rows.end(),[&](const auto& entry){return entry.name==desired.name;})!=1)
+        if(!now.distinct(from)||!now.distinct(desired))
             return refresh(std::move(now),"ambiguous");
         // Real confirmations are replayed by the trusted window dispatcher.
         // Capture the exact plan names and recheck identity after the prompt.

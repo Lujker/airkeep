@@ -44,6 +44,12 @@ function start(data){
     return {memory:16*ram/100,cpu:cpu+(94-cpu)*peak,vmGB:2.58-Math.min(age,600)/1200}
  }
  populate({lang,version:data.version,reading})
+ // Keep the invented calendar but distinguish two real moments in the walkthrough.
+ const atFixed=performance.now(),calStart=Date.now(),clock=()=>calStart+Math.floor(performance.now()-atFixed)
+ window.Date=class DemoDate extends Date{
+    constructor(...args){super(...(args.length?args:[clock()]))}
+    static now(){return clock()}
+ }
  const now=Math.floor(Date.now()/60000)
  const recent=new Date((now-3)*60000).toISOString()
  const samples=Array.from({length:60},(_,i)=>{
@@ -76,7 +82,11 @@ function start(data){
    id:'Demo'+name,name:T(name+' service','Служба '+name),description:T('Example service','Тестовая служба'),pid:i%4?400+i:0,
    state:i%4?4:1,mode:i%3?2:3,stop:false,delayed:i===4
  }))
- const sources={apps:[],external:sourceRows}
+ const sources={apps:[],external:sourceRows,tasks:[
+    {name:T('Calendar at sign-in','Календарь при входе'),image:sourceRows[0].target,on:true,delay:'PT5S',editable:false}
+ ]}
+ const plans=[{name:T('Balanced','Сбалансированная'),kind:'balanced'},{name:T('Power saver','Экономия энергии'),kind:'save'}]
+ let plan=0,powerRevision=1
  const steps=['CPU',T('Memory','Память'),T('Disk','Диск'),T('Network','Сеть'),'GPU','WSL']
  const bar={order:[0,1,2],screens:[{width:1920,height:1040,primary:true}],density:1,upper:false,screen:0,apps:true,enabled:true,conflict:false,shortcut:true}
  cfg.layout={bar,mask:63,inbox:true,preview:true,order:[0,1,2,3,4,5],tiles:steps.map(name=>({name,group:0,expanded:true,enabled:true,blocks:[],buttons:[]}))}
@@ -206,7 +216,8 @@ function start(data){
        const bytes=sum(chosen)-sum(skipped)
        files=files.filter(r=>!chosen.includes(r)||skipped.includes(r))
        const availableBefore=freeBytes
-       freeBytes+=Math.floor(bytes/4096)*4096
+       const occupied=chosen.reduce((n,r)=>n+(skipped.includes(r)?0:r.allocated),0)
+       freeBytes+=Math.floor(occupied/4096)*4096
        diskC.free=Math.floor(freeBytes/1048576)
        emit({modeStatus:body})
        send({op:'remove',report:{availableBefore,availableAfter:freeBytes,planned:sum(chosen),bytes,removed:chosen.length-skipped.length,skipped:skipped.length,issues:skipped.map(r=>({name:r.name,reason:'changed'}))}})
@@ -349,8 +360,15 @@ function start(data){
     case 'timeline':
        if(m.op==='read')return emit({timeline})
        return unsupported()
-    case 'localPower':return emit({localPower:{selected:0,revision:1,ac:true,code:m.op==='read'?'':'denied',rows:[
-      {name:data.lang?'Сбалансированная':'Balanced',kind:'balanced'},{name:data.lang?'Экономия энергии':'Power saver',kind:'save'}]}})
+    case 'localPower':{
+      if(m.op!=='read'){
+        if(m.revision!==powerRevision||!(m.op==='choose'&&plans[m.index]||m.op==='restore'))return unsupported()
+        plan=m.op==='restore'?0:m.index
+        powerRevision++
+        note('local')
+      }
+      return emit({localPower:{selected:plan,revision:powerRevision,ac:true,rows:plans,restore:plan?plans[0].name:''}})
+    }
     case 'housekeeping':return disk(m)
     case 'favorites':
        if(Array.isArray(m.paths))favorites.set(m.machine,m.paths)

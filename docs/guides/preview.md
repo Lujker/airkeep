@@ -1,6 +1,16 @@
 [Airkeep](../../README.md) / [Русский](preview.ru.md)
 
-# Upgrading to Airkeep 1.14.0
+# Airkeep 1.15.0-preview.1
+
+This local Windows x64 preview includes an offline demo that works without installation. The public website and stable update channel may carry a different version.
+
+1. Open [optimization tools](diagnostics.md), check for duplicate startup paths, inspect memory use and compare two readings under the same load. Reading Windows power plans and scanning for temporary files require explicit actions.
+2. In Cleanup, review the entire selection, including filtered-out rows. On supported NTFS files you can try compression or restore the uncompressed state. Deletion is irreversible. Explore the UI in the demo without accessing your disk.
+3. Try [run inputs](inputs.md). Choose a period and a source, inspect the result and repeat with different inputs. For MCP, use the matching client skill included here.
+
+After an in-place upgrade, check **Settings → Permissions**. If the optional helper is installed, updating its trust for the changed executable may require local UAC confirmation.
+
+## Upgrading from earlier releases
 
 Airkeep brings Windows monitoring, WSL management, diagnostics and the automation board together. You can upgrade from WSL Pulse 1.12.4 using the built-in update check. The executable keeps the name `WslPulse.exe` for existing shortcuts and tools. Save a settings copy in the upgrade wizard.
 
@@ -20,6 +30,9 @@ For a direct example, append one of these fragments to **Airkeep-Try.html** in t
 | Moving between tabs in one Windows window | `#en/actions/tabs` |
 | Waiting for a value to change | `#en/actions/wait` |
 | Instructions for an agent | `#en/settings/skill` |
+| Optimization tools | `#en/toolbox` |
+| Run inputs | `#en/parameters` |
+| Cleanup | `#en/storage` |
 
 [Download the airkeep-mcp skill](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip) or find it in the `skills` directory beside the program. If your client supports skills, import the entire `airkeep-mcp` folder. Configure [the connection and agent permissions](discovery.md) separately.
 

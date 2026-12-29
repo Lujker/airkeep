@@ -28,10 +28,11 @@ Other pages, terminal and file browser sessions, drafts, open prompts, paused up
 
 In **Optimization → Diagnostics**, look below the three charts for a starting point. Airkeep considers system drive space, RAM and CPU load, the shared WSL VM, its own memory costs and sign-in time. Missing values appear as dashes.
 
-Under **Tools**, choose an area. On narrow screens use **All tools**.
+Under **Tools**, choose an area. On narrow screens, open the current tool name to see a grouped list or use the arrows to step through adjacent tools.
 
 - In **App load**, switch between CPU and RAM. Open a row to filter the process list and select a specific process before testing a priority change. In **Startup**, save a sign-in baseline and compare it after the next normal boot.
-- In **Power**, choose **Read plans** to see the actual Windows plans, which may include just one entry. A confirmed change persists after exit. Quick restore is available in the same session until an external change is detected.
+- In **Startup**, choose **Check for duplicates** to compare known executable paths across enabled sign-in sources. A match can have different arguments or trigger conditions. Inspect the entries in **Startup**, and review the Airkeep queue on the board if it is listed. Nothing is disabled by the check.
+- In **Power**, choose **Read plans** to see the actual Windows plans, which may include just one entry. If another plan shares the current or target plan name, the choice is disabled. A confirmed change persists after exit. Quick restore is available in the same session until an external change is detected.
 - In **WSL memory**, estimate a limit and the remaining Windows budget. Open shared settings, choose **Fill in** and check the difference before applying. The new value affects the entire WSL 2 VM after you restart it yourself.
 - The **Airkeep** group shows app and workflow costs, the option to release a minimized Overview, motion and transparency settings and memory alert thresholds.
 - In **Before and after**, take a reading, change one setting, return to a similar workload and take a second reading. Compare the available one-minute CPU average, available RAM, WSL working set, private Airkeep memory and free disk space. Readings stay in this window until cleared. A difference alone cannot establish cause.

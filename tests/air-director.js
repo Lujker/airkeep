@@ -251,6 +251,7 @@ async function discovery(b){
     }
     if(!desktop){
       await scan()
+      const since=await p.evaluate(()=>sent.length)
       await p.evaluate(()=>{
         Object.defineProperty(document,'hidden',{value:true,configurable:true})
         document.dispatchEvent(new Event('visibilitychange'))
@@ -261,7 +262,9 @@ async function discovery(b){
         Date.now=original
       })
       assert.equal(await root.locator('.study').count(),0)
-      assert.equal((await read()).op,'stopStudy')
+      // The WebView can also update its bounds after regaining visibility.
+      // Require exactly one close for this grant, even when a layout arrives last.
+      assert.deepEqual(await p.evaluate(n=>sent.slice(n).filter(x=>x.cmd==='guide'&&x.op!=='slot').map(x=>x.op),since),['stopStudy'])
       assert.equal(await read('guide','takeStudy'),undefined)
     }
     await scan(5);await prompt(false)

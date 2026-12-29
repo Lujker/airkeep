@@ -8,9 +8,10 @@ const folder=path.resolve('build/upgrade')
 const refs={
  stable:'46a5ea1bc66354a9f6f1a34bd0cbd095182ef06d',
  first:'596f8c93b96bf7b2b93226de93b2e38c246f3914',
- preview:'6fd1c0c56c181dba61e1b245d45f470abef59dba'
+ preview:'6fd1c0c56c181dba61e1b245d45f470abef59dba',
+ air14:'82f7904743aeca131c3daee7be195d22d5c9db13'
 }
-const versions={stable:'1.12.4',first:'1.13.1-preview.1',preview:'1.13.9-preview.2',next:fs.readFileSync('src/version.h','utf8').match(/PULSE_VERSION "([^"]+)"/)[1]}
+const versions={stable:'1.12.4',first:'1.13.1-preview.1',preview:'1.13.9-preview.2',air14:'1.14.0',next:fs.readFileSync('src/version.h','utf8').match(/PULSE_VERSION "([^"]+)"/)[1]}
 // Optionally exercise the locally retained control build, including its UI.
 for(const n of [1,7,8,9,10,11]){
  const key='air'+n
@@ -27,7 +28,7 @@ if(process.argv.includes('--prepare')){
   const dir=path.join(folder,key)
   fs.mkdirSync(dir,{recursive:true})
   for(const name of files){
-   if(!/^([\w-]+\.hpp|pulse\.cpp|dashboard\.html|studio\.js|inbox\.js|lookup\.js|version\.h)$/.test(name))continue
+   if(!/^([\w-]+\.hpp|(?:pulse|interactive|desktop_actions|transport)\.cpp|dashboard\.html|studio\.js|inbox\.js|lookup\.js|version\.h)$/.test(name))continue
    const data=git('show',commit+':src/'+name)
    const dest=path.join(dir,name)
    if(fs.existsSync(dest))assert.ok(data.equals(fs.readFileSync(dest)),name+' differs from baseline')

@@ -2217,14 +2217,16 @@ html[data-flat] #wpulse .center>aside.labRail{background:var(--soft)}
  #wpulse .lensServices .dxFinding,#wpulse #dxObservations .dxFinding{grid-template-columns:minmax(0,1fr)}
 }
 #wpulse .akToolMenu{min-width:0}
-#wpulse .akToolAll{display:none}
+#wpulse .akToolSwitch{display:none}
 #wpulse .akToolMenu .akToolGroup button{padding-block:4px}
 @media(min-width:851px){
  #wpulse .akToolMenu .akChoices{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:850px){
- #wpulse .akToolMenu .akToolAll{display:block;width:100%;margin-bottom:6px;max-width:none;min-height:32px}
- #wpulse .akToolMenu .akChoices{position:relative}
+ #wpulse .akToolSwitch{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;gap:6px;align-items:center}
+ #wpulse .akToolSwitch .ib{background:var(--tile);border:1px solid var(--rim);width:36px;height:36px;border-radius:12px}
+ #wpulse .akToolSwitch .ib:hover{background:var(--raised);color:var(--accent)}
+ #wpulse .akToolSwitch .field{display:block;width:100%;max-width:none;min-width:0;min-height:36px;text-align:center;font-weight:600}
 }
 /* The tools use the same material and a fixed reading width as diagnostics. */
 #wpulse .akNext,#wpulse .akToolsWait{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap;border:1px solid var(--rim);border-radius:16px;background:var(--tile);box-shadow:var(--shade)}
@@ -2243,6 +2245,7 @@ html[data-flat] #wpulse .center>aside.labRail{background:var(--soft)}
 #wpulse .akToolIntro{font-size:14px;line-height:1.58;margin:12px 0}
 #wpulse .akToolBody{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;background:var(--glass);padding:13px;border-radius:14px;border:1px solid var(--rim);margin:16px 0}
 #wpulse .akToolBody small{margin:0}
+#wpulse .akToolBody .akBaseline{display:grid;min-width:0;gap:4px;overflow-wrap:anywhere;margin:0}
 #wpulse .akToolBody p{margin:0;color:var(--sub)}
 #wpulse .akGuide .akToolRun{gap:7px;justify-content:flex-start;margin:15px 0 17px}
 #wpulse .akToolRun .action,#wpulse .akToolBody .action{white-space:normal;height:auto;min-height:32px;text-wrap:pretty;max-width:100%;overflow-wrap:anywhere}
@@ -2268,10 +2271,7 @@ html[data-flat] #wpulse .center>aside.labRail{background:var(--soft)}
 #wpulse .akCompare [role=columnheader]{color:var(--sub)}
 @media(max-width:850px){
  #wpulse .akGuideWrap .akGuide{position:static}
- #wpulse .akGuideWrap .akChoices{display:flex;gap:6px;overflow:auto;scrollbar-width:thin;align-items:stretch;flex-wrap:nowrap}
- #wpulse .akToolGroup{flex-shrink:0;display:flex}
- #wpulse .akToolGroup>b,#wpulse .akChoices small{display:none}
- #wpulse .akToolGroup button{display:flex;gap:7px;align-items:center;width:auto;white-space:nowrap;flex-shrink:0}
+ #wpulse .akGuideWrap .akChoices{display:none}
 }
 @media(max-width:595px){
  #wpulse .akToolNotes .akGuideRow{grid-template-columns:1fr}
@@ -6234,7 +6234,7 @@ function flowAction(k,v,i,subkey){
 
 let treePending=false,startupState=0,treeRows=[],treeState=new Map(),startupCount=0,shownCount=0
 const treeLabels=()=>[tr('All sources'),'Airkeep',tr('Registry'),tr('Startup folder'),T('Tasks','Задачи'),tr('Services'),T('Timers','Таймеры'),tr('Scripts')]
-const treeFilters=()=>[T('Any status','Все статусы'),tr('Enabled'),tr('Disabled'),T('Editable','Изменяемые'),T('System startup','Системный автозапуск'),T('Multiple sources','Несколько источников')]
+const treeFilters=()=>[T('Any status','Все статусы'),tr('Enabled'),tr('Disabled'),T('Editable','Изменяемые'),T('System startup','Системный автозапуск'),T('Multiple sources','Несколько источников'),T('Enabled at sign-in','При входе')]
 const queueLink=()=>ib('showQueue','auto',seqTitle())
 const treeSearch=()=>appFilter.trim().toLowerCase()
 const treeOpen=(id,defaultValue)=>treeState.get(id)??defaultValue
@@ -6277,7 +6277,8 @@ function treeLeaves(list,describe=null,expanded=true){
     const x=describe?describe(value):value
     return {...x,state:stateLabel(x)}
  }).filter(x=>(!sourceFilter||x.group===sourceFilter)&&
- (!startupState||startupState===1&&x.on===true||startupState===2&&x.on===false||startupState===3&&x.control||startupState===4&&x.machine==='Windows'&&(x.group===5||x.adminToggle||x.revision)||startupState===5&&!!x.overlap)&&
+ (!startupState||startupState===1&&x.on===true||startupState===2&&x.on===false||startupState===3&&x.control||startupState===4&&x.machine==='Windows'&&(x.group===5||x.adminToggle||x.revision)||startupState===5&&!!x.overlap||
+  startupState===6&&x.machine==='Windows'&&x.group<=4&&x.on===true&&!x.boot)&&
  (!needle||[x.name,x.exe,x.publisher,x.state,x.source,x.machine,x.id,x.path].join(' ').toLowerCase().includes(needle)))
  items.sort((a,b)=>(reverseApps?-1:1)*collator.compare(a[appSort]??'',b[appSort]??''))
  startupCount+=items.length
@@ -10203,6 +10204,8 @@ const dx=(()=>{
      tools=globalThis.createAirTools({T,I,tr,esc,btn,valid,percent,duration,load,present,appearance,size,
        state:()=>({s,modeStatus,modes,machines,dist,setupOpen}),
        power:o=>post('localPower',o),
+       scanLogin:()=>post('sources'),
+       signInMap:()=>({entries:launchMap(),tasks:sources?.tasks,external:sources?.external}),
        saveIdle(minutes){s.idleView=!!minutes;if(minutes)s.idleMinutes=minutes;save()},
        repaint(){if(s.page===9&&optimizerTab===5)update('akActions',showTools())}})
      return tools.view(actionId)
@@ -10243,6 +10246,7 @@ const dx=(()=>{
  function toolboxUpdate(j){
    if('toolModule'in j)moduleStatus=j.toolModule&&typeof globalThis.createAirTools==='function'?'ready':'error'
    if(j.localPower)tools?.accept(j.localPower)
+   if(j.sources&&!tools?.startupReady())return
    if(s.page===9&&optimizerTab===5)update('akActions',showTools())
  }
  function comparison(){
@@ -10400,7 +10404,7 @@ const dx=(()=>{
  }
  R.addEventListener('change',e=>{
    if(!e.target.matches('[data-tool-list]')||!e.target.value)return
-   const target=+e.target.value;e.target.selectedIndex=0;handleDx('dxGuide',target,e)
+   handleDx('dxGuide',+e.target.value,e)
  })
  function handleDx(k,i,e){
    if(k.startsWith('dxLens'))return airHistory.go(k,e)
@@ -10411,13 +10415,13 @@ const dx=(()=>{
       return
    }
    if(k.startsWith('dxTool'))return tools?.handle(k,i)
-   if(k==='dxGuide'){
+   if(k==='dxGuide'||k==='dxStep'){
      actionId=Number.isInteger(i)?Math.max(0,Math.min(10,i)):0
      if(optimizerTab!==5){optimizerTab=5;render();$('#main').scrollTop=0;sendView()}
      else update('akActions',guides())
-     const tab=$('.akChoices [aria-pressed=true]'),menu=$('.akChoices')
-     if(tab&&menu&&menu.scrollWidth>menu.clientWidth)menu.scrollLeft=Math.max(0,tab.offsetLeft-menu.offsetLeft-(menu.clientWidth-tab.offsetWidth)/2)
-     if(tab&&innerWidth>850&&$('#akActions')?.getBoundingClientRect().top<0)$('#akActions').scrollIntoView({block:'start'})
+     const picker=$('#akActions [data-tool-list]')
+     if(picker)picker.value=String(actionId)
+     if($('#akActions')?.getBoundingClientRect().top<0)$('#akActions').scrollIntoView({block:'start'})
      return
    }
    if(k==='dxAppearance'){s.page=4;category=0;render();$('#main').scrollTop=0;return}
@@ -12812,7 +12816,7 @@ function applyUpdate(j){
  if(j.detail)showUnit(j.detail)
  if(j.saved){drafts.delete(j.saved);if(s.page===3&&s.auto===1)repaint(true)}
  if(j.config){const before=machines.find(m=>m.name===scope)?.running;configure(j.config);if(s.page===5&&scope&&before!==machines.find(m=>m.name===scope)?.running)repaint()}
- if(j.sources){sources=j.sources;if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
+ if(j.sources){sources=j.sources;dx.toolboxUpdate(j);if(s.page===6)refreshApps();if(s.page===3&&s.auto===4&&!drag)repaint()}
  if(j.catalog){catalog=j.catalog;if($('#sqname')&&editSeq?.kind==='app'){readFlow();editFlow()}if($('#choices'))choices();if(s.page===6)refreshApps()}
  const serviceChanges=j.windowsDelta
  if(serviceChanges){
@@ -13507,8 +13511,11 @@ function handle(a,e){
  if(k==='insight'){if(![0,1,3,4,5].includes(i))return;optimizerTab=i;if(i===1)chron.reset();$('#main').scrollTop=0;repaint(true);sendView();if(i===1)post('timeline',{op:'read'});return}
  if(k==='baseline'||k==='optProcess'||k.startsWith('dx'))return dx.handle(k,i,e)
  if(k==='optPreset'){const [limit,d]=[[75,30],[85,60],[92,120]][i];$('#threshold').value=limit;$('#duration').value=d;updatePolicyPreview();return}
+ if(k==='optLoginMatches'){
+   treeState.clear();appFilter='';sourceFilter=0;startupState=5;return navigateTable(6,'')
+ }
  if(k==='optReview'){
-   if(i===6){treeState.clear();appFilter='';sourceFilter=2;startupState=1}
+   if(i===6){treeState.clear();appFilter='';sourceFilter=0;startupState=6}
    else{scope='';filterText='';stateFilter=1}
    return navigateTable(i,'')
  }

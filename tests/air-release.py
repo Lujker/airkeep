@@ -74,7 +74,7 @@ def audit_demo(demo):
     encoded = text.split('<script type="application/json" id="resource">', 1)[1].split('</script>', 1)[0]
     frame = json.loads(encoded)
     check(f'"version":"{VERSION}","rehearsal":' in frame, "Refresh the demo for this release")
-    for name in ("studio", "inbox", "director", "lookup"):
+    for name in ("studio", "inbox", "director", "lookup", "toolbox"):
         script = (ROOT / "src" / (name + ".js")).read_text(encoding="utf-8")
         check(script.replace("navigator.clipboard", "window.noClipboard") in frame, f"Outdated demo code in {name}")
 

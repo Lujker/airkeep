@@ -24,7 +24,7 @@ function nativeTests(){
  assert.equal(native.status,0,native.stderr)
  return native.stdout.trim().split('\n').map(line=>JSON.parse(line))
 }
-const truth=nativeTests()
+const truth=require.main===module?nativeTests():null
 async function setup(b,lang,scale,width,height,{theme='system',version=''}={}){
  const page=await b.newPage({viewport:{width,height},deviceScaleFactor:scale,locale:lang?'ru-RU':'en-US'})
  page.setDefaultTimeout(5000)
@@ -32,7 +32,8 @@ async function setup(b,lang,scale,width,height,{theme='system',version=''}={}){
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
  await page.addInitScript(()=>{
     window.sent=[]
-    window.chrome.webview={postMessage:o=>sent.push(o),addEventListener:(k,cb)=>window.emit=data=>cb({data})}
+    window.chrome??={}
+   window.chrome.webview={postMessage:o=>sent.push(o),addEventListener:(k,cb)=>window.emit=data=>cb({data})}
  })
  await page.goto(pathToFileURL(path.resolve('src/dashboard.html')).href)
  await page.addScriptTag({path:'src/studio.js'})

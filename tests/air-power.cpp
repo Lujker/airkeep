@@ -36,7 +36,22 @@ void powerPlanChecks(){
     mock.rows[0].name=L"Changed";
     assert(apply("choose",0).at("code")=="changed"&&changes==4);
     assert(apply("choose",5).at("code")=="changed"&&changes==4);
+    // A duplicated name on either end makes a later explicit undo unclear.
+    const auto asked=prompts;
+    mock.rows[0].name=L"   bALanced ";
+    assert(!apply("read",0).at("rows").at(2).at("selectable").get<bool>());
+    assert(apply("choose",2).at("code")=="ambiguous"&&changes==4&&prompts==asked);
+    mock.selected=2;
+    mock.rows[0].name=L"Lab   Desktop";mock.rows[1].name=L"Lab Desktop";
+    assert(!apply("read",0).at("rows").at(0).at("selectable").get<bool>());
+    assert(apply("choose",0).at("code")=="ambiguous"&&changes==4&&prompts==asked);
+    mock.rows[0].name=L"Lab";
+    assert(apply("read",0).at("rows").at(0).at("selectable").get<bool>());
+    assert(apply("choose",0).at("restore")=="Save"&&changes==5);
+    mock.rows[1].name=L"SAVE";
+    assert(apply("read",0).at("restore")==""&&!simulation.undoable());
+    assert(apply("restore",0).at("code")=="changed"&&changes==5);
     mock={};
-    assert(apply("read",0).at("rows").empty()&&changes==4);
+    assert(apply("read",0).at("rows").empty()&&changes==5);
     std::cout<<"Power plans: opt-in, expiry, external changes, denial and explicit restore passed."<<std::endl;
 }

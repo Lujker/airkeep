@@ -40,21 +40,56 @@ function createAirTools(api){
  function winPlans(){
     const p=powerState
     if(!p)return ''
+    const rows=p.rows||[]
+    const conflict=rows.some(x=>x.selectable===false)
+    const ambiguous=T('Matching names make the current or target plan unclear. Give the plans distinct names in Windows and refresh.','Названия схем совпадают. Укажите разные имена в Windows и обновите список.')
     const warning={unavailable:T('No supported plans were reported.','Windows не вернула доступных схем.'),
         denied:T('Windows declined the change. Check the power policy.','Windows отклонила изменение. Проверьте политику питания.'),
         changed:T('The plan list changed. Review it again.','Набор схем изменился. Проверьте список ещё раз.'),
-        ambiguous:T('Two plans have the same name. Select a unique one.','У двух схем одинаковое имя. Выберите схему с уникальным названием.'),
+        ambiguous,
         restored:T('Original plan restored.','Исходная схема восстановлена.'),
-        applied:T('Windows confirmed the change.','Windows подтвердила смену схемы.')}[p.code]
-    const rows=p.rows||[]
+        applied:T('Windows confirmed the change.','Windows подтвердила смену схемы.')}[p.code]||(conflict?ambiguous:'')
     const names={balanced:T('Balanced','Баланс'),save:T('Lower power','Экономия'),fast:T('Performance','Производительность'),custom:T('Custom','Особая')}
     return (warning?'<p role="status">'+warning+'</p>':'')+rows.map((entry,i)=>{
        const current=p.selected===i
        return '<div class="akToolPick">'+I(current?'tick':'bolt',16)+'<div class="grow"><b>'+esc(entry.name)+'</b><small>'+names[entry.kind]+'</small></div>'+
           (current?'<span class="akToolFlag">'+T('Active','Текущая')+'</span>':
-            btn('dxToolSet:'+i,T('Choose','Выбрать'),'action','aria-label="'+esc(T('Choose ','Выбрать ')+entry.name)+'"'))+'</div>'
+            btn('dxToolSet:'+i,T('Choose','Выбрать'),'action',(entry.selectable===false?'disabled ':'')+'aria-label="'+esc(T('Choose ','Выбрать ')+entry.name)+'"'))+'</div>'
     }).join('')+(rows.length===1?'<small>'+T('Only one Windows plan is available on this device.','Windows предоставляет на этом устройстве только одну схему.')+'</small>':'')+
        (p.restore?btn('dxToolRestore',T('Restore ','Вернуть ')+esc(p.restore),'action'):'')
+ }
+ // Only use the existing sign-in inventory on explicit request. Match full
+ // executable paths just like Startup. Arguments and trigger conditions stay private.
+ let loginReport=null,scanTimer=0
+ function startupReady(){
+    if(!scanTimer)return false
+    clearTimeout(scanTimer);scanTimer=0
+    const {entries,tasks,external}=api.signInMap()
+    const complete=Array.isArray(tasks)&&Array.isArray(external)
+    const repeated=[...entries].filter(([,links])=>links.length>1).sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]))
+    const unknown=[...(external||[]),...(tasks||[])].filter(x=>!x.boot&&x.on==null).length
+    loginReport={at:Date.now(),complete,unknown,count:entries.size,hits:repeated.length,rows:repeated.slice(0,4)
+        .map(([path,links])=>({name:path.split('\\').pop(),sources:links.map(v=>v.label)}))}
+    return true
+ }
+ function startupSummary(){
+    const report=loginReport
+    const help=T('Compare enabled entries with a full executable path. Boot tasks and services are skipped.',
+       'Сравниваем включённые записи с полным путём к программе. Пропускаем службы и задания до входа.')
+    const scan=btn('dxToolScan',I('refresh',14)+(report?T('Recheck','Проверить ещё раз'):T('Check for duplicates','Найти повторы')),'action',scanTimer?'disabled':'')
+    const result=scanTimer?T('Reading sign-in sources…','Читаем источники запуска…'):!report?help:
+       !report.complete?T('Some sources could not be read. Try again.','Данные неполные. Попробуйте ещё раз.'):
+       !report.count?T('No paths to compare.','Нет путей для сравнения.'):
+       stamp(report.at)+' · '+T('Checked ','Проверено программ — ')+report.count+' · '+T('Possible repeats ','Возможных повторов — ')+report.hits
+    const intro='<div class="h wrap"><small role="status" class="grow">'+result+'</small>'+scan+'</div>'
+    if(scanTimer||!report?.complete)return intro
+    const issue=report.unknown?'<small>'+T('Unknown state, skipped · ','Неизвестное состояние, пропущено · ')+report.unknown+'</small>':''
+    if(!report.hits)return intro+issue+(report.count?'<small>'+help+'</small>':'')
+    return intro+issue+report.rows.map(r=>'<div class="akBaseline" data-air-literal><b>'+esc(r.name)+' × '+r.sources.length+
+      '</b><small>'+esc(r.sources.slice(0,4).join(' · '))+(r.sources.length>4?' …':'')+'</small></div>').join('')+
+      '<small>'+T('Same path, possibly different arguments or triggers. Check the original entries before changing one. The table shows available sources. Check the Airkeep queue on the board.',
+      'Путь совпадает, аргументы или условия запуска могут отличаться. Сверьте записи в таблице. Очередь Airkeep проверяйте на доске.')+'</small>'+
+      '<div>'+btn('optLoginMatches',I('copies',14)+T('Review multiple sources','К повторяющимся записям'),'action')+'</div>'
  }
  function programs(m){
     const labels=['CPU',T('RAM','ОЗУ')]
@@ -94,8 +129,12 @@ function createAirTools(api){
  }
  function handle(k,i){
    const {s,modeStatus:m}=api.state()
+   if(k==='dxToolScan'&&!scanTimer){
+     scanTimer=setTimeout(()=>{scanTimer=0;loginReport={complete:false};api.repaint()},18000)
+     api.scanLogin()
+   }
    if(k==='dxToolPower')return api.power({op:'read'})
-   if(k==='dxToolSet'&&powerState?.rows?.[i]&&i!==powerState.selected)return api.power({op:'choose',index:i,revision:powerState.revision})
+   if(k==='dxToolSet'&&powerState?.rows?.[i]&&powerState.rows[i].selectable!==false&&i!==powerState.selected)return api.power({op:'choose',index:i,revision:powerState.revision})
    if(k==='dxToolRestore'&&powerState?.restore)return api.power({op:'restore',revision:powerState.revision})
    if(k==='dxToolIdle'&&[0,1,5,15].includes(i)){
      if(idleBefore===null)idleBefore=s.idleView?s.idleMinutes:0
@@ -131,7 +170,7 @@ function createAirTools(api){
      plan:T('Compare app paths and arguments. Delay one nonessential app or disable only a confirmed duplicate.','Сверьте пути и аргументы. Задайте задержку одной необязательной программы или отключите подтверждённый повтор.'),
      effect:T('Check at the next comparable boot. User input affects the wait. The event cannot identify a slow app.','Проверьте при следующей сопоставимой загрузке. На время влияет ввод пользователя. Событие не указывает на конкретное приложение.'),
      undo:T('Restore the original entry or delay in Startup. Do not disable drivers, protection or required services.','Верните исходную запись или задержку в «Автозагрузке». Не отключайте драйверы, защиту и необходимые службы.'),
-     rights:T('Depends on the source · next sign-in','Зависит от источника · при следующем входе'),action:'optReview:6',cta:T('Review startup','Проверить автозагрузку')},
+     rights:T('Depends on the source · next sign-in','Зависит от источника · при следующем входе'),action:'optReview:6',cta:T('Open Startup','Открыть автозагрузку')},
     {label:T('App load','Приложения'),icon:'appWindow',today:top?.name?load(top.cpu):missing,
      name:T('Which apps are using the CPU?','Что занимает процессор?'),evidence:shortLoad,
      plan:T('Check the busiest process. If it is background work, try a lower priority for this instance.','Проверьте самый загруженный процесс. Если он занят фоновой работой, попробуйте временно понизить его приоритет.'),
@@ -237,7 +276,7 @@ function createAirTools(api){
      clock==='reset'?T('The Windows boot counter was reset. Set a new baseline.','Счётчик загрузок Windows сброшен. Задайте новый ориентир.'):
      clock==='unavailable'||!signin?.available?T('A normal boot with complete timing data is required. Boots after updates are excluded.','Нужна обычная загрузка с полными данными. Перезагрузки после обновлений исключаются.'):
      T('Save only the event number and timings on this PC.','На этом ПК сохраняются только номер события и длительность этапов.')
-   const bootView=actionId!==0?'':'<div class="akBaseline h wrap"><small class="grow">'+delta+'</small>'+
+   const bootView=actionId!==0||!signin?'':'<div class="akBaseline h wrap"><small class="grow">'+delta+'</small>'+
       (signin?.available?btn('dxSaveLogin',I('time',15)+T('Set baseline','Запомнить замер'),'action'):'')+
       (clock&&clock!=='empty'?btn('dxClearLogin',tr('Clear'),'action'):'')+'</div>'
    const groups=[
@@ -246,8 +285,14 @@ function createAirTools(api){
       ['Airkeep',[2,9,3,4]],
       [T('Measure','Проверка'),[10]]
    ]
-   const selector='<select class="field akToolAll" aria-label="'+T('All tools','Все инструменты')+'" data-tool-list><option value="" selected>'+T('All tools','Все инструменты')+' · '+options.length+'</option>'+
-      groups.map(([group,ids])=>'<optgroup label="'+esc(group)+'">'+ids.map(i=>'<option value="'+i+'">'+esc(options[i].label)+'</option>').join('')+'</optgroup>').join('')+'</select>'
+   const order=groups.flatMap(([,ids])=>ids)
+   const step=dir=>{
+     const id=order[(order.indexOf(actionId)+dir+order.length)%order.length]
+     const desc=(dir>0?T('Next tool','Следующий инструмент'):T('Previous tool','Предыдущий инструмент'))+' · '+options[id].label
+     return btn('dxStep:'+id,I(dir>0?'right':'left',16),'ib','aria-label="'+esc(desc)+'" title="'+esc(desc)+'"')
+   }
+   const selector='<div class="akToolSwitch">'+step(-1)+'<select class="field" aria-label="'+T('All tools','Все инструменты')+'" data-tool-list>'+
+      groups.map(([group,ids])=>'<optgroup label="'+esc(group)+'">'+ids.map(i=>'<option value="'+i+'"'+(i===actionId?' selected':'')+'>'+esc(options[i].label)+'</option>').join('')+'</optgroup>').join('')+'</select>'+step(1)+'</div>'
    const nav=groups.map(([group,ids])=>'<div class="akToolGroup"><b>'+group+'</b>'+ids.map(i=>{
       const x=options[i]
       return btn('dxGuide:'+i,I(x.icon,17)+'<span>'+x.label+'</span><small class="ellipsis">'+x.today+'</small>',
@@ -255,7 +300,7 @@ function createAirTools(api){
    }).join('')+'</div>').join('')
    const setting=(key,title,val)=>btn('dxToolLook:'+key,I(val?'tick':'display',15)+title+' · '+(val?T('On','Вкл.'):T('Off','Выкл.')),'action','aria-pressed="'+val+'"')
    const panel=actionId===10?compare():actionId===9?background(s):actionId===8?winPlans():
-     actionId===5?guest(m,vm):actionId===1?programs(m):actionId===3?'<div class="h wrap">'+
+     actionId===0?startupSummary():actionId===5?guest(m,vm):actionId===1?programs(m):actionId===3?'<div class="h wrap">'+
         setting('animate',T('Motion','Анимации'),!!motion)+setting('glass',T('Glass','Стекло'),!!appearance.prefs().glass)+'</div>':
      actionId===2?'<div class="akMeterTiles">'+[T('Private memory','Частная память'),T('Browser UI','Окно WebView2'),T('Automation','Автоматизации')].map((v,i)=>
        '<span><small>'+v+'</small><b>'+(i===0?size(m.details?.pulse):size(m.details?.parts?.[i+1]?.private))+'</b></span>').join('')+'</div>':''
@@ -270,5 +315,5 @@ function createAirTools(api){
      '<div class="h wrap akToolRun">'+btn(capLink,option.cta+I('right',14),'action accent')+compareLink+'</div>'+strip+
      '<div class="akToolNotes">'+row(tag,option.effect)+row(T('Risk and undo','Риск и возврат'),option.undo)+row(T('Access and timing','Доступ и применение'),option.rights)+'</div></section></div>'
  }
- return {view,handle,cap:()=>cap,accept:data=>{powerState=data}}
+ return {view,handle,startupReady,cap:()=>cap,accept:data=>{powerState=data}}
 }

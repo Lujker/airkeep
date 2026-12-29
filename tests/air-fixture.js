@@ -8,6 +8,7 @@ async function load(browser,{width=1180,height=820,lang=0,theme='system',page=0,
  p.setDefaultTimeout(5400)
  await p.addInitScript(()=>{
    window.sent=[]
+   window.chrome??={}
    window.chrome.webview={postMessage:o=>sent.push(o),addEventListener:(k,cb)=>window.emit=data=>cb({data})}
  })
  await p.goto(pathToFileURL(path.resolve(root,'dashboard.html')).href)
