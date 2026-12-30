@@ -1494,16 +1494,16 @@ void updateTests(){
     // last preview, even if a separate skill archive is on the feed.
     {
         auto release=r;
-        release["tag_name"]="v1.14.0";
+        release["tag_name"]="v1.15.0";
         auto packages=J::array({previous,asset});
-        for(auto& file:packages)file["browser_download_url"]=std::string("https://github.com/Lujker/airkeep/releases/download/v1.14.0/")+file.at("name").get<std::string>();
+        for(auto& file:packages)file["browser_download_url"]=std::string("https://github.com/Lujker/airkeep/releases/download/v1.15.0/")+file.at("name").get<std::string>();
         packages.push_back({{"name","Airkeep-MCP-skill.zip"}});
         release["assets"]=packages;
-        for(auto v:{"1.12.4","1.13.9-preview.2","1.14.0-preview.1","1.14.0-preview.11"}){
+        for(auto v:{"1.12.4","1.13.9-preview.2","1.14.0-preview.1","1.14.0-preview.11","1.14.0","1.15.0-preview.1","1.15.0-preview.2"}){
             auto info=app::inspectRelease(release,v);
             assert(info.at("phase")=="available"&&info.at("url")==packages[1].at("browser_download_url"));
         }
-        assert(app::inspectRelease(release,"1.14.0").at("phase")=="current");
+        assert(app::inspectRelease(release,"1.15.0").at("phase")=="current");
         release["assets"].erase(1);
         assert(app::inspectRelease(release,"1.12.4").at("url")==packages[0].at("browser_download_url"));
     }

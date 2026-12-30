@@ -2,7 +2,7 @@
 
 # Reuse one workflow for different reports
 
-In 1.15.0-preview.1 you can design a website or Windows app workflow once and choose the dates, source and row limit on each manual run. Try the [sample report](../demo.html#en/parameters) in this build's demo. In the offline file, choose **Jump to… → Run inputs**. The example uses simulated data and never connects to a site.
+In 1.15.0 you can design a website or Windows app workflow once and choose the dates, source and row limit on each manual run. Try the [sample report](../demo.html#en/parameters) in this build's demo. In the offline file, choose **Jump to… → Run inputs**. The example uses simulated data and never connects to a site.
 
 ## Set it up
 

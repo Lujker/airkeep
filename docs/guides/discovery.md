@@ -2,7 +2,7 @@
 
 # From a visible control to a workflow
 
-In Airkeep 1.14.0 you can select the exact controls to share or give one agent temporary permission to look for them across a site or window. Both paths lead to a plan that you review in Airkeep.
+In Airkeep 1.15.0 you can select the exact controls to share or give one agent temporary permission to look for them across a site or window. Both paths lead to a plan that you review in Airkeep.
 
 ## Try it without a client
 

@@ -1,6 +1,6 @@
 # Upgrading to Airkeep
 
-Use Setup for the one-time migration to 1.15.0-preview.2. The portable ZIP alone does not move your previous Windows profile.
+Use Setup for the one-time migration to 1.15.0. The portable ZIP alone does not move your previous Windows profile.
 
 | Surface | 1.12.4 | 1.13.9-preview.2 | Airkeep migration contract |
 | --- | --- | --- | --- |

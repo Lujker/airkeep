@@ -18,7 +18,7 @@ In **Services**, select a Windows service to request start or stop or change its
 
 ## Personal action keys
 
-In Airkeep 1.14.0 use **Settings → MCP → Personal keys only** for [interface exploration and proposed actions](discovery.md). This disables general clients. **Summary and drafts** also accepts general clients, but issuing the first key requires personal keys for sites and apps even after revocation of the last key. Turn MCP off before downgrading. Older binaries do not enforce individual grants.
+In Airkeep 1.15.0 use **Settings → MCP → Personal keys only** for [interface exploration and proposed actions](discovery.md). This disables general clients. **Summary and drafts** also accepts general clients, but issuing the first key requires personal keys for sites and apps even after revocation of the last key. Turn MCP off before downgrading. Older binaries do not enforce individual grants.
 
 ## Connect an optional general client
 

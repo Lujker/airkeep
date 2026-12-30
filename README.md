@@ -3,11 +3,13 @@
 <p align="center">Windows resources, WSL and automation in one window</p>
 <p align="center"><a href="README.ru.md">Русский</a> · <a href="https://lujker.github.io/airkeep/">Website</a> · <a href="docs/guides/preview.md">Upgrade guide</a> · <a href="https://github.com/Lujker/airkeep/issues">Issues</a></p>
 
-**Airkeep 1.14.0** · Track resource use, investigate slowdowns and build workflows for Windows, WSL and the browser. You can use Airkeep without WSL.
+**Airkeep 1.15.0** · Track resource use, investigate slowdowns and build workflows for Windows, WSL and the browser. You can use Airkeep without WSL.
 
-[**Download for Windows**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) · [Portable ZIP](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) · [Try in browser](https://lujker.github.io/airkeep/demo.html#en/home) · [SHA-256](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) · [What’s new](https://github.com/Lujker/airkeep/releases/tag/v1.14.0)
+[**Download for Windows**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) · [Portable ZIP](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) · [Try in browser](https://lujker.github.io/airkeep/demo.html#en/home) · [SHA-256](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) · [What’s new](https://github.com/Lujker/airkeep/releases/tag/v1.15.0)
 
 Windows 10/11 x64 · Edge WebView2 · English and Russian · Unsigned builds. WSL and the administrator service are optional.
+
+**New in 1.15** · [Run inputs](docs/guides/inputs.md), startup checks and [cleanup tools](docs/guides/diagnostics.md). Use Setup to migrate settings. Review service permissions after updating.
 
 <picture>
  <source media="(prefers-color-scheme: dark)" srcset="docs/airkeep-overview-dark.png">

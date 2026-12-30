@@ -1,8 +1,8 @@
 [Airkeep](../../README.md) / [Русский](preview.ru.md)
 
-# Airkeep 1.15.0-preview.2
+# Airkeep 1.15.0
 
-This local Windows x64 preview includes an offline demo that works without installation. The public website and stable update channel may carry a different version.
+Stable release for Windows 10 and 11 x64. Use Setup to migrate existing settings. The demo runs without installation.
 
 1. Open [optimization tools](diagnostics.md), check for duplicate startup paths, inspect memory use and compare two readings under the same load. Reading Windows power plans and scanning for temporary files require explicit actions.
 2. In Cleanup, review the entire selection, including filtered-out rows. On supported NTFS files you can try compression or restore the uncompressed state. Deletion is irreversible. Explore the UI in the demo without accessing your disk.
@@ -72,7 +72,7 @@ For a direct example, append one of these fragments to **Airkeep-Try.html** in t
 1. Keep the installer for the version you use today. When upgrading an existing installation, you can select **Save an encrypted settings copy before replacing files** in the Airkeep installer, including when upgrading from 1.12.4. Choose a new `.pulse` filename on a local disk. Cancelling or failing verification pauses replacement. After the upgrade, review that file under **Settings → General → Backup and transfer** in the same Windows account. The copy excludes permissions, connection keys and WSL disks. A layout JSON contains only interface settings. Back up important Linux data separately.
 2. Check the SHA-256 of `Airkeep-Setup-x64.exe` or `Airkeep-Portable-x64.zip` against the manifest supplied with that exact build. The files are unsigned. A matching digest only verifies that you have the same bytes as that manifest.
 3. Both packages use the current Windows account's saved settings, even when launched from a different folder. Use a disposable Windows account or VM for an isolated trial. A monitor can run saved automations. Avoid two simultaneous monitors.
-4. For an upgrade, finish open drafts and terminal sessions. Exit the monitor from the tray. Install under the same Windows account and keep the existing folder. Leave running distributions alone.
+4. For an upgrade, finish open drafts and terminal sessions. Exit the monitor from the tray. Install under the same Windows account and accept the folder suggested by Setup. Leave running distributions alone.
 5. Start normally. Check your language, widgets, held distributions, startup entries and board before saving any changes. If you use the optional helper, review **Settings → Permissions**. Authorizing a changed executable requires **Update permissions and service** and a UAC prompt. Installation grants no extra scopes.
 
 ## Acceptance walk-through

@@ -3,11 +3,13 @@
 <p align="center">Ресурсы Windows, среды WSL и автоматизации в одном окне</p>
 <p align="center"><a href="README.md">English</a> · <a href="https://lujker.github.io/airkeep/?lang=ru">Сайт</a> · <a href="docs/guides/preview.ru.md">Обновление</a> · <a href="https://github.com/Lujker/airkeep/issues">Сообщить о проблеме</a></p>
 
-**Airkeep 1.14.0** · Следите за расходом памяти и нагрузкой, находите причины замедлений и собирайте сценарии для Windows, WSL и браузера. Приложение работает и без WSL.
+**Airkeep 1.15.0** · Следите за расходом памяти и нагрузкой, находите причины замедлений и собирайте сценарии для Windows, WSL и браузера. Приложение работает и без WSL.
 
-[**Скачать для Windows**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) · [Портативная версия](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) · [Открыть демо](https://lujker.github.io/airkeep/demo.html#ru/home) · [SHA-256](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) · [Что нового](https://github.com/Lujker/airkeep/releases/tag/v1.14.0)
+[**Скачать для Windows**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) · [Портативная версия](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) · [Открыть демо](https://lujker.github.io/airkeep/demo.html#ru/home) · [SHA-256](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) · [Что нового](https://github.com/Lujker/airkeep/releases/tag/v1.15.0)
 
 Windows 10/11 x64 · Edge WebView2 · Русский и английский · Сборки без цифровой подписи. WSL и служба администратора подключаются по желанию.
+
+**Новое в 1.15** · [Параметры сценариев](docs/guides/inputs.ru.md), проверка автозагрузки и [инструменты очистки](docs/guides/diagnostics.ru.md). Для переноса настроек используйте установщик. После обновления проверьте разрешения службы.
 
 <picture>
  <source media="(prefers-color-scheme: dark)" srcset="docs/airkeep-overview-dark-ru.png">
