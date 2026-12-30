@@ -184,7 +184,7 @@ J collect(const wstring& distro,const string& op,const J& j){
     }
     require(args.size()<32000);
     auto data=capture(systemFile(L"wsl.exe"),args,op!="disk"&&op!="erase"&&op!="cache"&&op!="fileop",true,22000,op=="disk"?&scan:nullptr);
-    if(!data||data->size()!=1)return {{"error","python"}};
+    if(!data||data->size()!=1)return {{"error",guestBlocked(distro)?"held":"python"}};
     J result=J::parse(utf(data->front()));
     require(result.is_object());
     if(op=="net"&&setting((L"NetworkChecks/"+distro).c_str(),0)){

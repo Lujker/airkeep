@@ -1,6 +1,6 @@
 [Airkeep](../../README.md) / [Русский](preview.ru.md)
 
-# Airkeep 1.15.0
+# Airkeep 1.15.1
 
 Stable release for Windows 10 and 11 x64. Use Setup to migrate existing settings. The demo runs without installation.
 
@@ -9,6 +9,8 @@ Stable release for Windows 10 and 11 x64. Use Setup to migrate existing settings
 3. Try [run inputs](inputs.md). Choose a period and a source, inspect the result and repeat with different inputs. For MCP, use the matching client skill included here.
 
 After an in-place upgrade, check **Settings → Permissions**. If the optional helper is installed, updating its trust for the changed executable may require local UAC confirmation.
+
+**Running without readings?** Starting a distribution outside Airkeep after a manual stop keeps monitoring on hold. Select **Resume** on its environment page to refresh readings and allow configured startup actions for that distribution only.
 
 ## Upgrading from earlier releases
 

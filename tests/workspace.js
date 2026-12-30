@@ -21,7 +21,7 @@ const {pathToFileURL}=require('node:url')
  const click=a=>p.locator('[data-a="'+a+'"]').first().click()
  const last=()=>p.evaluate(()=>sent.at(-1))
  const screenshot=async name=>{if(process.env.PULSE_FORMS)await p.screenshot({path:path.join(process.env.PULSE_FORMS,name+'.png')})}
- await p.evaluate(()=>{
+ const setup=()=>p.evaluate(()=>{
    window.cfg={machines:[{name:'Ubuntu',managed:true,running:true,start:true,keep:true,state:'Running',disk:{location:'D:\\Linux',vhdMB:126000,freeMB:81000},delay:15,plan:[{id:'user/web.service'}]},{name:'Debian',managed:true,running:false,plan:[]},{name:'docker-desktop',managed:false,running:false}],
       known:true,lang:1,pulse:true,widget:true,login:'Off',history:['16/12 09:25:16  Ubuntu · OK'],rules:[],held:[],selected:'Ubuntu'}
    emit({init:{},page:2,config:cfg,version:'1.10.0',center:{items:[],feeds:[]}})
@@ -38,6 +38,28 @@ const {pathToFileURL}=require('node:url')
    sendLab('host',{revision:'b'.repeat(64),values:{memory:'8gb'},wslVersion:'2.5.0',reclaim:true,undo:{key:'memory',old:'4gb',before:'c'.repeat(64),after:'b'.repeat(64)}})
    sendLab('docker',{containers:[{ID:'a'.repeat(64),Names:'web',Image:'nginx:stable',Ports:'8080:80',State:'running'}],images:[{ID:'sha',Repository:'nginx',Tag:'stable',Size:'90MB'}],volumes:[{Name:'data'}],networks:[{Name:'bridge'}],stats:[{Name:'web',MemUsage:'52MB',CPUPerc:'4%'}]})
  })
+ await setup()
+ // A guest started externally stays held until the owner explicitly resumes it.
+ await p.evaluate(()=>{
+   Object.assign(cfg.machines[0],{blocked:true,paused:true,hold:'manual'})
+   emit({config:cfg});sendLab('io',{error:'python'});sent.length=0
+ })
+ for(const n of [0,1,2,3,4,11,5,6,8,7,10,2]){
+   await click('sub:'+n)
+   assert.equal(await p.locator('.akHold [data-a="resumeHold:0"]').count(),1,'held tab '+n)
+   assert.doesNotMatch(await p.locator('.labBody').innerText(),/Python/)
+ }
+ assert.ok(await p.evaluate(()=>!sent.some(x=>x.cmd==='power'||(x.cmd==='workspace'&&!['copies','host'].includes(x.op)))))
+ await click('resumeHold:0')
+ assert.ok(await p.evaluate(()=>sent.some(x=>x.cmd==='power'&&x.start&&x.machine==='Ubuntu')))
+ await p.evaluate(()=>{
+   sent.length=0
+   Object.assign(cfg.machines[0],{blocked:false,paused:false,hold:''})
+   emit({config:cfg})
+ })
+ await p.waitForFunction(()=>sent.some(x=>x.cmd==='workspace'&&x.op==='io'))
+ await p.reload()
+ await setup()
  for(const [width,lang] of [[1130,1],[650,1],[900,0],[1500,0]]){
    await p.setViewportSize({width,height:835})
    await p.evaluate(lang=>{cfg.lang=lang;emit({config:cfg})},lang)

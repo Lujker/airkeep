@@ -510,7 +510,14 @@ const {pathToFileURL}=require('node:url')
    await p.setViewportSize({width,height:700})
    await click('dm:0');await click('power:0')
    const select7=p.locator('[data-field=pauseMode]')
-   const a=await select7.boundingBox(),b=await p.locator('.powerForm label>span').boundingBox()
+   // Read both rectangles in the same frame after the opening transform ends.
+   const [a,b]=await select7.evaluate(async el=>{
+     await Promise.all(el.closest('.dialog').getAnimations().map(anim=>anim.finished))
+     return [el,el.closest('label').querySelector('span')].map(node=>{
+       const {x,width}=node.getBoundingClientRect()
+       return {x,width}
+     })
+   })
    assert.ok(Math.abs(a.x-b.x)<=1&&Math.abs(a.width-b.width)<=1)
    await select7.selectOption('1');assert.match(await p.locator('#holdExplanation').textContent(),/30/)
    await select7.selectOption('3')

@@ -4126,11 +4126,11 @@ function labFetch(op,extra={}){
  if(labPending&&(Object.keys(extra).length||op==='health'||op==='disk'))return toast(T('Wait for the current operation to finish','Дождитесь завершения текущей операции'))
  if(inventoryStale||!op||labPending||s.page!==2||setupOpen||storePage||!machines[s.d])return
  if(op==='docker'&&(raw(s.d).toLowerCase()!=='docker-desktop'||!machines[s.d].running||machines[s.d].blocked))return
- if(!['docker','host','copies'].includes(op)&&(!machines[s.d].managed||!machines[s.d].running))return
+ if(!['docker','host','copies'].includes(op)&&(!machines[s.d].managed||!guestReadable(machines[s.d])))return
  post('workspace',{op,machine:raw(s.d),...extra})
 }
 function labVisit(){
- const op=labOp(),key=labKey(op)+'/'+!!machines[s.d]?.running
+ const op=labOp(),key=labKey(op)+'/'+!!machines[s.d]?.running+'/'+guestReadable(machines[s.d])
  if(inventoryStale||s.page!==2||setupOpen||storePage){labViewKey='';return}
  if(key===labViewKey)return
  labViewKey=key;labFrozen=false
@@ -4200,7 +4200,8 @@ function labStatus(op){
   backup:T('Archive incomplete. Check free space and read permissions. Incomplete files have a .partial suffix.','Архив не завершён. Проверьте место на диске и права чтения. У неполных архивов расширение .partial.'),
   timeout:T('Scan timed out. Try a smaller folder.','Время анализа истекло. Попробуйте папку меньшего размера.'),
    busy:T('Another operation is running. Refresh shortly.','Идёт другая операция. Обновите позже.'),
-  python:T('Check that Python 3 is installed and the distribution is running.','Проверьте наличие Python 3 и работу дистрибутива.'),
+  held:T('Monitoring paused. Resume the distribution in Airkeep.','Мониторинг на паузе. Возобновите работу дистрибутива в Airkeep.'),
+  python:T('No data returned. Refresh or check Python 3 and the distribution.','Нет ответа от дистрибутива. Обновите данные или проверьте Python 3 и состояние среды.'),
   docker:T('The local Docker Desktop Linux engine is unavailable.','Локальный движок Linux Docker Desktop недоступен.'),
   unavailable:op==='erase'?T('Object changed, protected path or partial deletion. Refresh the folder before retrying.','Объект изменился, путь защищён или удаление завершилось частично. Перечитайте папку перед повтором.'):op==='folder'?T('Cannot edit this folder. Use your home directory and remove only empty folders.','Проверьте права. Изменять можно только свой домашний каталог, удалять только пустые папки.'):op==='hosts'?T('Check IP, local name, file permissions and refresh.','Проверьте адрес, имя, доступ к файлу и обновите список.'):T('Data unavailable or the file changed. Refresh and retry.','Нет доступа к данным или файл изменился. Обновите и повторите.')
  }[x.error]||T('Operation failed. Refresh to check the current state.','Ошибка операции. Обновите данные для проверки.')):
@@ -5312,12 +5313,22 @@ function workspacePage(){
  const active=[7,10].includes(s.sub)?8:s.sub
  const nav=managed?'<div class="labNav">'+[0,1,2,3,4,11,5,6,8].map(n=>btn('sub:'+n,I(icons[n],15)+esc(labels[n]),active===n?'current':'')).join('')+'</div>'+
     (active===8?'<div class="stepbar labManage">'+[8,7,10].map(n=>btn('sub:'+n,I(icons[n],14)+(n===8?T('Operations','Операции'):esc(labels[n])),'action '+(s.sub===n?'current':''))).join('')+'</div>':''):''
+ const held=managed&&on&&!guestReadable(m)
+ const gate=held&&![7,8].includes(s.sub)&&!(s.sub===10&&labPrefs().tab)
  const action=inventoryStale?'':(managed?btn('power:'+i,I(on?'stop':'play',14)+tr(on?'Stop':'Start'),'action')+ib('dm:'+i,'more','Distribution actions'):docker?ib('dm:'+i,'more','Distribution actions'):'')
- const pause=(s.sub===5||s.sub===3&&!labPrefs().tab)?ib('labPause',labFrozen?'play':'pause',tr(labFrozen?'Resume':'Pause')):''
+ const pause=!gate&&(s.sub===5||s.sub===3&&!labPrefs().tab)?ib('labPause',labFrozen?'play':'pause',tr(labFrozen?'Resume':'Pause')):''
  const compact=managed&&[4,11].includes(s.sub)
- const top='<div class="h labTop">'+logo(ds[i],compact?21:26)+(compact?select('wbOS',machines.map(x=>x.name),i,tr('Distribution'),'',true):'<h3 data-air-literal>'+dist[i]+'</h3>')+status(i)+'<div class="push h">'+pause+(inventoryStale?'':ib('labRefresh','refresh',tr('Refresh')))+action+'</div></div>'
+ const top='<div class="h labTop">'+logo(ds[i],compact?21:26)+(compact?select('wbOS',machines.map(x=>x.name),i,tr('Distribution'),'',true):'<h3 data-air-literal>'+dist[i]+'</h3>')+status(i)+'<div class="push h">'+pause+(inventoryStale||gate?'':ib('labRefresh','refresh',tr('Refresh')))+action+'</div></div>'
  let body=''
- if(docker)body=airDisk.checkpointLink()+labDocker()
+ if(held){
+   body='<div class="akHold h wrap">'+I('pause',18)+'<div class="grow"><b>'+
+    T('Running · monitoring and automation paused','Работает · мониторинг и автоматизация на паузе')+'</b><small>'+
+    T('Airkeep is respecting a manual stop. Resume to refresh data and allow configured startup actions.','После ручной остановки Airkeep не обращается к дистрибутиву. Возобновление вернёт данные и разрешит настроенный автозапуск.')+'</small></div>'+
+    (inventoryStale?'':btn('resumeHold:'+i,I('play',14)+T('Resume','Возобновить'),'action'))+'</div>'
+   if(gate&&s.sub===10)body+=labTabs(['/etc/wsl.conf','.wslconfig'])
+   if(!gate)body+=s.sub===7?labCopies(i):s.sub===8?labMaintenance(i)+hubTab(i):labConfig()
+ }
+ else if(docker)body=airDisk.checkpointLink()+labDocker()
  else if(!managed)body=hubLine(T('Managed externally','Управляется другим приложением'))
  else if(s.sub===0){
    body=(pauseText(m)?'<div class="akHold h wrap">'+I('pause',18)+'<div class="grow"><b>'+
@@ -5337,7 +5348,7 @@ function workspacePage(){
  else if(s.sub===7)body=labCopies(i)
  else if(s.sub===8)body=labMaintenance(i)+hubTab(i)
  else if(s.sub===10)body=labConfig()+(!on&&!labPrefs().tab?hubLine(tr('Distribution stopped'),btn('power:'+i,tr('Start'),'action')):'')
- return '<section class="box lab '+(compact?'wbPage':'')+'">'+top+(managed&&!compact?dSummary(i):'')+nav+'<div class="labBody">'+body+'</div></section>'
+ return '<section class="box lab '+(compact?'wbPage':'')+'">'+top+(managed&&!compact&&!held?dSummary(i):'')+nav+'<div class="labBody">'+body+'</div></section>'
 }
 let pickedText='',pickedFolder='',pickedRow=null
 const copyItem=(title=T('Copy','Копировать'))=>item('labCopy','copies',title)
