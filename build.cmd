@@ -18,10 +18,10 @@ cl %FLAGS% tests\core.cpp /Fo:build\tests.obj /Fe:build\tests.exe || exit /b 1
 build\tests.exe || exit /b 1
 powershell.exe -NoProfile -File tools\icon.ps1 || exit /b 1
 rc /nologo /d AIRKEEP_SERVICE /fo build\service.res src\app.rc || exit /b 1
-cl %FLAGS% /Ibuild src\broker.cpp build\service.res /Fo:build\broker.obj /Fe:build\WslPulseService.exe /link advapi32.lib bcrypt.lib user32.lib ole32.lib powrprof.lib wtsapi32.lib iphlpapi.lib pdh.lib psapi.lib || exit /b 1
+cl %FLAGS% /Ibuild src\broker.cpp build\service.res /Fo:build\broker.obj /Fe:build\AirkeepService.exe /link advapi32.lib bcrypt.lib user32.lib ole32.lib powrprof.lib wtsapi32.lib iphlpapi.lib pdh.lib psapi.lib || exit /b 1
 if not exist build\fixtures mkdir build\fixtures
-cl %FLAGS% /Ibuild tests\broker.cpp /Fo:build\broker-test.obj /Fe:build\fixtures\WslPulse.exe /link advapi32.lib bcrypt.lib user32.lib ole32.lib powrprof.lib wtsapi32.lib iphlpapi.lib pdh.lib psapi.lib || exit /b 1
-build\fixtures\WslPulse.exe || exit /b 1
+cl %FLAGS% /Ibuild tests\broker.cpp /Fo:build\broker-test.obj /Fe:build\fixtures\Airkeep.exe /link advapi32.lib bcrypt.lib user32.lib ole32.lib powrprof.lib wtsapi32.lib iphlpapi.lib pdh.lib psapi.lib || exit /b 1
+build\fixtures\Airkeep.exe || exit /b 1
 cl %FLAGS% /c src\transport.cpp /Fo:build\transport.obj || exit /b 1
 cl %FLAGS% tools\pack-editor.cpp /Fo:build\pack-editor.obj /Fe:build\pack-editor.exe || exit /b 1
 build\pack-editor.exe || exit /b 1
@@ -30,14 +30,14 @@ set "FLAGS=%FLAGS% /bigobj /Ibuild /I%WV%\include"
 cl %FLAGS% /c src\interactive.cpp /Fo:build\interactive.obj || exit /b 1
 cl %FLAGS% /c src\desktop_actions.cpp /Fo:build\desktop-actions.obj || exit /b 1
 set "LIBS=build\desktop-actions.obj build\interactive.obj build\transport.obj user32.lib gdi32.lib shell32.lib iphlpapi.lib advapi32.lib ntdll.lib ole32.lib uuid.lib gdiplus.lib %WV%\x64\WebView2LoaderStatic.lib shlwapi.lib pdh.lib dwmapi.lib comdlg32.lib"
-cl %FLAGS% src\pulse.cpp build\app.res /Fo:build\pulse.obj /Fe:build\WslPulse.exe /link /MANIFEST:EMBED /MANIFESTINPUT:src\ui-manifest.xml /SUBSYSTEM:WINDOWS %LIBS% || exit /b 1
+cl %FLAGS% src\pulse.cpp build\app.res /Fo:build\pulse.obj /Fe:build\Airkeep.exe /link /MANIFEST:EMBED /MANIFESTINPUT:src\ui-manifest.xml /SUBSYSTEM:WINDOWS %LIBS% || exit /b 1
 rem In the widget fixture the private browser is restricted to loopback
 rem and an isolated profile root. Never link the test adapter into production.
 cl %FLAGS% /DPULSE_WEB_FIXTURE /c src\interactive.cpp /Fo:build\fixture-web.obj || exit /b 1
 cl %FLAGS% /DAIR_GUIDE_TEST tests\widget.cpp build\app.res /Fo:build\widget.obj /Fe:build\widget.exe /link /MANIFEST:EMBED /MANIFESTINPUT:src\ui-manifest.xml /SUBSYSTEM:CONSOLE %LIBS:build\interactive.obj=build\fixture-web.obj% || exit /b 1
 build\widget.exe || exit /b 1
 build\widget.exe --cache-smoke || exit /b 1
-echo Built build\WslPulse.exe
+echo Built build\Airkeep.exe
 if /I "%~1"=="qa" goto qa
 if /I not "%~1"=="live" exit /b 0
 cl %FLAGS% tests\live.cpp /Fo:build\live.obj /Fe:build\live.exe /link iphlpapi.lib ntdll.lib || exit /b 1

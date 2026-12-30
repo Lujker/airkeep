@@ -7,7 +7,7 @@ constexpr auto fileName="Airkeep-Setup-x64.exe";
 constexpr auto previousName="WSL-Pulse-Setup-x64.exe";
 constexpr auto preference=L"PulseUpdates.v1";
 constexpr auto lastCheck=L"PulseCheckDay.v1";
-constexpr auto endpoint=L"https://api.github.com/repos/Lujker/wsl-pulse/releases/latest";
+constexpr auto endpoint=L"https://api.github.com/repos/Lujker/airkeep/releases/latest";
 std::array<int,3> version(const string& text){
     std::array<int,3> parts{};size_t begin=0;
     for(size_t i=0;i<3;i++){
@@ -28,7 +28,7 @@ J inspectRelease(const J& release,string installedVersion=PULSE_VERSION){
     auto suffix=installedVersion.find('-');
     auto installed=version(installedVersion.substr(0,suffix));
     if(candidate<installed||(candidate==installed&&suffix==string::npos))return {{"phase","current"},{"tag",tag}};
-    const auto base="https://github.com/Lujker/wsl-pulse/releases/download/"+tag+"/";
+    const auto base="https://github.com/Lujker/airkeep/releases/download/"+tag+"/";
     J result;
     bool seen=false,old=false;
     require(release.at("assets").is_array());
@@ -61,7 +61,7 @@ J check(){
 fs::path location(){
     PWSTR local{};require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local)));
     fs::path dir=local;CoTaskMemFree(local);
-    auto path=dir/L"WSL Pulse"/L"Updates"/L"Airkeep-Setup-x64.exe";
+    auto path=dir/L"Airkeep"/L"Updates"/L"Airkeep-Setup-x64.exe";
     require(center::localPath(path.wstring()));
     return path;
 }

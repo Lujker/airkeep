@@ -88,7 +88,7 @@ wstring machineApp(const wstring& name,bool x86){
 #include "admin_actions.hpp"
 DWORD userSetting(const wchar_t* key){
     DWORD value{},len=sizeof(value);
-    return RegGetValueW(HKEY_USERS,(account+L"\\Software\\WSL Pulse").c_str(),key,RRF_RT_REG_DWORD,nullptr,&value,&len)?0:value;
+    return RegGetValueW(HKEY_USERS,(account+L"\\Software\\Airkeep").c_str(),key,RRF_RT_REG_DWORD,nullptr,&value,&len)?0:value;
 }
 bool authorized(const Request& r){
     return valid(r)&&userSetting(preference)==1&&permitted(granted,r.action)&&permitted(userSetting(scopeKey),r.action);
@@ -113,7 +113,7 @@ bool matches(HANDLE client){
     wchar_t image[32768]{};len=32768;
     if(!QueryFullProcessImageNameW(client,0,image,&len))return false;
     fs::path file(image),part;
-    if(!file.is_absolute()||_wcsicmp(file.filename().c_str(),L"WslPulse.exe")||
+    if(!file.is_absolute()||_wcsicmp(file.filename().c_str(),L"Airkeep.exe")||
        file.root_name().wstring().size()!=2||GetDriveTypeW(file.root_path().c_str())!=DRIVE_FIXED)return false;
     for(auto& component:file){
         part/=component;

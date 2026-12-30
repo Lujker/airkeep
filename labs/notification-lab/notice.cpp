@@ -71,7 +71,7 @@ struct LabApp : ApplicationT<LabApp> {
                             auto binding=item.Notification().Visual().GetBinding(KnownNotificationBindings::ToastGeneric());
                             if(!binding)return false;
                             for(auto const& t:binding.GetTextElements())
-                                if(t.Text()==L"WSL Pulse lab sample")return true;
+                                if(t.Text()==L"Airkeep lab sample")return true;
                         }catch(...){}
                         return false;
                     });
@@ -133,7 +133,7 @@ struct LabApp : ApplicationT<LabApp> {
     void sendSample(bool quiet){
         try{
             Windows::Data::Xml::Dom::XmlDocument xml;
-            xml.LoadXml(L"<toast><visual><binding template='ToastGeneric'><text>WSL Pulse lab sample</text>"
+            xml.LoadXml(L"<toast><visual><binding template='ToastGeneric'><text>Airkeep lab sample</text>"
                 L"<text>Disposable notification for this lab</text></binding></visual></toast>");
             ToastNotification sample(xml);
             sample.SuppressPopup(quiet);

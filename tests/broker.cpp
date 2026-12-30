@@ -20,7 +20,7 @@ int main(){
     HKEY root{},key{};DWORD created{};
     assert(!RegCreateKeyExW(HKEY_CURRENT_USER,branch.c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&root,&created));
     assert(created==REG_CREATED_NEW_KEY&&!RegOverridePredefKey(HKEY_USERS,root));
-    assert(!RegCreateKeyExW(root,(account+L"\\Software\\WSL Pulse").c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&key,nullptr));
+    assert(!RegCreateKeyExW(root,(account+L"\\Software\\Airkeep").c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&key,nullptr));
     auto put=[&](const wchar_t* name,DWORD value){assert(!RegSetValueExW(key,name,0,REG_DWORD,reinterpret_cast<BYTE*>(&value),sizeof(value)));};
     Request r{};r.previous=3;wcscpy_s(r.name,serviceId);
     granted=Services;assert(!authorized(r));

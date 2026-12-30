@@ -22,7 +22,7 @@ try {
         .\build.cmd qa
         if ($LASTEXITCODE) { throw 'The Windows QA build failed.' }
     }
-    foreach ($file in 'WslPulse.exe','widget.exe','ui-test.exe','view-test.exe','pipes.exe') {
+    foreach ($file in 'Airkeep.exe','widget.exe','ui-test.exe','view-test.exe','pipes.exe') {
         if (!(Test-Path -LiteralPath "build/$file")) { throw "Missing $file. Run build.cmd qa first." }
     }
     python -IB tests/air-release.py

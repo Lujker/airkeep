@@ -17,7 +17,7 @@ int accessLevel(){
     return v==3?0:v;
 }
 struct Guard {
-    Handle mutex{CreateMutexW(nullptr,FALSE,L"Local\\WSLPulseDraft-v1")};
+    Handle mutex{CreateMutexW(nullptr,FALSE,L"Local\\AirkeepDraft-v1")};
     Guard(){
         require(mutex.value!=nullptr);
         auto result=WaitForSingleObject(mutex.value,1000);
@@ -798,7 +798,7 @@ struct Session{
             }else if(!modern&&method=="initialize"&&!hello){
                 string ver=j.at("params").at("protocolVersion");
                 if(ver!="2025-03-26"&&ver!="2025-06-18")ver="2025-11-25";
-                result={{"protocolVersion",ver},{"capabilities",{{"tools",J::object()}}},{"serverInfo",{{"name",scoped?"airkeep-actions":"wsl-pulse"},{"version",PULSE_VERSION}}}};
+                result={{"protocolVersion",ver},{"capabilities",{{"tools",J::object()}}},{"serverInfo",{{"name",scoped?"airkeep-actions":"airkeep"},{"version",PULSE_VERSION}}}};
                 if(scoped)result["instructions"]=actionInstructions(owner);
                 structured=ver!="2025-03-26";hello=true;
             }else if(method=="ping"){}

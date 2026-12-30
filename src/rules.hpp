@@ -123,7 +123,7 @@ inline bool launchApp(const wstring& app){
 inline wstring homeArchiveFolder(){
     PWSTR folder{};
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))return {};
-    wstring dir=wstring(folder)+L"\\WSL Pulse\\Backups";CoTaskMemFree(folder);
+    wstring dir=wstring(folder)+L"\\Airkeep\\Backups";CoTaskMemFree(folder);
     return dir;
 }
 inline wstring script(int kind,const Policy& p,bool ru) {

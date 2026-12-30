@@ -1462,8 +1462,8 @@ void Surface::dispatch(const J& j){
         }
     }
     else if(type=="support")command(Support);
-    else if(type=="repository")launch(L"https://github.com/Lujker/wsl-pulse");
-    else if(type=="releases")launch(L"https://github.com/Lujker/wsl-pulse/releases");
+    else if(type=="repository")launch(L"https://github.com/Lujker/airkeep");
+    else if(type=="releases")launch(L"https://github.com/Lujker/airkeep/releases");
     else if(type=="browse"){
         wchar_t file[MAX_PATH]{};OPENFILENAMEW of{};of.lStructSize=sizeof(of);of.hwndOwner=window;
         of.lpstrFile=file;of.nMaxFile=MAX_PATH;of.lpstrFilter=L"Application\0*.exe\0\0";
@@ -1977,7 +1977,7 @@ bool Surface::show(int target){
     }
     auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    cls.lpszClassName=L"WslPulseMain";cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));
+    cls.lpszClassName=L"AirkeepMain";cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));
     static auto brush=CreateSolidBrush(RGB(30,30,31));cls.hbrBackground=brush;RegisterClassW(&cls);
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     int w=std::min<int>(setting(L"DeskWidth",MulDiv(1080,dpi,96)),work.right-work.left);
@@ -1999,7 +1999,7 @@ bool Surface::connect(){
     beginOpening();
     PWSTR folder{};
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))return false;
-    wstring data=wstring(folder)+L"\\WSL Pulse\\WebView";
+    wstring data=wstring(folder)+L"\\Airkeep\\WebView";
 #ifdef PULSE_TEST
     data+=L"-Test";
     if(!persistView)data=std::filesystem::absolute(L"build/fixtures/PackagedWeb").wstring();

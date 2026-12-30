@@ -24,7 +24,7 @@ const { pathToFileURL } = require('node:url')
    emit({init:{home:1},page:-1,config:cfg})
    window.metrics={total:16,memory:11.2,cpu:28,disk:2,gpu:24,up:1,down:2,
       rows:[{id:'p5-0',vm:true,pid:5,mem:2638,exe:'vmmemWSL',cpu:5},
-      ...['Firefox','Visual Studio Code','Telegram Desktop','Windows Explorer','Windows Terminal','WSL Pulse','System','Editor','Photos','Clock','Music'].map((name,i)=>({name,exe:name.split(' ')[0]+'.exe',id:'p'+(100+i)+'-0',pid:100+i,cpu:2,mem:2100/(i+1),disk:.1}))]}
+      ...['Firefox','Visual Studio Code','Telegram Desktop','Windows Explorer','Windows Terminal','Airkeep','System','Editor','Photos','Clock','Music'].map((name,i)=>({name,exe:name.split(' ')[0]+'.exe',id:'p'+(100+i)+'-0',pid:100+i,cpu:2,mem:2100/(i+1),disk:.1}))]}
    for(let j=0;j<61;j++)emit({metrics:{...metrics,cpu:25+Math.cos(j)*8,disk:3+2*Math.sin(j),gpu:20+Math.sin(j*.5)*15}})
    emit({linux:[{machine:'Ubuntu',kernel:['6.6'],uptime:512,units:[{id:'user/web.service',state:'active'}],procs:[{pid:44,exe:'node',token:'A',cpu:1,mem:615},{pid:83,exe:'<img src=x>',token:'B',mem:20,cpu:0}]}]})
  })
@@ -562,13 +562,13 @@ const { pathToFileURL } = require('node:url')
    }
  }
  await click('page:4');await click('category:5')
- const info={level:2,path:'C:\\Demo\\WslPulse.exe',token:'T',draft:{profile:true,index:-1,value:{...proposal.data.profiles[6],name:'Agent draft'}}}
+ const info={level:2,path:'C:\\Demo\\Airkeep.exe',token:'T',draft:{profile:true,index:-1,value:{...proposal.data.profiles[6],name:'Agent draft'}}}
  await p.evaluate(agent=>emit({agent}),info)
  await p.evaluate(agent=>emit({agent:{...agent,draft:{...agent.draft,index:3,value:{...agent.draft.value,name:'Gaming',budget:4096}}}}),info)
  assert.match(await p.locator('#main').innerText(),/2048 MiB free.*→.*4096 MiB free/)
  await p.evaluate(agent=>emit({agent}),info)
  await click('agentConfig')
- assert.deepEqual(JSON.parse(await p.locator('#agentConfig').inputValue()).mcpServers['wsl-pulse'].args,['--mcp'])
+ assert.deepEqual(JSON.parse(await p.locator('#agentConfig').inputValue()).mcpServers['airkeep'].args,['--mcp'])
  await click('agentDraft')
  assert.deepEqual(await p.evaluate(()=>sent.at(-1)),{cmd:'agent',op:'review',token:'T'})
  await p.evaluate(agent=>emit({agent:{...agent,review:true}}),info)

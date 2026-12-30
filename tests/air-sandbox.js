@@ -67,7 +67,7 @@ function start(data){
  feed.failed=false
  emit({mail:feed})
  emit({admin:{active:false,installed:false},recovery:{result:0,available:false}})
- emit({agent:{level:0,path:'WslPulse.exe',actionClients:{targets:[],clients:[],audit:[],revision:'',locked:true}}})
+ emit({agent:{level:0,path:'Airkeep.exe',actionClients:{targets:[],clients:[],audit:[],revision:'',locked:true}}})
  const channelId='c'+'6'.repeat(32)
  const channels=[{id:channelId,enabled:true,agent:false,kind:'discord',label:T('Build notices','Уведомления о сборке'),host:'discord.com',method:'POST',fields:''}]
  const model=data.rehearsal[lang]

@@ -85,7 +85,7 @@ Airkeep uses one window with the installed Microsoft Edge WebView2 Runtime. Pin 
 
 **Resources** uses adaptive throughput units. GPU shows the highest available reading across Windows GPU engine nodes and, on supported NVIDIA systems, driver utilization from the installed NVML library. The smaller peak is the maximum over the displayed samples. Click the graph to compare sources. Different polling times can produce different readings. The build downloads checksum-pinned SDK and JSON headers on first use.
 
-The optional overlay follows the primary horizontal taskbar, beside the notification area or Argus. It stays visible on hover, hides for full-screen windows and never resizes Explorer. It can cover buttons on crowded taskbars. Disable it in Settings if space is limited. Mixed DPI and alternative shells have limited testing. When space is limited, put the most important metrics first. Preferences persist under `HKCU\Software\WSL Pulse` across restarts and upgrades.
+The optional overlay follows the primary horizontal taskbar, beside the notification area or Argus. It stays visible on hover, hides for full-screen windows and never resizes Explorer. It can cover buttons on crowded taskbars. Disable it in Settings if space is limited. Mixed DPI and alternative shells have limited testing. When space is limited, put the most important metrics first. Preferences persist under `HKCU\Software\Airkeep` across restarts and upgrades.
 
 ## Sleep and display
 

@@ -11,7 +11,7 @@ assert render(modified, "boot", "", "") == original
 cron = "@reboot /usr/bin/test\n"
 added = render(cron, "cron", "/tmp/example.sh", "@reboot")
 assert render(added, "cron", "", "") == cron
-assert render(added, "cron", "/tmp/example.sh", "@daily").count("# WSL Pulse") == 1
+assert render(added, "cron", "/tmp/example.sh", "@daily").count("# Airkeep") == 1
 for source, kind, path in [
     ("[boot]\ncommand=echo test\n", "boot", "/usr/local/sbin/demo.sh"),
     ("[boot]\n[boot]\n", "boot", "/usr/local/sbin/demo.sh"),

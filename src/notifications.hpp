@@ -9,7 +9,7 @@
 #pragma comment(lib,"windowsapp.lib")
 
 namespace pulse::messages {
-inline constexpr wchar_t appId[]=L"WSLPulse.Desktop.Monitor";
+inline constexpr wchar_t appId[]=L"Airkeep.Desktop.Monitor";
 enum class Delivery { Sent, Muted, Fallback };
 
 // Only the installed application may use its Start menu notification identity.

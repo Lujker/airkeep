@@ -33,7 +33,7 @@ inline void decode(Buttons& b,DWORD bits,bool controls,bool profile,int shift=5)
     }
 }
 constexpr std::array lengths{72,96,76,84,64,64,0};
-constexpr wchar_t key[]=L"Software\\WSL Pulse";
+constexpr wchar_t key[]=L"Software\\Airkeep";
 inline DWORD setting(const wchar_t* name,DWORD fallback) {
     DWORD v{},n=sizeof(v);
     return RegGetValueW(HKEY_CURRENT_USER,key,name,RRF_RT_REG_DWORD,nullptr,&v,&n)==ERROR_SUCCESS?v:fallback;

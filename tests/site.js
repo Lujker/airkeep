@@ -56,7 +56,7 @@ async function inspect(b,w,lang,portable=false){
     assert.equal(result.active,1)
     assert.ok(result.release.includes('/releases/latest/download/Airkeep-Setup-x64.exe'))
     assert.equal(await p.locator('#tryDemo').getAttribute('href'),
-      (portable?'https://lujker.github.io/wsl-pulse/':'')+'demo.html#'+language+'/home')
+      (portable?'https://lujker.github.io/airkeep/':'')+'demo.html#'+language+'/home')
     assert.equal(await p.locator('.manuals [data-guide]').count(),9)
     assert.equal(await p.locator('.downloads a').count(),5)
     assert.ok(result.guides.length>=9)

@@ -24,7 +24,7 @@ function populate({version,lang,reading}){
  // Render fictional application thumbnails, never copy thumbnails from
  // the test computer. Keep the documented compatibility filename for Airkeep.
  const samples=[['Browser','browser','B','#b74066'],['Code Editor','edit','E','#1455ac'],['Studio','studio','S','#5e548f'],
-   ['File Explorer','explorer','F','#bc7111'],['Terminal','terminal','>_','#1c3141'],['Airkeep','WslPulse','A','#0869d2'],
+   ['File Explorer','explorer','F','#bc7111'],['Terminal','terminal','>_','#1c3141'],['Airkeep','Airkeep','A','#0869d2'],
    ['Player','player','P','#008571'],['Photos','photos','P','#9761cb'],['Notes','notes','N','#99701f'],['Mail','mail','M','#006acb']]
  const canvas=document.createElement('canvas')
  canvas.width=canvas.height=48

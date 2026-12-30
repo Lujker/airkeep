@@ -7,8 +7,8 @@ struct Request {
     wchar_t name[256]{},target[1024]{};
 };
 bool startupAction(Action a){return a==Action::RunOn||a==Action::RunOff||(a>=Action::LinkOn&&a<=Action::TaskOff);}
-constexpr wchar_t serviceId[]=L"WslPulsePrivileged";
-constexpr wchar_t endpoint[]=L"\\\\.\\pipe\\WSLPulse-Manual-v1";
+constexpr wchar_t serviceId[]=L"AirkeepPrivileged";
+constexpr wchar_t endpoint[]=L"\\\\.\\pipe\\Airkeep-Manual-v1";
 constexpr wchar_t preference[]=L"PersistentAdmin.v1";
 constexpr wchar_t scopeKey[]=L"AdminScope.v1";
 constexpr DWORD maskAll=31;

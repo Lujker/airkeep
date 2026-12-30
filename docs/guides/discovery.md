@@ -6,7 +6,7 @@ In Airkeep 1.14.0 you can select the exact controls to share or give one agent t
 
 ## Try it without a client
 
-1. Open **Automations → Website or app** and try the example. In the [offline demo](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip) open **Airkeep-Try.html** with `#en/actions/inspect` for the site or `#en/actions/inspectapp` for the window. These links open the control picker directly. In the standalone Airkeep-Practice.html, **Lesson** at the top shows six examples for saved actions.
+1. Open **Automations → Website or app** and try the example. In the [offline demo](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip) open **Airkeep-Try.html** with `#en/actions/inspect` for the site or `#en/actions/inspectapp` for the window. These links open the control picker directly. In the standalone Airkeep-Practice.html, **Lesson** at the top shows six examples for saved actions.
 2. Choose **MCP**. Select controls and check the editable names. In the example you can select all.
 3. Choose **Try sharing → Show sample response**. Check actions and delays. Choose **Add to editor** or append them to existing steps. This sample uses a local response and has no external connection.
 4. Seek to a step on the timeline, resume playback and adjust the delay before an action. Rehearsal shows the order. The real target can still behave differently.
@@ -20,7 +20,7 @@ See [Run inputs](inputs.md) in the 1.15 preview to choose a report period and so
 
 1. In **Settings → MCP** choose **Personal keys only**. If you already use **Summary and drafts**, check the [access differences](access.md). Sharing your PC summary is optional.
 2. Choose **+ Agent** and give it a recognizable name. Enable **Explore a page or window**. To receive a plan, also enable **Propose drafts**. No saved action grant is needed for exploration.
-3. Confirm issuance. The secret appears once. In your trusted client launch local `WslPulse.exe` with `--mcp --actions`. Use the client's secret store to supply the `AIRKEEP_ACTION_KEY` environment variable only to that process. Keep the key out of prompts, arguments, screenshots and source control. Rotate a lost key and reconnect.
+3. Confirm issuance. The secret appears once. In your trusted client launch local `Airkeep.exe` with `--mcp --actions`. Use the client's secret store to supply the `AIRKEEP_ACTION_KEY` environment variable only to that process. Keep the key out of prompts, arguments, screenshots and source control. Rotate a lost key and reconnect.
 4. Check the tools list. Exploration uses `airkeep_inspect_interface`. Returning a plan also requires `airkeep_propose_actions`. Inbox clients have separate credentials.
 
 ## Add the Airkeep skill

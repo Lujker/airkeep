@@ -305,7 +305,7 @@ async function clientKeys(b){
       {kind:'desktop',id:id(102),label:lang?'Рабочая панель':'Dashboard app',controls:[
        {id:id(3),label:lang?'Показывать все':'Show all',op:'checked',tag:'active'}]}]
    const data={targets,clients:[],audit:[],revision:'',locked:true}
-   const agent={level:2,personal:true,path:'C:\\Apps\\Airkeep\\WslPulse.exe',actionClients:data}
+   const agent={level:2,personal:true,path:'C:\\Apps\\Airkeep\\Airkeep.exe',actionClients:data}
    await emit({agent})
    assert.equal(await p.locator('[data-a=agentConfig],[data-a=agentRequests]').count(),0)
    await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
@@ -324,7 +324,7 @@ async function clientKeys(b){
       await p.locator('#skillMode').selectOption({index})
       await click('grantPrompt')
       const task=await p.evaluate(()=>window.copied)
-      assert(task.includes(tool)&&!task.includes('WslPulse')&&!task.includes('Apps')&&!task.includes('AIRKEEP_ACTION_KEY'))
+      assert(task.includes(tool)&&!task.includes('Airkeep.exe')&&!task.includes('Apps')&&!task.includes('AIRKEEP_ACTION_KEY'))
       assert.equal(task,await p.locator('#skillTask').inputValue())
    }
    assert(await p.locator('#skillGuide').evaluate(e=>e.scrollWidth<=e.clientWidth+1))

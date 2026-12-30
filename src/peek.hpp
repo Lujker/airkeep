@@ -225,7 +225,7 @@ LRESULT CALLBACK procedure(HWND h,UINT msg,WPARAM wp,LPARAM lp){
 bool create(){
     auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=procedure;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    cls.lpszClassName=L"WslPulseNotificationView";cls.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    cls.lpszClassName=L"AirkeepNotificationView";cls.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     RegisterClassW(&cls);
     auto h=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"Airkeep",
        WS_POPUP|WS_CLIPCHILDREN,0,0,200,200,nullptr,nullptr,instance,nullptr);
@@ -234,7 +234,7 @@ bool create(){
     if(!place())return false;
     PWSTR folder{};
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))return false;
-    wstring data=wstring(folder)+L"\\WSL Pulse\\WebView";CoTaskMemFree(folder);
+    wstring data=wstring(folder)+L"\\Airkeep\\WebView";CoTaskMemFree(folder);
 #ifdef PULSE_TEST
     data=std::filesystem::absolute(L"build/fixtures/Bell").wstring();
 #endif

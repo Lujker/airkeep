@@ -1,6 +1,6 @@
 [Airkeep](../../README.md) / [Русский](preview.ru.md)
 
-# Airkeep 1.15.0-preview.1
+# Airkeep 1.15.0-preview.2
 
 This local Windows x64 preview includes an offline demo that works without installation. The public website and stable update channel may carry a different version.
 
@@ -12,11 +12,11 @@ After an in-place upgrade, check **Settings → Permissions**. If the optional h
 
 ## Upgrading from earlier releases
 
-Airkeep brings Windows monitoring, WSL management, diagnostics and the automation board together. You can upgrade from WSL Pulse 1.12.4 using the built-in update check. The executable keeps the name `WslPulse.exe` for existing shortcuts and tools. Save a settings copy in the upgrade wizard.
+Exit the monitor from the tray and run Airkeep Setup. It migrates local preferences and updates shortcuts. If a previous client cannot find releases after the repository move, download Setup manually. Review permissions and point external MCP clients at Airkeep.exe.
 
-**Want a look before installing?** Open the [Airkeep tour](https://lujker.github.io/wsl-pulse/), select a section and switch themes. Select any screenshot to enlarge it. All data is fictional.
+**Want a look before installing?** Open the [Airkeep tour](https://lujker.github.io/airkeep/), select a section and switch themes. Select any screenshot to enlarge it. All data is fictional.
 
-Open the [interactive demo](https://lujker.github.io/wsl-pulse/demo.html#en/home) in a browser or download and extract the [offline demo](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip). Open **Airkeep-Try.html** in a browser with JavaScript to explore the board, review a sample cleanup or answer an inbox question. Edits live only in the open page. Switching languages or reloading resets the example. The file cannot send a command to Windows, WSL or Docker.
+Open the [interactive demo](https://lujker.github.io/airkeep/demo.html#en/home) in a browser or download and extract the [offline demo](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip). Open **Airkeep-Try.html** in a browser with JavaScript to explore the board, review a sample cleanup or answer an inbox question. Edits live only in the open page. Switching languages or reloading resets the example. The file cannot send a command to Windows, WSL or Docker.
 
 In **Airkeep-Try.html** choose **Jump to… → Step debugger**. Pick Typical or Offline, preview the route, then step back and forward. The walkthrough embeds native traces for the original Network check. Edited graphs require the app. In Space map open Projects and select demo.tar. Filter the inbox by Canvas, then review the local check under Channels.
 
@@ -34,7 +34,7 @@ For a direct example, append one of these fragments to **Airkeep-Try.html** in t
 | Run inputs | `#en/parameters` |
 | Cleanup | `#en/storage` |
 
-[Download the airkeep-mcp skill](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip) or find it in the `skills` directory beside the program. If your client supports skills, import the entire `airkeep-mcp` folder. Configure [the connection and agent permissions](discovery.md) separately.
+[Download the airkeep-mcp skill](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-MCP-skill.zip) or find it in the `skills` directory beside the program. If your client supports skills, import the entire `airkeep-mcp` folder. Configure [the connection and agent permissions](discovery.md) separately.
 
 ## How an agent finds the steps
 
@@ -126,6 +126,6 @@ Open **About → Status report**. Review versions, appearance, WSL inventory, pe
 - Test coverage includes synthetic Windows and WSL snapshots, isolated configuration transfers and a local WebView2 run. Acceptance still includes Windows 11, physical displays, UAC, the actual sign-in path and service after reboot. The Windows shell experiment is separate. Linux and macOS are research builds.
 - Administrative access is optional. A process may still be protected by Windows. There is no automatic permission transfer across different executables.
 - A paused distribution follows the selected pause period. Choosing **Until manual start** keeps the hold until you start the distribution from Airkeep. Other software, including Docker Desktop, can independently start WSL. Inspect **Environments** before resuming automation.
-- For rollback, finish trials, disable the optional bar and save a separate current backup. Version 1.12.4 cannot import a .pulse file. If you need the earlier settings, review the private copy and restore it in Airkeep before reinstalling 1.12.4. Exit the monitor. Reinstall the earlier package in the same location. If an Airkeep sign-in entry already exists, clear the login task in the older installer. Version 1.12.4 uses a different shortcut name and can add a second sign-in entry. Recheck permissions and startup. An older release may ignore new fields. A settings backup cannot recover deleted files.
+- Earlier builds read a different settings branch. Reinstalling them does not undo migration. Verify backup compatibility before a downgrade.
 
 [Compatibility matrix](airkeep-compatibility.md) · [Recovery guide](recovery.md) · [Test procedure](testing.md) · [Desktop experiment](desktop-lab.md)

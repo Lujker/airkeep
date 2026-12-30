@@ -84,7 +84,7 @@ function queueCanvas(){
  const list=showFlow(),stale=seqDirty&&stable(seqOld)!==stable(flow.steps)
  let elapsed=0
  const nodes=[routeCard(tr('Trigger'),I('bolt',16),laneTitle(tr(triggers[0]),T('Launch Pulse at sign-in','Запускать Pulse при входе'))+
-   '<div class="h">WSL Pulse<span class="push"></span>'+sw('pulse',s.pulse,'WSL Pulse')+'</div>','#ff9b94')]
+   '<div class="h">Airkeep<span class="push"></span>'+sw('pulse',s.pulse,'Airkeep')+'</div>','#ff9b94')]
  list.forEach((x,i)=>{
     if(x.on)elapsed+=x.delay
     const gate=gateNames()[gates.indexOf(x.gate)]+(['cpu','ram','port'].includes(x.gate)?' · '+x.limit:'')
@@ -107,7 +107,7 @@ function startupCanvas(){
  const i=s.d,m=machines[i],p=profileDraft(),editable=p&&!m.linked
  const nodes=[
    routeCard('Windows',logo('win',17),laneTitle(T('Automatic sign-in','Автовход'),s.login)+btn('login','Microsoft Autologon','action'),'#ff9b94'),
-   routeCard('WSL Pulse',logo('pulse',17),'<div class="h"><span class="grow">'+tr('Launch WSL Pulse')+'</span>'+sw('pulse',s.pulse,'WSL Pulse')+'</div>'+
+   routeCard('Airkeep',logo('pulse',17),'<div class="h"><span class="grow">'+tr('Launch Airkeep')+'</span>'+sw('pulse',s.pulse,'Airkeep')+'</div>'+
     btn('showQueue',I('list',14)+seqTitle(),'action'),'#66cfff',ib('manage:6','startup','Startup apps'))
  ]
  if(m){
@@ -151,7 +151,7 @@ function orderCanvas(){
  if(!orderBase)resetOrder()
  const stale=stable(orderBase)!==stable(s.rules)
  const dirty=stable(orderDraft)!==stable(orderList(orderBase))
- const nodes=[routeCard(tr(triggers[0]),I('bolt',16),laneTitle('WSL Pulse',s.pulse?tr('Enabled'):T('Launch at sign-in is off','Запуск при входе выключен')),'#ff9b94')]
+ const nodes=[routeCard(tr(triggers[0]),I('bolt',16),laneTitle('Airkeep',s.pulse?tr('Enabled'):T('Launch at sign-in is off','Запуск при входе выключен')),'#ff9b94')]
  orderDraft.forEach((id,j)=>{
     const queue=id===-1,x=orderBase[id],count=queue?flow.steps.filter(x=>x.on).length:x.graph?.length??1
     const active=queue?count>0:x.on

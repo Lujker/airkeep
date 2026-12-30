@@ -20,7 +20,7 @@ bool peer(HANDLE parent){
        !ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(bytes)->User.Sid,&text))return false;
     bool same=userSid()==text;LocalFree(text);return same;
 }
-wstring channel(const wstring& id){return L"\\\\.\\pipe\\WSLPulse-"+id;}
+wstring channel(const wstring& id){return L"\\\\.\\pipe\\Airkeep-"+id;}
 template<class ManualOperation> int serve(const wstring& id,ManualOperation operationFn){
     GUID parsed{};
     if(id.size()!=38||FAILED(CLSIDFromString(id.c_str(),&parsed)))return 1;

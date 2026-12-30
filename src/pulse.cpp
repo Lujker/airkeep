@@ -55,7 +55,7 @@ using namespace pulse;
 using std::wstring;
 using std::to_wstring;
 
-constexpr wchar_t panelClass[]=L"WslPulseDashboard", bandClass[]=L"WslPulseStrip";
+constexpr wchar_t panelClass[]=L"AirkeepDashboard", bandClass[]=L"AirkeepStrip";
 constexpr UINT trayCallback=WM_APP+10, showPanel=WM_APP+11;
 constexpr COLORREF navy=RGB(32,32,32), paper=RGB(29,29,29), white=RGB(247,247,247),
     muted=RGB(178,178,178), blue=RGB(96,201,235), mint=RGB(79,211,162), teal=RGB(179,154,245),
@@ -2372,9 +2372,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     allowGuest=[](const wstring& name){return !guestBlocked(name);};
     if(wstring(options).starts_with(L"--pulse-boot ")) return bootHelper(options);
     SetProcessDPIAware();
-    Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\WslPulseDesktop"));
+    Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\AirkeepDesktop"));
     if (GetLastError()==ERROR_ALREADY_EXISTS) {
-        if (auto existing=FindWindowW(panelClass,L"WSL Pulse")) PostMessageW(existing,showPanel,0,0);
+        if (auto existing=FindWindowW(panelClass,L"Airkeep")) PostMessageW(existing,showPanel,0,0);
         return 0;
     }
     Apartment apartment;
@@ -2383,8 +2383,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     dpi=int(GetDpiForSystem());
     PWSTR local{};
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))) {
-        controllerPath=wstring(local)+L"\\WSL Pulse\\Controller.lnk";
-        adapter=wstring(local)+L"\\WSL Pulse\\PulseControl.exe";
+        controllerPath=wstring(local)+L"\\Airkeep\\Controller.lnk";
+        adapter=wstring(local)+L"\\Airkeep\\PulseControl.exe";
         auto nativeName=stored(L"ManagedDistribution");
         profile=!IsUserAnAdmin() && ((!nativeName.empty() && Policy::read(nativeName).link.empty()) ||
                 (setting(L"LocalProfile",0)==1 && GetFileAttributesW(adapter.c_str())!=INVALID_FILE_ATTRIBUTES));
@@ -2394,7 +2394,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR options,int) {
     cls.hInstance=instance;cls.lpfnWndProc=procedure;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     cls.lpszClassName=panelClass;RegisterClassW(&cls);
     cls.lpszClassName=bandClass;RegisterClassW(&cls);
-    panel=CreateWindowExW(WS_EX_TOOLWINDOW,panelClass,L"WSL Pulse",WS_POPUP,
+    panel=CreateWindowExW(WS_EX_TOOLWINDOW,panelClass,L"Airkeep",WS_POPUP,
         0,0,1,1,nullptr,nullptr,instance,nullptr);
     strip=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_NOACTIVATE,
         bandClass,L"Airkeep widget",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);

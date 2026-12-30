@@ -82,7 +82,7 @@ bool receive(Snapshot& value){
 #ifdef PULSE_TEST
     pid=fixturePublisher?fixturePublisher:GetCurrentProcessId();
 #else
-    auto owner=FindWindowW(panelClass,L"WSL Pulse");
+    auto owner=FindWindowW(panelClass,L"Airkeep");
     if(!owner||!GetWindowThreadProcessId(owner,&pid))return false;
 #endif
     Handle sourceMap(OpenFileMappingW(FILE_MAP_READ,FALSE,channelName(pid).c_str()));

@@ -1,6 +1,6 @@
 # Windows notification experiment
 
-This folder contains an isolated test application. It is not a component of the WSL Pulse installer or portable ZIP. It never contacts the Pulse monitor or MCP. No reader is installed or activated when Pulse runs.
+This folder contains an isolated test application. It is not a component of the Airkeep installer or portable ZIP. It never contacts the Pulse monitor or MCP. No reader is installed or activated when Pulse runs.
 
 ## Scope
 
@@ -18,7 +18,7 @@ The result in `build/notification-lab` is **unsigned**. There is no signing key,
 
 ## Pending trials on a disposable account
 
-Use separate clean installations of Windows 10 and Windows 11. Keep the system panel available and the test package separate from WSL Pulse.
+Use separate clean installations of Windows 10 and Windows 11. Keep the system panel available and the test package separate from Airkeep.
 
 | Case | Required observation |
 | --- | --- |

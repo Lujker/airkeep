@@ -113,7 +113,7 @@ def audit_links():
 
 
 def audit_packages():
-    names = {f"{name}-{part}" for part in ("Setup-x64.exe", "Portable-x64.zip") for name in ("Airkeep", "WSL-Pulse")}
+    names = {"Airkeep-Setup-x64.exe", "Airkeep-Portable-x64.zip"}
     names.update(("Airkeep-MCP-skill.zip", "Airkeep-Demo.zip"))
     manifest = (RELEASE / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
     check(len(manifest) == len(names), 'Need one digest per package')
@@ -124,19 +124,36 @@ def audit_packages():
         parsed[record[2]] = record[1]
     for name in sorted(names):
         check(sha256(read_public(RELEASE / name)).hexdigest() == parsed[name], f"Digest mismatch for {name}")
-        check(parsed[name.replace("WSL-Pulse", "Airkeep")] == parsed[name], f"Alias mismatch for {name}")
-    exe = read_public(BUILD / "WslPulse.exe")
-    helper = read_public(BUILD / "WslPulseService.exe")
+    exe = read_public(BUILD / "Airkeep.exe")
+    helper = read_public(BUILD / "AirkeepService.exe")
     check(helper in exe, "Bundled helper differs from the tested helper")
     action = "--setup-private-copy"
     setup = read_public(ROOT / "packaging/pulse.iss").decode("utf-8-sig")
+    # Upgrades retain the legacy EXE path. Explorer can cache its previous
+    # icon, so shortcuts need a distinct icon file matching the new binary.
+    icon = read_public(BUILD / "pulse.ico")
+    identity = "Airkeep.Desktop.Monitor"
+    check(f'AppUserModelID: "{identity}"' in setup and
+          f'appId[]=L"{identity}"' in (ROOT / "src/notifications.hpp").read_text(encoding="utf-8"),
+          "Start shortcut and notification identity must match")
+    check(icon[:6] == struct.pack("<HHH", 0, 1, 9), "Missing Airkeep icon sizes")
+    for index in range(9):
+        size, offset = struct.unpack_from("<II", icon, 14 + index * 16)
+        check(size > 0 and offset + size <= len(icon) and icon[offset:offset+size] in exe,
+              "Shortcut artwork differs from the application")
+    check(r'Source: "..\build\pulse.ico"; DestDir: "{app}"; DestName: "Airkeep.ico"' in setup,
+          "Installer must ship the Airkeep shortcut icon")
+    for folder in ("userprograms", "userdesktop", "userstartup"):
+        label = 'Name: "{' + folder + r'}\Airkeep";'
+        check(any(line.startswith(label) and r'IconFilename: "{app}\Airkeep.ico"' in line
+                  for line in setup.splitlines()), f"Missing branded shortcut for {folder}")
     check(action.encode("utf-16-le") in exe and ("'" + action + "'") in setup,
           "The installer and executable must agree on the private copy command")
     check("Airkeep Service".encode("utf-16-le") in helper, "Service metadata missing")
     for item in (exe, helper, read_public(RELEASE / "Airkeep-Setup-x64.exe")):
         check(item.startswith(b"MZ") and VERSION.encode("utf-16-le") in item and
               "Airkeep".encode("utf-16-le") in item, "Brand or version mismatch")
-    expected = {"WslPulse.exe": exe}
+    expected = {"Airkeep.exe": exe}
     for path in SKILL:
         expected[path] = read_public(ROOT / path)
         win = path.replace("/", "\\")

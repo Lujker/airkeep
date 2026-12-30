@@ -34,7 +34,14 @@ inline wstring userSid() {
         !ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(bytes)->User.Sid,&text)) return {};
     wstring sid=text;LocalFree(text);return sid;
 }
-inline wstring bootTask(const wstring& name) {return L"WSL Pulse - "+userSid()+L" - "+name;}
+inline wstring bootTask(const wstring& name) {return L"Airkeep - "+userSid()+L" - "+name;}
+inline wstring priorBootTask(const wstring& name) {return L"WSL Pulse - "+userSid()+L" - "+name;}
+inline wstring registeredBoot(ITaskFolder* folder,const wstring& name){
+    auto id=bootTask(name);ComPtr<IRegisteredTask> current,previous;
+    if(folder->GetTask(_bstr_t(id.c_str()),&current)==HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)&&
+        SUCCEEDED(folder->GetTask(_bstr_t(priorBootTask(name).c_str()),&previous)))return priorBootTask(name);
+    return id;
+}
 inline wstring bootCommand(const wstring& name) {return L"-d "+name+L" --exec /bin/sleep infinity";}
 inline ComPtr<ITaskService> scheduler() {
     ComPtr<ITaskService> s;
@@ -52,7 +59,7 @@ inline bool owned(ITaskDefinition* def,const wstring& name) {
     ComPtr<IRegistrationInfo> meta;
     long count{};
     return SUCCEEDED(def->get_RegistrationInfo(&meta)) && SUCCEEDED(meta->get_Source(source.GetAddress())) &&
-        source==_bstr_t(L"WSL Pulse / boot 1") && SUCCEEDED(def->get_Actions(&actions)) &&
+        (source==_bstr_t(L"Airkeep / boot 1")||source==_bstr_t(L"WSL Pulse / boot 1")) && SUCCEEDED(def->get_Actions(&actions)) &&
         SUCCEEDED(actions->get_Count(&count)) && count==1 && SUCCEEDED(actions->get_Item(1,&action)) &&
         SUCCEEDED(action.As(&exec)) && SUCCEEDED(exec->get_Path(path.GetAddress())) &&
         SUCCEEDED(exec->get_Arguments(args.GetAddress())) && path.length() && sameWindowsPath(path.GetBSTR(),systemFile(L"wsl.exe")) &&
@@ -98,7 +105,7 @@ inline void scanFolder(ITaskFolder* folder,std::vector<Scheduled>& result,int de
             CharLowerBuffW(hint.data(),DWORD(hint.size()));
             if(!direct && hint.find(L"wsl")==wstring::npos) continue;
             auto name=direct?directTarget(params):L"";
-            bool own=!name.empty() && title==L"\\"+bootTask(name) && owned(def.Get(),name);
+            bool own=!name.empty() && (title==L"\\"+bootTask(name)||title==L"\\"+priorBootTask(name)) && owned(def.Get(),name);
             result.push_back({title,name,on==VARIANT_TRUE,own});break;
         }
     }
@@ -129,7 +136,7 @@ inline bool bootDefinition(ITaskService* s,const wstring& name,int delay,ComPtr<
     ComPtr<ITaskSettings> cfg;ComPtr<ITriggerCollection> triggers;ComPtr<ITrigger> trigger;
     ComPtr<IBootTrigger> boot;ComPtr<IActionCollection> actions;ComPtr<IAction> act;ComPtr<IExecAction> exec;
     return SUCCEEDED(s->NewTask(0,&def)) &&
-        SUCCEEDED(def->get_RegistrationInfo(&metadata)) && SUCCEEDED(metadata->put_Source(_bstr_t(L"WSL Pulse / boot 1"))) &&
+        SUCCEEDED(def->get_RegistrationInfo(&metadata)) && SUCCEEDED(metadata->put_Source(_bstr_t(L"Airkeep / boot 1"))) &&
         SUCCEEDED(def->get_Principal(&who)) && SUCCEEDED(who->put_UserId(_bstr_t(userSid().c_str()))) &&
         SUCCEEDED(who->put_RunLevel(TASK_RUNLEVEL_LUA)) && SUCCEEDED(who->put_LogonType(TASK_LOGON_S4U)) &&
         SUCCEEDED(def->get_Settings(&cfg)) && SUCCEEDED(cfg->put_ExecutionTimeLimit(_bstr_t(L"PT0S"))) &&
@@ -146,7 +153,7 @@ inline bool bootDefinition(ITaskService* s,const wstring& name,int delay,ComPtr<
 inline int switchBoot(ITaskService* service,ITaskFolder* folder,const wstring& name,bool undo) {
     auto task=stored(L"ManagedTask");
     if(stored(L"ManagedDistribution")!=name || task.empty() || task.size()>160 ||
-       task.find_first_of(L"/\\\r\n")!=wstring::npos || task==bootTask(name)) return 10;
+       task.find_first_of(L"/\\\r\n")!=wstring::npos || task==bootTask(name)||task==priorBootTask(name)) return 10;
     auto hint=task;CharLowerBuffW(hint.data(),DWORD(hint.size()));
     if(hint.find(L"wsl")==wstring::npos) return 11;
     ComPtr<IRegisteredTask> previous,current;
@@ -178,7 +185,7 @@ inline int switchBoot(ITaskService* service,ITaskFolder* folder,const wstring& n
         if(kind==TASK_TRIGGER_BOOT) boot=true;
     }
     if(!boot) return 14;
-    _bstr_t id(bootTask(name).c_str());
+    _bstr_t id(registeredBoot(folder,name).c_str());
     bool exists=SUCCEEDED(folder->GetTask(id,&current));
     if(exists!=undo) return 15;
     if(undo) {
@@ -220,7 +227,7 @@ inline bool setBootHold(const wstring& name,bool hold){
     Apartment apt;
     auto service=scheduler();ComPtr<ITaskFolder> folder;ComPtr<IRegisteredTask> task;
     if(!service||FAILED(service->GetFolder(_bstr_t(L"\\"),&folder)))return false;
-    auto hr=folder->GetTask(_bstr_t(bootTask(name).c_str()),&task);
+    auto hr=folder->GetTask(_bstr_t(registeredBoot(folder.Get(),name).c_str()),&task);
     if(hr==HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)){if(!hold)storeText(mark,L"");return true;}
     ComPtr<ITaskDefinition> def;
     VARIANT_BOOL on{};
@@ -240,7 +247,7 @@ inline int bootHelper(const wstring& options) {
     if(delay==-4||delay==-5)return setBootHold(name,delay==-4)?0:11;
     if(delay==-2 || delay==-3) return switchBoot(s.Get(),folder.Get(),name,delay==-3);
     ComPtr<IRegisteredTask> old,registered;
-    _bstr_t id(bootTask(name).c_str());
+    _bstr_t id(registeredBoot(folder.Get(),name).c_str());
     bool exists=SUCCEEDED(folder->GetTask(id,&old));
     if(exists) {
         ComPtr<ITaskDefinition> original;

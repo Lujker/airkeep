@@ -79,5 +79,5 @@ jobs:
           fi
           gh release create "${flags[@]}" "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Airkeep $GITHUB_REF_NAME" \
-            Airkeep-Setup-x64.exe Airkeep-Portable-x64.zip WSL-Pulse-Setup-x64.exe WSL-Pulse-Portable-x64.zip \
+            Airkeep-Setup-x64.exe Airkeep-Portable-x64.zip \
             Airkeep-MCP-skill.zip Airkeep-Demo.zip SHA256SUMS.txt

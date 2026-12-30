@@ -7,7 +7,7 @@ constexpr auto storeKey=L"AgentMail.v1",revisionKey=L"AgentMailRevision.v1";
 constexpr long long boundary=4000000000000LL;
 enum Grant { Send=1, Own=2, Shared=4, Replies=8, PublishShared=16 };
 struct Lock {
-    Handle mutex{CreateMutexW(nullptr,FALSE,L"Local\\WSLPulse-Notification-Records-v1")};
+    Handle mutex{CreateMutexW(nullptr,FALSE,L"Local\\Airkeep-Notification-Records-v1")};
     Lock(){
         require(mutex.value!=nullptr);
         auto result=WaitForSingleObject(mutex.value,220);

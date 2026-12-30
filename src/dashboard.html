@@ -4354,7 +4354,7 @@ function labJournal(i){
      colors:{1:['','var(--red)','var(--warn)','var(--sub)'][level]},details:[[T('Time','Время'),new Date(stamp).toLocaleString()],[tr('Source'),unit],[T('Message','Сообщение'),msg],['×',n]],
      actions:u>=0?btn('labUnit:'+u,T('Service','Служба'),'action'):''}
  })
- for(const line of s.history.filter(x=>x.includes(raw(i))||x.includes('Airkeep Service')||x.includes('WSL Pulse Service'))){
+ for(const line of s.history.filter(x=>x.includes(raw(i))||x.includes('Airkeep Service'))){
    data.push({cells:[line.slice(0,14),'Airkeep','Windows',line.slice(15),1],head,main:3,filter:4})
  }
  return labTabs([T('Current boot','Текущая загрузка'),T('All boots','Все загрузки')])+labStatus(op)+
@@ -5133,7 +5133,7 @@ function labCopies(i){
    const status=a.missing?T('Missing','Файл не найден'):a.verified===true?'SHA-256 ✓':a.verified===false?T('Hash mismatch','Хэш не совпал'):'SHA-256'
    return hubLine(esc(a.path),j<0||a.missing?'':ib('labVerify:'+j,'shield',T('Verify SHA-256','Проверить SHA-256'))+(a.verified===false?'':hButton('import',j)),esc([status,mem(a.size),a.modified?new Date(a.modified).toLocaleString():''].filter(Boolean).join(' · ')))
  }).reverse().join('')
- const copy=labData('homeCopy'),dest=d.archiveFolder||'%LOCALAPPDATA%\\WSL Pulse\\Backups'
+ const copy=labData('homeCopy'),dest=d.archiveFolder||'%LOCALAPPDATA%\\Airkeep\\Backups'
  const tasks=s.rules.map((r,j)=>{
     if(!isHomeArchive(r,m.name))return ''
     return hubLine(esc(r.name),ib('labEditBackup:'+j,'settings',tr('Edit'))+sw('enabled:'+j,r.on,r.name),
@@ -5159,7 +5159,7 @@ function scheduleHome(){
  const name=raw(s.d)
  dialog(T('Daily backup','Ежедневная копия')+' · '+name,
  '<div class="opform"><label>'+T('Time on this PC','Время на этом ПК')+'<input id="homeTime" class="field" type="time" value="09:00" required></label></div>'+
- '<p>/home → <span style="overflow-wrap:anywhere">'+esc(labData('copies').archiveFolder||'%LOCALAPPDATA%\\WSL Pulse\\Backups')+'</span></p>'+
+ '<p>/home → <span style="overflow-wrap:anywhere">'+esc(labData('copies').archiveFolder||'%LOCALAPPDATA%\\Airkeep\\Backups')+'</span></p>'+
  '<small>'+T('Runs only while Airkeep and this distribution are running. Each archive uses additional Windows disk space.','Только при работающих Airkeep и дистрибутиве. Каждая копия занимает дополнительное место на диске Windows.')+'</small>',
  btn('close',tr('Cancel'),'action')+btn('labSaveBackup',tr('Save'),'action accent'))
 }
@@ -5455,7 +5455,7 @@ function labAction(k,v,j,e){
  if(k==='labVerify')return labFetch('copies',{verify:archives[i].path})
  if(k==='labBackup')return scheduleHome()
  if(k==='labHomeNow')return labFetch('homeCopy')
- if(k==='labCopyDest'){pickedText=labData('copies').archiveFolder||'%LOCALAPPDATA%\\WSL Pulse\\Backups';return labCopy()}
+ if(k==='labCopyDest'){pickedText=labData('copies').archiveFolder||'%LOCALAPPDATA%\\Airkeep\\Backups';return labCopy()}
  if(k==='labEditBackup'){s.page=3;return handle('edit:'+i)}
  if(k==='labSaveBackup'){
    const time=$('#homeTime').value,machine=raw(s.d)
@@ -6249,7 +6249,7 @@ function branch(id,icon,title,count,extra,body,expanded=false,top=false,detail='
  return markup+(open?'<div class="treeNest">'+body+'</div>':'')
 }
 function signInHint(reason=s.pulseIssue){
- if(reason==='disabled')return T('Windows disabled this shortcut. Check Airkeep or WSL Pulse in Task Manager → Startup apps.','Windows отключила этот ярлык. Проверьте Airkeep или WSL Pulse в Диспетчере задач → Автозагрузка.')
+ if(reason==='disabled')return T('Windows disabled this shortcut. Check Airkeep in Task Manager → Startup apps.','Windows отключила этот ярлык. Проверьте Airkeep в Диспетчере задач → Автозагрузка.')
  if(reason==='conflict')return T('The sign-in shortcut belongs to another installation, is unavailable or has a duplicate. Airkeep keeps both entries unchanged.','Ярлык входа недоступен, дублируется или указывает на другую установку. Airkeep сохранит существующие записи.')
  if(reason)return T('Windows startup status could not be verified. No changes were made.','Не удалось проверить разрешение запуска в Windows. Изменений нет.')
  return ''
@@ -6369,7 +6369,7 @@ function startupRows(){
    return {...m,...entry,name:m?.name||baseName(entry.path),source:'Airkeep',group:1,j}
  })
  for(const x of sources?.external||[]){
-   if(x.source==='Startup'&&x.exe?.toLowerCase()==='wslpulse.exe'&&['airkeep','wsl pulse','wslpulse'].includes(x.name.toLowerCase())){pulseApproval=x.on;continue}
+   if(x.source==='Startup'&&x.exe?.toLowerCase()==='airkeep.exe'&&['airkeep'].includes(x.name.toLowerCase())){pulseApproval=x.on;continue}
    entries.push({...x,group:x.source.includes('Run')?2:3})
  }
  const problem=s.pulseIssue??(s.pulse&&pulseApproval===false?'disabled':'')
@@ -8753,7 +8753,7 @@ function showMailClients(result){
  if(agentInfo)agentInfo.mailClients=summary
  if(s.page===4&&category===5)repaint(true)
  if(!issued)return
- const config=JSON.stringify({mcpServers:{'pulse-inbox':{command:agentInfo?.path||'WslPulse.exe',args:['--mcp','--inbox']}}},null,2)
+ const config=JSON.stringify({mcpServers:{'pulse-inbox':{command:agentInfo?.path||'Airkeep.exe',args:['--mcp','--inbox']}}},null,2)
  dialog(T('Local key','Локальный ключ')+' · '+esc(summary.clients.find(c=>c.id===client)?.name),
     '<div class="mailForm"><span>'+T('Set WSL_PULSE_MAIL_KEY in the client’s private environment. This key is shown once.','Задайте WSL_PULSE_MAIL_KEY в защищённом окружении клиента. Ключ показывается один раз.')+'</span>'+
     '<label><input id="piKey" readonly type="password" aria-label="WSL_PULSE_MAIL_KEY" autocomplete="off">'+ib('mailReveal','eye',T('Reveal and select','Показать и выделить'))+'</label>'+
@@ -8764,7 +8764,7 @@ function agentPanel(){
  const a=agentInfo
  if(!a)return optionGroup('MCP',option('refresh',T('Read settings','Загрузить настройки'),'',btn('agentRead',tr('Refresh'),'action')))
  const levels=[T('Disabled','Выключено'),T('Summary only','Только сводка'),T('Summary and drafts','Сводка и черновики'),T('Personal keys only','Только личные ключи')]
- const config=JSON.stringify({mcpServers:{'wsl-pulse':{command:a.path,args:['--mcp']}}},null,2)
+ const config=JSON.stringify({mcpServers:{'airkeep':{command:a.path,args:['--mcp']}}},null,2)
  const desc=a.personal?T('Only personal action keys are accepted. General access is disabled.','Действуют только личные ключи действий. Общий доступ отключён.'):T('Local stdio. Clients can see aggregate diagnostics, profile settings, rule types and startup order. No paths or command arguments are shared.','Локальный stdio. Клиенты видят сводную диагностику, параметры профилей, типы правил и порядок запуска. Пути и аргументы команд не передаются.')
  const d=a.draft
  const actions={run:T('Run once','Запустить один раз'),cancel:T('Cancel run','Остановить выполнение'),restore:T('Restore previous board','Восстановить предыдущую доску'),trial:T('Temporary refresh interval','Временный интервал обновления'),undoTrial:T('End the MCP trial','Завершить проверку MCP')}
@@ -12972,7 +12972,7 @@ let procAnchor='',procMenu=[],menuActions=[],menuScope=''
 const procHost=r=>r.d==null?'':raw(r.d)
 const procValid=r=>!!r&&r.id!=='vm'&&r.parent!=='vm'&&(r.pid>0||r.id.startsWith('g'))
 const procKey=r=>r.id+'@'+procHost(r)
-const procAllowed=r=>r&&r.pid>(r.d==null?4:1)&&!/^WslPulse\.exe$/i.test(r.exe)
+const procAllowed=r=>r&&r.pid>(r.d==null?4:1)&&!/^Airkeep\.exe$/i.test(r.exe)
 function procList(){
  return s.page===1?processView.map(([r])=>find(r.id)).filter(procValid):all('[data-labrow]').map(el=>find(el.dataset.row||el.dataset.labrow)).filter(procValid)
 }
@@ -13042,7 +13042,7 @@ function currentMenuTargets(){
 function procActions(op){
  if(!currentMenuTargets())return
  if(op==='tree'){
-   procMenu=procMenu.filter(p=>p.pid>(p.machine?1:4)&&!/^WslPulse\.exe$/i.test(p.exe))
+   procMenu=procMenu.filter(p=>p.pid>(p.machine?1:4)&&!/^Airkeep\.exe$/i.test(p.exe))
    const ids=new Set(procMenu.map(p=>p.machine+':'+p.pid))
    const byParent=new Map()
    for(const p of rows)if(procValid(p)&&p.ppid&&p.pid){

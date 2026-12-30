@@ -102,7 +102,7 @@ bool identify(HWND window,App& app){
        !GetClassNameW(window,name,257)||!name[0])return false;
     auto leaf=wcsrchr(file,L'\\');
     if(!leaf||wcslen(file)<4||file[1]!=L':'||file[2]!=L'\\')return false;
-    for(auto denied:{L"consent.exe",L"credentialuibroker.exe",L"logonui.exe",L"winlogon.exe",L"wslpulse.exe",L"lsass.exe",
+    for(auto denied:{L"consent.exe",L"credentialuibroker.exe",L"logonui.exe",L"winlogon.exe",L"airkeep.exe",L"wslpulse.exe",L"lsass.exe",
         L"securityhealthsystray.exe",L"applicationframehost.exe",L"taskmgr.exe"})
         if(!_wcsicmp(leaf+1,denied))return false;
     app={window,pid,file,name};return true;

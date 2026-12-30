@@ -31,7 +31,7 @@ inline bool changeProcess(const string& id,DWORD pid,bool end,const string& op="
     if(!h.value||!GetProcessTimes(h.value,&birth,&finish,&k,&u)||
        id!=std::format("p{}-{}",pid,value(birth))||!ownProcess(h.value))return false;
     auto file=std::filesystem::path(pathOf(h.value)).filename().wstring();
-    for(auto denied:{L"explorer.exe",L"WslPulse.exe",L"msedgewebview2.exe",L"wsl.exe",L"wslhost.exe",L"conhost.exe"})
+    for(auto denied:{L"explorer.exe",L"Airkeep.exe",L"WslPulse.exe",L"msedgewebview2.exe",L"wsl.exe",L"wslhost.exe",L"conhost.exe"})
         if(!_wcsicmp(file.c_str(),denied))return false;
     if(closeWindow){
         struct Request {DWORD pid;bool sent=false;} request{pid};

@@ -505,7 +505,7 @@ bool start(const Web& s,const Request& req,const Alive& alive){
 #else
     WStr base;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&base.p)))return false;
-    auto folder=wstring(base.p)+L"\\WslPulse\\WebActions";
+    auto folder=wstring(base.p)+L"\\Airkeep\\WebActions";
 #endif
     auto weak=Weak(s);
     HRESULT hr=CreateCoreWebView2EnvironmentWithOptions(nullptr,folder.c_str(),nullptr,

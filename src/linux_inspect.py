@@ -251,11 +251,11 @@ def hosts(fields, path=Path("/etc/hosts")):
     revision = hashlib.sha256(raw).hexdigest()
     lines = text.splitlines(True)
     rows = []
-    marker = " # WSL Pulse"
+    marker = " # Airkeep"
     for i, line in enumerate(lines):
         parts = line.partition("#")[0].split()
         for alias in parts[1:]:
-            rows.append([parts[0], alias, len(parts) == 2 and line.rstrip().endswith(marker), i])
+            rows.append([parts[0], alias, len(parts) == 2 and line.rstrip().endswith((marker, " # WSL Pulse")), i])
     if not fields:
         return dict(entries=rows, revision=revision)
     if fields["revision"] != revision or path.stat().st_uid != os.geteuid():

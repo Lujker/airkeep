@@ -190,7 +190,9 @@ inline bool recentSample(Number now,Number stamp) {
     return stamp && stamp<=now && now-stamp<=90ULL*10000000;
 }
 inline std::optional<DWORD> networkChecks() {
-    auto root=L"SOFTWARE\\WSL Pulse\\Network\\"+userSid();
+    auto root=L"SOFTWARE\\Airkeep\\Network\\"+userSid();
+    if(RegGetValueW(HKEY_LOCAL_MACHINE,root.c_str(),L"Flags",RRF_RT_REG_DWORD,nullptr,nullptr,nullptr)==ERROR_FILE_NOT_FOUND)
+        root=L"SOFTWARE\\WSL Pulse\\Network\\"+userSid();
     DWORD flags{},size=sizeof(flags);
     if(RegGetValueW(HKEY_LOCAL_MACHINE,root.c_str(),L"Flags",RRF_RT_REG_DWORD,nullptr,&flags,&size)!=ERROR_SUCCESS) return {};
     Number stamp{};size=sizeof(stamp);

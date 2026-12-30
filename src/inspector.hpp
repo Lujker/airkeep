@@ -22,7 +22,7 @@ struct Identity {
         if(!localApp(candidate))return;
         if(tune){
             auto exe=std::filesystem::path(candidate).filename().wstring();
-            for(auto deny:{L"explorer.exe",L"WslPulse.exe",L"msedgewebview2.exe",L"wsl.exe",L"wslhost.exe",L"conhost.exe"})
+            for(auto deny:{L"explorer.exe",L"Airkeep.exe",L"WslPulse.exe",L"msedgewebview2.exe",L"wsl.exe",L"wslhost.exe",L"conhost.exe"})
                 if(!_wcsicmp(deny,exe.c_str()))return;
         }
         path=std::move(candidate);

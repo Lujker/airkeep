@@ -8,7 +8,8 @@ import subprocess
 import sys
 import tempfile
 
-MARK = "# WSL Pulse managed job"
+MARK = "# Airkeep managed job"
+MARKS = (MARK, "# WSL Pulse managed job")
 SCRIPT = re.compile(r"/[A-Za-z0-9_./-]{1,300}\Z")
 
 
@@ -26,7 +27,7 @@ def render(old, kind, path, schedule):
     lines = old.splitlines(keepends=True)
     nl = "\r\n" if "\r\n" in old else "\n"
     if kind == "cron":
-        matches = [i for i, line in enumerate(lines) if line.rstrip().endswith(MARK)]
+        matches = [i for i, line in enumerate(lines) if line.rstrip().endswith(MARKS)]
         ensure(len(matches) <= 1)
         if matches:
             del lines[matches[0]]
@@ -51,7 +52,7 @@ def render(old, kind, path, schedule):
     commands = [i for i in range(begin, end) if re.match(r"^\s*command\s*=", lines[i], re.I)]
     if commands:
         i = commands[0]
-        ensure(len(commands) == 1 and i > begin and lines[i - 1].strip() == MARK
+        ensure(len(commands) == 1 and i > begin and lines[i - 1].strip() in MARKS
                and lines[i].startswith("command=/bin/sh /usr/local/sbin/"))
         del lines[i - 1:i + 1]
     if path:

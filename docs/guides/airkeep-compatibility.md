@@ -1,6 +1,6 @@
-# Upgrading from WSL Pulse to Airkeep
+# Upgrading to Airkeep
 
-Airkeep 1.14.0 continues the existing update feed and keeps the Windows profile and internal application identifiers. Both packages use the same settings for the current Windows user. Use a disposable account for an isolated trial.
+Use Setup for the one-time migration to 1.15.0-preview.2. The portable ZIP alone does not move your previous Windows profile.
 
 | Surface | 1.12.4 | 1.13.9-preview.2 | Airkeep migration contract |
 | --- | --- | --- | --- |
@@ -37,22 +37,22 @@ An optional task for an existing profile runs the incoming executable from the i
 
 | Surface | Visible name or action | What remains compatible |
 | --- | --- | --- |
-| App, tray, desktop, Start and notification display | Airkeep | Existing registration and notification identity. Only matching shortcuts for the same executable and `--widget` arguments can be retired after their replacement is verified. |
-| Windows setup and portable package | `Airkeep-Setup-x64.exe` and `Airkeep-Portable-x64.zip` | Same installer AppId, per-user scope, x64, executable `WslPulse.exe`, single-monitor lock and launch switches. An upgrade reuses its previous directory. A new install defaults to `%LOCALAPPDATA%\Airkeep`. |
-| Sign-in | New installations can opt in to `Airkeep.lnk`. | A previous `WSL Pulse.lnk` keeps its exact filename, including Windows startup approval. No recreation based on a remembered installer task. A conflicting pair or unrelated target is left untouched. |
-| Privileged operations | Airkeep Service after an explicit service install or refresh | Keep the sole `WslPulsePrivileged` registration, protected directory, client digest validation and scopes. Setup does not grant access. Reconfirm in Permissions when the executable changes. |
-| Local state | Appearance, board, manual holds, history, prior bindings and optional panels | Keep the existing per-user registry branch, graph cache, WebView data, private copy format, WSL task identity and startup markers. New optional bar preferences stay on this PC. |
-| Automation clients | Existing local connections | MCP commands, stdin/stdout protocol and saved permissions keep their names. The storage watch creates a disabled proposal. A separate profile editor is retired. |
-| Updates and published links | Airkeep ships both naming schemes. | Previous clients download `WSL-Pulse-Setup-x64.exe`. The two installer names point to files of the same size and SHA-256. The same applies to the two portable ZIP names. |
-| Repository and site | The application, site and guides use Airkeep. | The repository remains `Lujker/wsl-pulse`. Existing links and the update feed still work. |
+| App, tray, desktop, Start and notification display | Airkeep | Notification identity Airkeep.Desktop.Monitor. Only matching shortcuts for the same executable and `--widget` arguments can be retired after their replacement is verified. |
+| Windows setup and portable package | Airkeep.exe | Use Setup to move the previous default installation to %LOCALAPPDATA%\Airkeep. Custom folders are retained. |
+| Sign-in | Airkeep.lnk | Setup updates matching shortcuts. Check Windows startup approval and conflicting links separately. |
+| Privileged operations | AirkeepPrivileged | Review scopes and confirm the new helper in Permissions. Setup alone grants no privileges. |
+| Local state | Appearance, board, manual holds and history | Setup moves the user settings branch. Review external scripts and tasks separately. |
+| Automation clients | MCP | Point external clients at Airkeep.exe and retain their existing arguments. |
+| Updates and published links | Airkeep packages | Older clients may require a manual download. |
+| Repository and site | [Lujker/airkeep](https://github.com/Lujker/airkeep) | [Airkeep website](https://lujker.github.io/airkeep/) |
 
-The setup uses Inno Setup's [previous application directory](https://jrsoftware.org/inno-setup/documentation/topic_setup_usepreviousappdir.htm) and conditionally creates [shortcuts](https://jrsoftware.org/inno-setup/documentation/topic_iconssection.htm). A second copy extracted from a ZIP shares the Windows user's configuration. Running it separately is unsuitable for a clean test.
+After migration, portable and installed builds share the Windows profile. Test separately using a disposable account.
 
 ## Returning to the previous version
 
 1. Keep the exact installer you are using. Before upgrading, make a **Private copy** in **Settings → Backup and transfer** if available in that version. Keep this file local to the same account. A layout JSON contains display preferences only. Take a separate backup of important distributions and user data.
-2. Finish edits, close the monitor through its tray menu and use the same installation folder. Leave running distributions alone. Open the dashboard normally. Check your sign-in entry, service scope, stopped distributions and board before applying edits. If the helper shows a different version, review permissions and confirm the explicit service update only for the build you intend to use.
-3. For rollback, save new work separately. Version 1.12.4 cannot import a .pulse file. If you need the earlier settings, review the private copy and restore it in Airkeep before reinstalling 1.12.4. Exit the monitor and run the previous installer in the same folder. **Do not uninstall first** if you intend to retain the helper. If an Airkeep sign-in entry already exists, clear the login task in the older installer. Version 1.12.4 uses a different shortcut name and can add a second sign-in entry. Verify sign-in, service trust, startup holds, schedules and the board before enabling any new actions.
+2. Finish edits, close the monitor through its tray menu. Leave running distributions alone. Open the dashboard normally. Check your sign-in entry, service scope, stopped distributions and board before applying edits. If the helper shows a different version, review permissions and confirm the explicit service update only for the build you intend to use.
+3. Older releases read a different registry branch. Reinstalling an older build does not reverse migration. Keep a compatible pre-upgrade copy for rollback.
 4. A prior reader may not understand new nodes such as a disk-space condition. Do not rely on reverse conversion of edits made with a newer version. A settings file cannot restore deleted files, virtual disks, credentials, Windows policy, notification history or machine approval. During an interrupted settings restore, changes made independently take precedence.
 
 ## Host comparison

@@ -14,7 +14,7 @@ int packagedDashboard(int benchMode=-1,bool auxiliary=false,[[maybe_unused]] boo
 #endif
     Apartment apartment;
     if(benchMode==-1&&!auxiliary){
-    auto module=LoadLibraryExW(L"build\\WslPulse.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
+    auto module=LoadLibraryExW(L"build\\Airkeep.exe",nullptr,LOAD_LIBRARY_AS_IMAGE_RESOURCE|LOAD_LIBRARY_AS_DATAFILE);
     assert(module);
     auto resource=[](HMODULE object,int id){
         auto handle=FindResourceW(object,MAKEINTRESOURCEW(id),RT_RCDATA);

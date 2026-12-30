@@ -50,7 +50,7 @@ struct PulseCosts {
                 !_wcsnicmp(name,p.ImageName.Buffer,p.ImageName.Length/sizeof(wchar_t));
         };
         if(id==client)g=MonitorApp;
-        else if(id==service&&is(L"WslPulseService.exe"))g=Service;
+        else if(id==service&&is(L"AirkeepService.exe"))g=Service;
         else if(!web.empty()&&std::binary_search(web.begin(),web.end(),id)&&is(L"msedgewebview2.exe"))g=Web;
         else if(!actionBrowser.empty()&&actionBrowser.contains(id)&&is(L"msedgewebview2.exe"))g=Actions;
         else return;

@@ -796,7 +796,7 @@ int isolatedMigration(bool pipe=false,bool watchTemplate=false,bool interactionF
             GUID id{};assert(SUCCEEDED(CoCreateGuid(&id)));
             auto image=std::filesystem::absolute(L"build")/(a::guidText(id)+L".fixture");
             assert(!p::stage(image.wstring()));
-            assert(desk::center::hashFile(image)==desk::center::hashFile(std::filesystem::absolute(L"build/WslPulseService.exe")));
+            assert(desk::center::hashFile(image)==desk::center::hashFile(std::filesystem::absolute(L"build/AirkeepService.exe")));
             assert(DeleteFileW(image.c_str()));
             std::cout<<"Persistent permission restore, revocation and embedded service passed"<<std::endl;
         }
@@ -1465,7 +1465,7 @@ void updateTests(){
     using dashboard::J;
     namespace app=desk::updates;
     J asset={{"name",app::fileName},{"size",1700000},{"state","uploaded"},
-        {"browser_download_url","https://github.com/Lujker/wsl-pulse/releases/download/v1.12.4/Airkeep-Setup-x64.exe"},
+        {"browser_download_url","https://github.com/Lujker/airkeep/releases/download/v1.12.4/Airkeep-Setup-x64.exe"},
         {"digest","sha256:"+std::string(64,'a')}};
     J r={{"draft",false},{"prerelease",false},{"tag_name","v1.12.4"},{"assets",J::array({asset})}};
     assert(app::inspectRelease(r,"1.9.9")["phase"]=="available");
@@ -1478,7 +1478,7 @@ void updateTests(){
     auto x=r;x["assets"].push_back(asset);assert(rejected(x));
     auto previous=asset;
     previous["name"]=app::previousName;
-    previous["browser_download_url"]="https://github.com/Lujker/wsl-pulse/releases/download/v1.12.4/WSL-Pulse-Setup-x64.exe";
+    previous["browser_download_url"]="https://github.com/Lujker/airkeep/releases/download/v1.12.4/WSL-Pulse-Setup-x64.exe";
     x["assets"]=previous;assert(rejected(x));
     x["assets"]=J::array({previous});
     assert(app::inspectRelease(x,"1.9.0").at("url")==previous.at("browser_download_url"));
@@ -1496,7 +1496,7 @@ void updateTests(){
         auto release=r;
         release["tag_name"]="v1.14.0";
         auto packages=J::array({previous,asset});
-        for(auto& file:packages)file["browser_download_url"]=std::string("https://github.com/Lujker/wsl-pulse/releases/download/v1.14.0/")+file.at("name").get<std::string>();
+        for(auto& file:packages)file["browser_download_url"]=std::string("https://github.com/Lujker/airkeep/releases/download/v1.14.0/")+file.at("name").get<std::string>();
         packages.push_back({{"name","Airkeep-MCP-skill.zip"}});
         release["assets"]=packages;
         for(auto v:{"1.12.4","1.13.9-preview.2","1.14.0-preview.1","1.14.0-preview.11"}){

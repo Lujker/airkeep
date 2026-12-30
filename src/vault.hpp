@@ -35,7 +35,7 @@ bool seal(const wstring& name,const J& value,Buffer& out){
     auto text=value.dump();
     if(text.empty()||text.size()>maximum||!value.is_object())return false;
     auto salt=entropy(name);DATA_BLOB in{DWORD(text.size()),reinterpret_cast<BYTE*>(text.data())};
-    bool ok=CryptProtectData(&in,L"WSL Pulse",&salt,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&out.data)!=FALSE;
+    bool ok=CryptProtectData(&in,L"Airkeep",&salt,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&out.data)!=FALSE;
     SecureZeroMemory(text.data(),text.size());
     return ok&&out.data.cbData<=maximum;
 }

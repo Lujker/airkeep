@@ -53,7 +53,7 @@ LRESULT CALLBACK testProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 int childProcess(){
     WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=fixtureClass;cls.lpfnWndProc=testProc;
     assert(RegisterClassW(&cls));
-    auto h=CreateWindowExW(WS_EX_NOACTIVATE,fixtureClass,L"WSL Pulse test",WS_POPUP|WS_BORDER,
+    auto h=CreateWindowExW(WS_EX_NOACTIVATE,fixtureClass,L"Airkeep test",WS_POPUP|WS_BORDER,
         12,12,180,174,nullptr,nullptr,cls.hInstance,nullptr);
     assert(h);ShowWindow(h,SW_SHOWNOACTIVATE);
     SetTimer(h,1,45000,nullptr);

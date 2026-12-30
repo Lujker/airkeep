@@ -160,7 +160,7 @@ inline J appCatalog(bool startupOnly=false,const J& managed=J::array()){
     auto add=[&](const wstring& path,bool running){
         if(!localApp(path)||apps.size()>=750)return;
         auto id=path;CharLowerBuffW(id.data(),DWORD(id.size()));
-        if(id.ends_with(L"\\wslpulse.exe")||!seen.insert(id).second)return;
+        if(id.ends_with(L"\\airkeep.exe")||!seen.insert(id).second)return;
         auto title=appName(path);
         apps.push_back({{"name",title.empty()?utf(fs::path(path).stem().wstring()):title},
             {"path",utf(path)},{"publisher",appName(path,L"CompanyName")},{"running",running},{"png",appIcon(path)}});

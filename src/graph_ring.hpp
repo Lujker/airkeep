@@ -49,7 +49,7 @@ std::wstring channel(DWORD pid){
 #ifdef PULSE_TEST
     return L"Local\\PulseGraph-Test-"+std::to_wstring(pid);
 #else
-    return L"Global\\WSLPulse-Graph-v1-"+std::to_wstring(pid);
+    return L"Global\\Airkeep-Graph-v1-"+std::to_wstring(pid);
 #endif
 }
 }

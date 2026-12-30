@@ -120,7 +120,7 @@ Result save(Choose selectFile){
 Result run(){
     SetProcessDPIAware();
     SetLastError(ERROR_SUCCESS);
-    Handle guard{CreateMutexW(nullptr,FALSE,L"Local\\WslPulseDesktop")};
+    Handle guard{CreateMutexW(nullptr,FALSE,L"Local\\AirkeepDesktop")};
     if(!guard.value||GetLastError()==ERROR_ALREADY_EXISTS)return Running;
     Apartment apartment;
     if(FAILED(apartment.status))return Invalid;

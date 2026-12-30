@@ -35,7 +35,7 @@ void open(){
     auto since=stored(L"GraphClear.v1");cleared=_wtoi64(since.c_str());
     PWSTR base{};memoryOnly=true;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&base)))return;
-    std::filesystem::path folder=std::filesystem::path(base)/L"WSL Pulse";CoTaskMemFree(base);
+    std::filesystem::path folder=std::filesystem::path(base)/L"Airkeep";CoTaskMemFree(base);
     std::error_code ec;std::filesystem::create_directories(folder,ec);
     if(ec||GetFileAttributesW(folder.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)return;
     auto path=folder/L"graph-cache-v1.dat";

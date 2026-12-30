@@ -10,7 +10,7 @@ build.cmd qa
 
 The build compiles `tools/pack-editor.cpp` and uses the Windows Compression API to pack the editor before compiling resources. No separate compressor is required. The packer checks that the result decodes to the exact local source.
 
-The application keeps the executable name `WslPulse.exe` for compatibility. Launching it with `--host` uses the current Windows account and can run saved actions. Use fixtures for testing or a disposable account for an actual installation.
+The application uses `Airkeep.exe` in this build. Launching it with `--host` uses the current Windows account and can run saved actions. Use fixtures for testing or a disposable account for an actual installation.
 
 The build runs the core and off-screen widget tests. Use [the full local regression suite](testing.md) to check the packaged WebView2 interface, automation engine, Windows controls, local HTTP and MCP. For additional checks in a non-elevated session, run the following after building. The dashboard test uses Edge with playwright-core available to Node. The migration and MCP fixtures redirect registry writes to a temporary test key.
 

@@ -2,7 +2,7 @@ param([string]$Compiler, [switch]$FetchCompiler)
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot\.."
 $dir = Join-Path $PWD 'build\release'
-$binary = Get-Item .\build\WslPulse.exe
+$binary = Get-Item .\build\Airkeep.exe
 $version = $binary.VersionInfo.ProductVersion
 if (!$version -or ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version")) {
     throw 'Version resource and release tag must match'
@@ -13,9 +13,9 @@ if ($binary.VersionInfo.ProductName -ne 'Airkeep' -or
     -not [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($binary.FullName)).Contains('--setup-private-copy')) {
     throw 'Rebuild Airkeep with the installer backup entry point before packaging'
 }
-$service = (Get-Item .\build\WslPulseService.exe).VersionInfo
+$service = (Get-Item .\build\AirkeepService.exe).VersionInfo
 if ($service.ProductName -ne 'Airkeep' -or $service.ProductVersion -ne $version -or
-    $service.OriginalFilename -ne 'WslPulseService.exe' -or $service.FileDescription -ne 'Airkeep Service') {
+    $service.OriginalFilename -ne 'AirkeepService.exe' -or $service.FileDescription -ne 'Airkeep Service') {
     throw 'Rebuild both Airkeep binaries with the same version before packaging'
 }
 if ($FetchCompiler) {
@@ -39,8 +39,6 @@ $zip = "$dir\Airkeep-Portable-x64.zip"
 $setup = "$dir\Airkeep-Setup-x64.exe"
 $skillZip = "$dir\Airkeep-MCP-skill.zip"
 $demoZip = "$dir\Airkeep-Demo.zip"
-$previousZip = "$dir\WSL-Pulse-Portable-x64.zip"
-$previousSetup = "$dir\WSL-Pulse-Setup-x64.exe"
 Compress-Archive -LiteralPath $binary.FullName -DestinationPath $zip -Force
 # Package explicit files only. The standalone skill keeps its directory so
 # clients can import it without the executable or the rest of the repository.
@@ -67,10 +65,7 @@ if ($env:PULSE_WIDGET) { throw 'Clear PULSE_WIDGET before packaging the offline 
 node tests/air-practice.js --bundle
 if ($LASTEXITCODE) { throw 'Offline demo and lesson verification failed' }
 Compress-Archive -LiteralPath 'build/airkeep/Airkeep-Try.html','build/airkeep/Airkeep-Practice.html' -DestinationPath $demoZip -Force
-# Previous desktop updaters and the stable site use the exact legacy asset name.
-Copy-Item -LiteralPath $zip -Destination $previousZip -Force
-Copy-Item -LiteralPath $setup -Destination $previousSetup -Force
-$hashes = foreach ($asset in $setup,$zip,$previousSetup,$previousZip,$skillZip,$demoZip) {
+$hashes = foreach ($asset in $setup,$zip,$skillZip,$demoZip) {
     (Get-FileHash $asset).Hash.ToLowerInvariant() + '  ' + (Split-Path $asset -Leaf)
 }
 [IO.File]::WriteAllLines("$dir\SHA256SUMS.txt",[string[]]$hashes,[Text.Encoding]::ASCII)

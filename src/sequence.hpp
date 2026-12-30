@@ -131,7 +131,7 @@ bool valid(const J& e,bool workflow=false){
             !name.empty()&&name.size()<=128&&e.at("script").is_number_integer()&&e.at("script")>=0&&e.at("script")<=2;
         if(workflow&&graphOps::operation(e.at("kind")))return graphOps::check(e);
         if(e.at("kind")=="note"||e.at("kind")=="wait")return !name.empty()&&name.size()<=128&&m.empty()&&e.at("args")==""&&e.at("origin")=="";
-        if(e.at("kind")=="app")return m.empty()&&localApp(name)&&_wcsicmp(std::filesystem::path(name).filename().c_str(),L"WslPulse.exe");
+        if(e.at("kind")=="app")return m.empty()&&localApp(name)&&_wcsicmp(std::filesystem::path(name).filename().c_str(),L"Airkeep.exe");
         if(e.at("args")!="")return false;
         if(e.at("kind")=="distro")return !m.empty()&&m==name;
         if(e.at("kind")=="script")return !m.empty()&&name.starts_with(L"/")&&name.size()>1&&
@@ -533,12 +533,12 @@ bool userApp(const wstring& path){
     wchar_t dir[MAX_PATH]{};GetWindowsDirectoryW(dir,MAX_PATH);
     auto file=std::filesystem::path(path).filename().wstring();
     return localApp(path)&&center::localPath(path)&&_wcsnicmp(dir,path.c_str(),wcslen(dir))&&
-        _wcsicmp(file.c_str(),L"WslPulse.exe")&&_wcsicmp(file.c_str(),L"SecurityHealthSystray.exe");
+        _wcsicmp(file.c_str(),L"Airkeep.exe")&&_wcsicmp(file.c_str(),L"SecurityHealthSystray.exe");
 }
 wstring shortcutPath(const wstring& name,bool moved){
     PWSTR p{};if(FAILED(SHGetKnownFolderPath(moved?FOLDERID_LocalAppData:FOLDERID_Startup,0,nullptr,&p)))return {};
     std::filesystem::path base=p;CoTaskMemFree(p);
-    if(moved)base/=L"WSL Pulse Startup Backup";
+    if(moved)base/=L"Airkeep Startup Backup";
     return (base/(name+L".lnk")).wstring();
 }
 #include "approval.hpp"

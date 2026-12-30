@@ -7,25 +7,26 @@ struct State {
     bool usable()const{return owned&&compatible&&running&&automatic&&pid;}
     bool operator==(const State&)const=default;
 };
-wstring directory(){
+wstring directory(bool legacy=false){
     wchar_t path[MAX_PATH]{};DWORD len=sizeof(path);
     if(RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion",L"ProgramFilesDir",RRF_RT_REG_SZ,nullptr,path,&len)||!path[0])return {};
-    return wstring(path)+L"\\WSL Pulse Privileged";
+    return wstring(path)+(legacy?L"\\WSL Pulse Privileged":L"\\Airkeep Privileged");
 }
 wstring clientHash(){
     static const auto digest=center::hashFile(imageOf(GetCurrentProcess()));
     return digest;
 }
-wstring prefix(){
-    auto folder=directory();auto sid=userSid();
+wstring prefix(bool legacy=false){
+    auto folder=directory(legacy);auto sid=userSid();
     if(folder.empty()||sid.empty())return {};
-    return L"\""+folder+L"\\WslPulseService.exe\" --service "+sid+L" ";
+    return L"\""+folder+(legacy?L"\\WslPulseService.exe":L"\\AirkeepService.exe")+L"\" --service "+sid+L" ";
 }
-State inspect(){
+constexpr wchar_t previousId[]=L"WslPulsePrivileged";
+State inspect(bool legacy=false){
     State s;
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};
     if(!scm.h){s.error=GetLastError();return s;}
-    ServiceHandle svc{OpenServiceW(scm.h,serviceId,SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS)};
+    ServiceHandle svc{OpenServiceW(scm.h,legacy?previousId:serviceId,SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS)};
     if(!svc.h){auto rc=GetLastError();if(rc!=ERROR_SERVICE_DOES_NOT_EXIST)s.error=rc;return s;}
     s.installed=true;
     SERVICE_STATUS_PROCESS status{};DWORD len{};
@@ -33,7 +34,7 @@ State inspect(){
     auto cfg=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(buffer);
     if(!QueryServiceStatusEx(svc.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&status),sizeof(status),&len)||
        !QueryServiceConfigW(svc.h,cfg,sizeof(buffer),&len)){s.error=GetLastError();return s;}
-    auto base=prefix();wstring cmd=cfg->lpBinaryPathName;
+    auto base=prefix(legacy);wstring cmd=cfg->lpBinaryPathName;
     if(base.empty()||!cmd.starts_with(base)||cfg->dwServiceType!=SERVICE_WIN32_OWN_PROCESS)return s;
     std::wistringstream in(cmd.substr(base.size()));wstring hash,extra;
     if(!(in>>hash>>s.granted)||in>>extra||!center::checksum(hash)||!s.granted||s.granted>maskAll)return s;
@@ -94,7 +95,7 @@ DWORD setup(const wstring& options){
     auto state=inspect();if(state.error)return state.error;
     bool fresh=op==L"install";
     if(fresh?state.installed:!state.owned)return ERROR_ACCESS_DENIED;
-    auto folder=directory(),file=folder+L"\\WslPulseService.exe";
+    auto folder=directory(),file=folder+L"\\AirkeepService.exe";
     auto hash=clientHash(),base=prefix();
     if(folder.empty()||base.empty()||!center::checksum(hash))return ERROR_INVALID_DATA;
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|(fresh?SC_MANAGER_CREATE_SERVICE:0))};
@@ -103,6 +104,13 @@ DWORD setup(const wstring& options){
     // The update path reads the previous command and boot mode for rollback.
     ServiceHandle svc{fresh?nullptr:OpenServiceW(scm.h,serviceId,op==L"update"?access|SERVICE_QUERY_CONFIG:access)};
     if(!fresh&&!svc.h)return GetLastError();
+    // Never adopt a service belonging to another Windows account.
+    auto previous=fresh?inspect(true):State{};
+    if(previous.error)return previous.error;
+    if(previous.installed&&(!previous.owned||!protectedFolder(directory(true))))return ERROR_ACCESS_DENIED;
+    ServiceHandle retiring{previous.installed?OpenServiceW(scm.h,previousId,
+        SERVICE_STOP|SERVICE_START|SERVICE_QUERY_STATUS|DELETE):nullptr};
+    if(previous.installed&&!retiring.h)return GetLastError();
     if(fresh){
         PSECURITY_DESCRIPTOR sd{};
         if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -130,11 +138,27 @@ DWORD setup(const wstring& options){
     };
     if(fresh){
         if(!MoveFileW(temp.c_str(),file.c_str())){auto e=GetLastError();DeleteFileW(temp.c_str());return e;}
-        svc.h=CreateServiceW(scm.h,serviceId,L"Airkeep Service",access,SERVICE_WIN32_OWN_PROCESS,SERVICE_AUTO_START,
+        svc.h=CreateServiceW(scm.h,serviceId,L"Airkeep Privileged Service",access,SERVICE_WIN32_OWN_PROCESS,SERVICE_AUTO_START,
             SERVICE_ERROR_NORMAL,cmd.c_str(),nullptr,nullptr,nullptr,nullptr,nullptr);
         if(!svc.h){auto e=GetLastError();DeleteFileW(file.c_str());RemoveDirectoryW(folder.c_str());return e;}
         describe();
-        return transition(svc.h,true);
+        auto error=transition(svc.h,true);
+        if(!error&&!inspect().usable())error=ERROR_SERVICE_NOT_ACTIVE;
+        if(!error&&retiring.h){
+            error=transition(retiring.h,false);
+            if(!error&&!DeleteService(retiring.h))error=GetLastError();
+            if(error&&previous.running)transition(retiring.h,true);
+        }
+        if(error){
+            if(transition(svc.h,false)||!DeleteService(svc.h))return ERROR_PARTIAL_COPY;
+            DeleteFileW(file.c_str());RemoveDirectoryW(folder.c_str());return error;
+        }
+        if(retiring.h){
+            auto oldFolder=directory(true);
+            DeleteFileW((oldFolder+L"\\WslPulseService.exe").c_str());
+            RemoveDirectoryW(oldFolder.c_str());
+        }
+        return 0;
     }
     alignas(QUERY_SERVICE_CONFIGW) BYTE oldData[8192]{};DWORD len{};
     auto old=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(oldData);
@@ -146,7 +170,7 @@ DWORD setup(const wstring& options){
     if(!ReplaceFileW(file.c_str(),temp.c_str(),backup.c_str(),0,nullptr,nullptr)){
         auto error=GetLastError();DeleteFileW(temp.c_str());if(state.running)transition(svc.h,true);return error;
     }
-    rc=configure(cmd.c_str(),SERVICE_AUTO_START,L"Airkeep Service")?transition(svc.h,true):GetLastError();
+    rc=configure(cmd.c_str(),SERVICE_AUTO_START,L"Airkeep Privileged Service")?transition(svc.h,true):GetLastError();
     if(rc){
         if(!MoveFileExW(backup.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING)||!configure(old->lpBinaryPathName,old->dwStartType,old->lpDisplayName))
             return ERROR_PARTIAL_COPY;

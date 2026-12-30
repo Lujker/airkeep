@@ -17,10 +17,10 @@ BEGIN
             VALUE "FileVersion", PULSE_VERSION
 #ifdef AIRKEEP_SERVICE
             VALUE "FileDescription", "Airkeep Service"
-            VALUE "OriginalFilename", "WslPulseService.exe"
+            VALUE "OriginalFilename", "AirkeepService.exe"
 #else
             VALUE "FileDescription", "Airkeep system monitor and automation"
-            VALUE "OriginalFilename", "WslPulse.exe"
+            VALUE "OriginalFilename", "Airkeep.exe"
 #endif
             VALUE "ProductName", "Airkeep"
             VALUE "ProductVersion", PULSE_VERSION
@@ -48,5 +48,5 @@ END
 108 RCDATA "build\\xterm\\package\\css\\xterm.css"
 109 RCDATA "build\\xterm\\package\\LICENSE"
 110 RCDATA "build\\addon-fit\\package\\LICENSE"
-103 RCDATA "build\\WslPulseService.exe"
+103 RCDATA "build\\AirkeepService.exe"
 #endif

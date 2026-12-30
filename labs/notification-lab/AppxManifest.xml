@@ -3,10 +3,10 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          IgnorableNamespaces="uap uap3">
-  <Identity Name="WSLPulse.NoticeExperiment" Publisher="CN=WSL Pulse Lab" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="Airkeep.NoticeExperiment" Publisher="CN=Airkeep Lab" Version="0.1.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Pulse Notice Lab</DisplayName>
-    <PublisherDisplayName>WSL Pulse Lab</PublisherDisplayName>
+    <PublisherDisplayName>Airkeep Lab</PublisherDisplayName>
     <Logo>Store.png</Logo>
   </Properties>
   <Resources><Resource Language="en-us" /></Resources>
