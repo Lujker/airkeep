@@ -116,10 +116,10 @@
       el.setAttribute('aria-label',t(en,other))
       if(el.matches('button'))el.title=t(en,other)
     }
-    const demoRoot=root.hasAttribute('data-portable')?'https://lujker.github.io/wsl-pulse/':''
+    const demoRoot=root.hasAttribute('data-portable')?'https://lujker.github.io/airkeep/':''
     $('tryDemo').href=demoRoot+'demo.html#'+(ru?'ru':'en')+'/home'
     for(const el of all('[data-guide]')){
-      const dir=location.protocol==='file:'&&!root.hasAttribute('data-portable')?'guides/':'https://github.com/Lujker/wsl-pulse/blob/main/docs/guides/'
+      const dir=location.protocol==='file:'&&!root.hasAttribute('data-portable')?'guides/':'https://github.com/Lujker/airkeep/blob/main/docs/guides/'
       el.href=dir+el.dataset.guide+(ru?'.ru.md':'.md')
     }
     for(const el of all('[data-tone]'))el.setAttribute('aria-pressed',el.dataset.tone===theme)

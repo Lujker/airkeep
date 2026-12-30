@@ -44,7 +44,7 @@ An optional task for an existing profile runs the incoming executable from the i
 | Local state | Appearance, board, manual holds, history, prior bindings and optional panels | Keep the existing per-user registry branch, graph cache, WebView data, private copy format, WSL task identity and startup markers. New optional bar preferences stay on this PC. |
 | Automation clients | Existing local connections | MCP commands, stdin/stdout protocol and saved permissions keep their names. The storage watch creates a disabled proposal. A separate profile editor is retired. |
 | Updates and published links | Airkeep ships both naming schemes. | Previous clients download `WSL-Pulse-Setup-x64.exe`. The two installer names point to files of the same size and SHA-256. The same applies to the two portable ZIP names. |
-| Repository and site | The application, site and guides use Airkeep. | The repository remains `Lujker/wsl-pulse`. Existing links and the update feed still work. |
+| Repository and site | The application, site and guides use Airkeep. | The repository remains `Lujker/airkeep`. Existing links and the update feed still work. |
 
 The setup uses Inno Setup's [previous application directory](https://jrsoftware.org/inno-setup/documentation/topic_setup_usepreviousappdir.htm) and conditionally creates [shortcuts](https://jrsoftware.org/inno-setup/documentation/topic_iconssection.htm). A second copy extracted from a ZIP shares the Windows user's configuration. Running it separately is unsuitable for a clean test.
 

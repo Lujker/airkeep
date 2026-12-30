@@ -2,21 +2,21 @@
 
 # Установка и обновление
 
-**Airkeep 1.14.0** продолжает WSL Pulse. Если вы обновляетесь с 1.12.4, сохраните настройки в мастере и используйте прежнюю папку. [Подробнее о переносе и возврате](preview.ru.md).
+Если вы обновляетесь с 1.12.4, сохраните настройки в мастере и используйте прежнюю папку. [Подробнее о переносе и возврате](preview.ru.md).
 
 ## Установка
 
 | Windows 10 и 11, x64 | Как запустить |
 | --- | --- |
-| [**Скачать установщик**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Setup-x64.exe) | Установка для текущего пользователя. Ярлык и запуск при входе в систему выбираются отдельно. |
-| [**Портативная версия**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Portable-x64.zip) | Распакуйте архив и откройте `WslPulse.exe`. |
-| [Контрольные суммы](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt) | Сравните с выводом команды `Get-FileHash .\Airkeep-Setup-x64.exe -Algorithm SHA256`. |
-| [Демо](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip) | Откройте Airkeep-Try.html из архива, чтобы познакомиться с программой на учебных данных. |
-| [Навык для агента](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip) | [Как подключить MCP и выдать временный доступ](discovery.ru.md). |
+| [**Скачать установщик**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) | Установка для текущего пользователя. Ярлык и запуск при входе в систему выбираются отдельно. |
+| [**Портативная версия**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) | Распакуйте архив и откройте `WslPulse.exe`. |
+| [Контрольные суммы](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) | Сравните с выводом команды `Get-FileHash .\Airkeep-Setup-x64.exe -Algorithm SHA256`. |
+| [Демо](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip) | Откройте Airkeep-Try.html из архива, чтобы познакомиться с программой на учебных данных. |
+| [Навык для агента](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-MCP-skill.zip) | [Как подключить MCP и выдать временный доступ](discovery.ru.md). |
 
 Файлы без цифровой подписи. Используйте официальный раздел Releases. Перед ручным обновлением или удалением выберите **Закрыть монитор** в меню значка в трее. Установленную версию можно удалить через параметры Windows. У портативной достаточно удалить папку с распакованными файлами.
 
-Для основного окна нужен Microsoft Edge WebView2 Runtime. Мониторинг работает с обычными правами. [Что изменилось в выпуске](https://github.com/Lujker/wsl-pulse/releases/tag/v1.14.0)
+Для основного окна нужен Microsoft Edge WebView2 Runtime. Мониторинг работает с обычными правами. [Что изменилось в выпуске](https://github.com/Lujker/airkeep/releases/tag/v1.14.0)
 
 ## Первичная настройка WSL и Docker
 

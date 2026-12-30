@@ -2,11 +2,11 @@
 
 # Upgrading to Airkeep 1.14.0
 
-Airkeep brings Windows monitoring, WSL management, diagnostics and the automation board together. You can upgrade from WSL Pulse 1.12.4 using the built-in update check. The executable keeps the name `WslPulse.exe` for existing shortcuts and tools. Save a settings copy in the upgrade wizard.
+Airkeep brings Windows monitoring, WSL management, diagnostics and the automation board together. You can upgrade from 1.12.4 using the built-in update check. The executable keeps the name `WslPulse.exe` for existing shortcuts and tools. Save a settings copy in the upgrade wizard.
 
-**Want a look before installing?** Open the [Airkeep tour](https://lujker.github.io/wsl-pulse/), select a section and switch themes. Select any screenshot to enlarge it. All data is fictional.
+**Want a look before installing?** Open the [Airkeep tour](https://lujker.github.io/airkeep/), select a section and switch themes. Select any screenshot to enlarge it. All data is fictional.
 
-Open the [interactive demo](https://lujker.github.io/wsl-pulse/demo.html#en/home) in a browser or download and extract the [offline demo](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip). Open **Airkeep-Try.html** in a browser with JavaScript to explore the board, review a sample cleanup or answer an inbox question. Edits live only in the open page. Switching languages or reloading resets the example. The file cannot send a command to Windows, WSL or Docker.
+Open the [interactive demo](https://lujker.github.io/airkeep/demo.html#en/home) in a browser or download and extract the [offline demo](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip). Open **Airkeep-Try.html** in a browser with JavaScript to explore the board, review a sample cleanup or answer an inbox question. Edits live only in the open page. Switching languages or reloading resets the example. The file cannot send a command to Windows, WSL or Docker.
 
 In **Airkeep-Try.html** choose **Jump to… → Step debugger**. Pick Typical or Offline, preview the route, then step back and forward. The walkthrough embeds native traces for the original Network check. Edited graphs require the app. In Space map open Projects and select demo.tar. Filter the inbox by Canvas, then review the local check under Channels.
 
@@ -21,7 +21,7 @@ For a direct example, append one of these fragments to **Airkeep-Try.html** in t
 | Waiting for a value to change | `#en/actions/wait` |
 | Instructions for an agent | `#en/settings/skill` |
 
-[Download the airkeep-mcp skill](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip) or find it in the `skills` directory beside the program. If your client supports skills, import the entire `airkeep-mcp` folder. Configure [the connection and agent permissions](discovery.md) separately.
+[Download the airkeep-mcp skill](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-MCP-skill.zip) or find it in the `skills` directory beside the program. If your client supports skills, import the entire `airkeep-mcp` folder. Configure [the connection and agent permissions](discovery.md) separately.
 
 ## How an agent finds the steps
 

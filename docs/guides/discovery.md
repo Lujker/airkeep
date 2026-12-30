@@ -6,7 +6,7 @@ In Airkeep 1.14.0 you can select the exact controls to share or give one agent t
 
 ## Try it without a client
 
-1. Open **Automations → Website or app** and try the example. In the [offline demo](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip) open **Airkeep-Try.html** with `#en/actions/inspect` for the site or `#en/actions/inspectapp` for the window. These links open the control picker directly. In the standalone Airkeep-Practice.html, **Lesson** at the top shows six examples for saved actions.
+1. Open **Automations → Website or app** and try the example. In the [offline demo](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip) open **Airkeep-Try.html** with `#en/actions/inspect` for the site or `#en/actions/inspectapp` for the window. These links open the control picker directly. In the standalone Airkeep-Practice.html, **Lesson** at the top shows six examples for saved actions.
 2. Choose **MCP**. Select controls and check the editable names. In the example you can select all.
 3. Choose **Try sharing → Show sample response**. Check actions and delays. Choose **Add to editor** or append them to existing steps. This sample uses a local response and has no external connection.
 4. Seek to a step on the timeline, resume playback and adjust the delay before an action. Rehearsal shows the order. The real target can still behave differently.

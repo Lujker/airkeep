@@ -2,7 +2,7 @@
 
 # Moving and recovering settings
 
-When upgrading from WSL Pulse 1.12.4, you can make a private copy directly from Airkeep Setup. Close the monitor and select **Save an encrypted settings copy before replacing files** on the Additional Tasks page. This opt-in task appears for existing settings only. Choose a new filename on a local disk. Cancelling or failing verification pauses the upgrade before file replacement. Creating the copy does not start distributions or automations. Only the same registered distributions can receive their saved plans on restore.
+When upgrading from 1.12.4, you can make a private copy directly from Airkeep Setup. Close the monitor and select **Save an encrypted settings copy before replacing files** on the Additional Tasks page. This opt-in task appears for existing settings only. Choose a new filename on a local disk. Cancelling or failing verification pauses the upgrade before file replacement. Creating the copy does not start distributions or automations. Only the same registered distributions can receive their saved plans on restore.
 
 Open **Settings → General → Backup and transfer** from a regular Windows session. Both kinds of copies use a new file on a fixed local drive. Airkeep reads it back and verifies it after saving.
 

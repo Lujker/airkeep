@@ -2,21 +2,21 @@
 
 # Install and update
 
-**Airkeep 1.14.0** continues WSL Pulse. When upgrading from 1.12.4, save a settings copy in the wizard and use the existing folder. [Upgrade and rollback guide](preview.md).
+When upgrading from 1.12.4, save a settings copy in the wizard and use the existing folder. [Upgrade and rollback guide](preview.md).
 
 ## Get Airkeep
 
 | Download for Windows x64 | When to use it |
 | --- | --- |
-| [**Download installer**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Setup-x64.exe) | Install for your account. Choose a desktop shortcut or start at sign-in. |
-| [**Portable ZIP**](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Portable-x64.zip) | Extract and run `WslPulse.exe`. No installation needed. |
-| [SHA-256 checksums](https://github.com/Lujker/wsl-pulse/releases/latest/download/SHA256SUMS.txt) | Compare with `Get-FileHash .\Airkeep-Setup-x64.exe -Algorithm SHA256` in PowerShell. |
-| [Offline demo](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-Demo.zip) | Extract the ZIP and open Airkeep-Try.html to explore the interface with sample data. |
-| [Agent skill](https://github.com/Lujker/wsl-pulse/releases/latest/download/Airkeep-MCP-skill.zip) | [Connect an MCP client and grant temporary access](discovery.md). |
+| [**Download installer**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Setup-x64.exe) | Install for your account. Choose a desktop shortcut or start at sign-in. |
+| [**Portable ZIP**](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Portable-x64.zip) | Extract and run `WslPulse.exe`. No installation needed. |
+| [SHA-256 checksums](https://github.com/Lujker/airkeep/releases/latest/download/SHA256SUMS.txt) | Compare with `Get-FileHash .\Airkeep-Setup-x64.exe -Algorithm SHA256` in PowerShell. |
+| [Offline demo](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-Demo.zip) | Extract the ZIP and open Airkeep-Try.html to explore the interface with sample data. |
+| [Agent skill](https://github.com/Lujker/airkeep/releases/latest/download/Airkeep-MCP-skill.zip) | [Connect an MCP client and grant temporary access](discovery.md). |
 
 The binaries are unsigned. Use the official releases linked above. Before a manual update or removal of the app, right-click the tray icon and choose **Exit monitor**. Uninstall the setup version from Windows Apps. For the portable version, remove the extracted folder.
 
-The dashboard requires Microsoft Edge WebView2 Runtime. Monitoring works with standard user permissions. [Read the release notes](https://github.com/Lujker/wsl-pulse/releases/tag/v1.14.0)
+The dashboard requires Microsoft Edge WebView2 Runtime. Monitoring works with standard user permissions. [Read the release notes](https://github.com/Lujker/airkeep/releases/tag/v1.14.0)
 
 ## Set up WSL and Docker
 
